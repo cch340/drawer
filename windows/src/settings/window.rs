@@ -237,6 +237,14 @@ impl SettingsWindow {
         self.recording = Some(c);
     }
 
+    /// Recording belongs to the Shortcuts tab: leaving it (a click, or a request from the app)
+    /// ends the recording so the global shortcuts come back.
+    fn stop_recording_off_shortcuts(&mut self, app: &mut AppCtx) {
+        if self.tab != SettingsTab::Shortcuts {
+            self.stop_recording(app);
+        }
+    }
+
     fn stop_recording(&mut self, app: &mut AppCtx) {
         if self.recording.take().is_some() {
             app.events.push(AppEvent::RecordingShortcut(false));
@@ -443,6 +451,7 @@ impl UiWindow for SettingsWindow {
     fn ui(&mut self, ui: &mut Ui, app: &mut AppCtx) {
         let ctx = ui.ctx().clone();
         let frame = egui::Frame::new().fill(ctx.global_style().visuals.panel_fill).inner_margin(egui::Margin::same(16));
+        self.stop_recording_off_shortcuts(app);
         let mut used = self.tab.initial_height();
         egui::CentralPanel::default().frame(frame).show(ui, |ui| {
             let content = ui.vertical(|ui| {
@@ -676,5 +685,27 @@ mod tests {
             assert!(!tab.title().is_empty());
             assert!(tab.initial_height() > 100.0);
         }
+    }
+
+    fn app_ctx<'a>(settings: &'a mut Settings, events: &'a mut Vec<AppEvent>) -> AppCtx<'a> {
+        AppCtx { window: winit::window::WindowId::dummy(), settings, events, fonts: crate::annotations::text::Fonts::shared() }
+    }
+
+    #[test]
+    fn leaving_the_shortcuts_tab_stops_recording() {
+        let mut win = SettingsWindow::new(SettingsTab::Shortcuts, Vec::new()).with_login_store(LoginStore::Local(false));
+        let (mut settings, mut events) = (Settings::default(), Vec::new());
+        let mut app = app_ctx(&mut settings, &mut events);
+        win.start_recording(Command::Area, &mut app);
+        win.set_tab(SettingsTab::Capture);
+        win.stop_recording_off_shortcuts(&mut app);
+        assert_eq!(win.recording(), None);
+        assert!(matches!(events.last(), Some(AppEvent::RecordingShortcut(false))));
+        // A later key combination binds nothing.
+        let before = settings.shortcut(Command::Area);
+        let mut app = app_ctx(&mut settings, &mut events);
+        assert!(win.recording().is_none());
+        let _ = &mut app;
+        assert_eq!(settings.shortcut(Command::Area), before);
     }
 }
