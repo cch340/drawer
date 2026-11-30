@@ -156,7 +156,7 @@ fn editor(image: RgbaImage, zoom: Option<f32>, scroll: Option<f32>, script: Opti
             if let Some(text) = &script {
                 content.set_script(text);
             }
-            let spec = WindowSpec { title: content.title(), rect, kind: WindowKind::Normal { min_size: min_size(m.scale) }, focus: false };
+            let spec = WindowSpec { title: content.title(), rect, kind: WindowKind::Normal { min_size: min_size(m.scale), resizable: true }, focus: false };
             h.open(el, spec, Box::new(content));
         },
         Some(Box::new(check)),
@@ -315,7 +315,7 @@ fn settings_window(tab: usize, quit_after: Option<f32>) -> Result<(), String> {
             let spec = WindowSpec {
                 title: "Cropmark Settings".into(),
                 rect,
-                kind: WindowKind::Normal { min_size: (w, (100.0 * m.scale).round() as u32) },
+                kind: WindowKind::Normal { min_size: (w, (100.0 * m.scale).round() as u32), resizable: false },
                 focus: false,
             };
             h.open(el, spec, Box::new(content));

@@ -149,6 +149,14 @@ impl UiWindow for OverlayWindow {
         }
         ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
     }
+
+    /// Alt+F4 or Alt+Space › Close cancels the capture, as Esc does: the App then closes every
+    /// monitor's overlay and stops being busy. Closing only this window would leave the capture
+    /// running, and every later capture ignored.
+    fn close_requested(&mut self, app: &mut AppCtx) -> bool {
+        self.finish(OverlayOutcome::Cancelled, app);
+        false
+    }
 }
 
 /// The magnifier near the pointer: a circle of 15 × 15 sharp pixels with a grid, the center
@@ -252,5 +260,33 @@ fn draw_hint(painter: &egui::Painter, action: &str, screen: Rect) {
         x = cap.max.x + 6.0;
         painter.galley(pos2(x, cy - text.size().y / 2.0), text.clone(), white);
         x += text.size().x + 14.0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::annotations::text::Fonts;
+    use crate::settings::Settings;
+    use winit::window::WindowId;
+
+    fn overlay() -> OverlayWindow {
+        let shot = Arc::new(RgbaImage::from_pixel(8, 8, image::Rgba([10, 20, 30, 255])));
+        OverlayWindow::new(1, shot, OverlayModel::new((8, 8), Vec::new()), "Drag to select an area")
+    }
+
+    /// Alt+F4 (or Alt+Space › Close) on an overlay cancels the capture like Esc. The App then
+    /// closes every monitor's overlay and stops being busy; the host must not close just this one.
+    #[test]
+    fn closing_an_overlay_cancels_the_capture() {
+        let mut w = overlay();
+        let (mut settings, mut events) = (Settings::default(), Vec::new());
+        let mut app = AppCtx { window: WindowId::dummy(), settings: &mut settings, events: &mut events, fonts: Fonts::shared() };
+        assert!(!w.close_requested(&mut app), "the App closes the overlays, not the host");
+        assert!(!w.close_requested(&mut app));
+        assert!(
+            matches!(events.as_slice(), [AppEvent::OverlayDone { monitor: 1, outcome: OverlayOutcome::Cancelled }]),
+            "one cancel: {events:?}"
+        );
     }
 }

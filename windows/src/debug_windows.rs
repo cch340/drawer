@@ -197,7 +197,7 @@ pub fn hello(quit_after: Option<f32>) -> Result<(), String> {
             let normal = WindowSpec {
                 title: "Cropmark hello".into(),
                 rect: crate::PixelRect { x: 200, y: 200, w: 640, h: 400 },
-                kind: WindowKind::Normal { min_size: (320, 200) },
+                kind: WindowKind::Normal { min_size: (320, 200), resizable: true },
                 focus: false,
             };
             h.open(el, normal, Box::new(Hello { text: "Type here · 在这里输入".into() }));

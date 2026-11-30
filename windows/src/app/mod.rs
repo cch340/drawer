@@ -349,7 +349,11 @@ impl App {
         let spec = WindowSpec {
             title: "Cropmark Settings".into(),
             rect,
-            kind: WindowKind::Normal { min_size: ((SETTINGS_WIDTH * m.scale).round() as u32, (100.0 * m.scale).round() as u32) },
+            kind: WindowKind::Normal {
+                min_size: ((SETTINGS_WIDTH * m.scale).round() as u32, (100.0 * m.scale).round() as u32),
+                // Settings sizes itself to its tab; resizing or maximizing it would only snap back.
+                resizable: false,
+            },
             focus: true,
         };
         if let Err(e) = self.host.open(el, spec, Box::new(content), &mut self.settings, &mut self.events) {
@@ -503,7 +507,7 @@ impl App {
         let spec = WindowSpec {
             title: content.title(),
             rect,
-            kind: WindowKind::Normal { min_size: crate::editor::window::min_size(m.scale) },
+            kind: WindowKind::Normal { min_size: crate::editor::window::min_size(m.scale), resizable: true },
             focus: self.debug.as_ref().is_none_or(|d| d.focus),
         };
         if let Err(e) = self.host.open(el, spec, Box::new(content), &mut self.settings, &mut self.events) {
@@ -672,30 +676,15 @@ impl App {
             self.events.push(AppEvent::OpenEditor(shot));
             return;
         }
-        let mut copied = false;
-        if d.copy {
-            match crate::ui::clipboard::copy_image(&shot.image, shot.scale) {
-                Ok(()) => copied = true,
-                Err(e) => {
-                    self.toast(ToastContent::new("Couldn't copy the screenshot", glyphs::WARNING).detail(e));
-                    return;
-                }
-            }
-        }
-        if d.save {
-            let folder = self.settings.save_folder.clone();
-            match crate::ui::png::save_png(&shot.image, shot.scale, &folder) {
-                Ok(_) if copied => self.toast(ToastContent::new("Copied and saved", glyphs::SAVE)),
-                Ok(_) => {
-                    let name = folder.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    self.toast(ToastContent::new(format!("Saved to {name}"), glyphs::SAVE));
-                }
-                Err(e) => {
-                    self.toast(ToastContent::new("Couldn't save the screenshot", glyphs::WARNING).detail(e.to_string()));
-                }
-            }
-        } else if copied {
-            self.toast(ToastContent::new("Copied screenshot", glyphs::COPY));
+        let folder = self.settings.save_folder.clone();
+        let toast = copy_and_save(
+            d,
+            &folder,
+            || crate::ui::clipboard::copy_image(&shot.image, shot.scale),
+            || crate::ui::png::save_png(&shot.image, shot.scale, &folder).map_err(|e| e.to_string()),
+        );
+        if let Some(toast) = toast {
+            self.toast(toast);
         }
         if d.pin {
             self.events.push(AppEvent::Pin(shot));
@@ -754,6 +743,34 @@ pub fn run_debug_capture(command: Command, quit_after: Option<f32>, focus: bool)
     }
 }
 
+/// Copies and saves a capture as `d` says, and returns the toast to show (Mac
+/// `CaptureController.deliver`). `folder` is where `save` writes. A failed copy doesn't stop
+/// the save, so the screenshot isn't lost; the toast then says the copy failed.
+fn copy_and_save(
+    d: crate::capture::controller::Delivery,
+    folder: &std::path::Path,
+    copy: impl FnOnce() -> Result<(), String>,
+    save: impl FnOnce() -> Result<PathBuf, String>,
+) -> Option<ToastContent> {
+    let copied = d.copy.then(copy);
+    if !d.save {
+        return copied.map(|copied| match copied {
+            Ok(()) => ToastContent::new("Copied screenshot", glyphs::COPY),
+            Err(e) => ToastContent::new("Couldn't copy the screenshot", glyphs::WARNING).detail(e),
+        });
+    }
+    let name = folder.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    Some(match (copied, save()) {
+        (Some(Ok(())), Ok(_)) => ToastContent::new("Copied and saved", glyphs::SAVE),
+        (None, Ok(_)) => ToastContent::new(format!("Saved to {name}"), glyphs::SAVE),
+        (Some(Err(copy_error)), Ok(_)) => {
+            ToastContent::new(format!("Saved to {name}"), glyphs::WARNING).detail(format!("Couldn't copy: {copy_error}"))
+        }
+        (Some(Err(_)), Err(e)) => ToastContent::new("Couldn't copy or save the screenshot", glyphs::WARNING).detail(e),
+        (_, Err(e)) => ToastContent::new("Couldn't save the screenshot", glyphs::WARNING).detail(e),
+    })
+}
+
 /// Where a worker thread's result for `window` goes: to that window if it's still open,
 /// otherwise nowhere (it closed while the worker ran).
 pub fn result_target(open: &[WindowId], window: WindowId) -> Option<WindowId> {
@@ -800,5 +817,71 @@ mod tests {
         assert_eq!(result_target(&[], w), None);
         assert_eq!(result_target(&[w], w), Some(w));
         assert_eq!(result_target(&[WindowId::from(7u64)], w), None);
+    }
+
+    // Delivery, with the clipboard and the disk replaced by closures.
+
+    use crate::settings::AfterCapture;
+    use std::cell::Cell;
+    use std::path::Path;
+
+    const FOLDER: &str = r"C:\Users\someone\Pictures\Screenshots";
+
+    /// Runs `copy_and_save` for `after`; returns the toast and whether copy and save ran.
+    fn deliver_with(after: AfterCapture, copy: Result<(), &str>, save: Result<(), &str>) -> (Option<ToastContent>, bool, bool) {
+        let (copied, saved) = (Cell::new(false), Cell::new(false));
+        let toast = copy_and_save(
+            delivery_for(after),
+            Path::new(FOLDER),
+            || {
+                copied.set(true);
+                copy.map_err(String::from)
+            },
+            || {
+                saved.set(true);
+                save.map(|()| Path::new(FOLDER).join("Screenshot.png")).map_err(String::from)
+            },
+        );
+        (toast, copied.get(), saved.get())
+    }
+
+    fn title_and_detail(toast: Option<ToastContent>) -> (String, Option<String>) {
+        let toast = toast.expect("a toast");
+        (toast.title, toast.detail)
+    }
+
+    #[test]
+    fn copy_and_save_still_saves_when_the_copy_fails() {
+        let (toast, _, saved) = deliver_with(AfterCapture::CopyAndSave, Err("the clipboard is busy"), Ok(()));
+        assert!(saved, "the screenshot is saved, not lost");
+        assert_eq!(
+            title_and_detail(toast),
+            ("Saved to Screenshots".to_string(), Some("Couldn't copy: the clipboard is busy".to_string()))
+        );
+    }
+
+    #[test]
+    fn copy_and_save_failing_both_says_so() {
+        let (toast, _, saved) = deliver_with(AfterCapture::CopyAndSave, Err("the clipboard is busy"), Err("access denied"));
+        assert!(saved);
+        assert_eq!(title_and_detail(toast), ("Couldn't copy or save the screenshot".to_string(), Some("access denied".to_string())));
+    }
+
+    #[test]
+    fn delivery_toasts_as_on_the_mac() {
+        let toast = |after, copy, save| title_and_detail(deliver_with(after, copy, save).0);
+        assert_eq!(toast(AfterCapture::CopyAndSave, Ok(()), Ok(())), ("Copied and saved".into(), None));
+        assert_eq!(toast(AfterCapture::Copy, Ok(()), Ok(())), ("Copied screenshot".into(), None));
+        assert_eq!(toast(AfterCapture::Save, Ok(()), Ok(())), ("Saved to Screenshots".into(), None));
+        assert_eq!(toast(AfterCapture::Copy, Err("busy"), Ok(())), ("Couldn't copy the screenshot".into(), Some("busy".into())));
+        assert_eq!(toast(AfterCapture::Save, Ok(()), Err("full")), ("Couldn't save the screenshot".into(), Some("full".into())));
+        assert_eq!(toast(AfterCapture::CopyAndSave, Ok(()), Err("full")), ("Couldn't save the screenshot".into(), Some("full".into())));
+        // Copy doesn't save, Save doesn't copy, and the editor and pins do neither here.
+        assert!(!deliver_with(AfterCapture::Copy, Ok(()), Ok(())).2);
+        assert!(!deliver_with(AfterCapture::Save, Ok(()), Ok(())).1);
+        for after in [AfterCapture::Editor, AfterCapture::Pin] {
+            let (toast, copied, saved) = deliver_with(after, Ok(()), Ok(()));
+            assert!(toast.is_none() && !copied && !saved);
+        }
     }
 }

@@ -94,6 +94,33 @@ fn frame_insets(scale: f32) -> (i32, i32, i32, i32) {
     }
 }
 
+/// One frame of pointer input during a press on the canvas.
+#[derive(Clone, Copy, Debug)]
+struct PointerFrame {
+    /// Where the pointer is, in screen points.
+    screen: Pos2,
+    /// The image pixel under it.
+    image: Pos2,
+    down: bool,
+    released: bool,
+    shift: bool,
+}
+
+/// Mac `mouseDragged` then `mouseUp` for one frame of a press in progress. Returns whether the
+/// button is still held. When the button comes up in the same frame as the last move, that move
+/// is dragged to first, so a quick drag ends where the button came up rather than a frame short.
+fn continue_press(canvas: &mut Canvas, last_pointer: &mut Option<Pos2>, frame: PointerFrame, zoom_px: f32) -> bool {
+    if (frame.down || frame.released) && *last_pointer != Some(frame.screen) {
+        canvas.drag_to(frame.image, frame.shift, zoom_px);
+        *last_pointer = Some(frame.screen);
+    }
+    if frame.released {
+        canvas.release(frame.image);
+        return false;
+    }
+    true
+}
+
 /// What the toolbar and shortcuts ask for; done after the frame's UI.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Action {
@@ -599,13 +626,10 @@ impl EditorWindow {
             let clicks = self.count_clicks(pos, time);
             self.canvas.press(p, clicks, view.zoom_px);
             self.last_pointer = Some(pos);
-        } else if self.pressing && down && self.last_pointer != Some(pos) {
-            self.canvas.drag_to(p, shift, view.zoom_px);
-            self.last_pointer = Some(pos);
         }
-        if self.pressing && released {
-            self.pressing = false;
-            self.canvas.release(p);
+        if self.pressing {
+            let frame = PointerFrame { screen: pos, image: p, down, released, shift };
+            self.pressing = continue_press(&mut self.canvas, &mut self.last_pointer, frame, view.zoom_px);
         }
     }
 
@@ -1018,6 +1042,49 @@ mod tests {
         let strips = outside(outer, inner);
         assert_eq!(strips.iter().map(|r| r.area()).sum::<f32>(), 100. * 100. - 40. * 40.);
         assert!(strips.iter().all(|r| outer.contains_rect(*r) && !r.intersect(inner).is_positive()), "{strips:?}");
+    }
+    /// Task 14 M2: the button comes up in the same frame as the last move. The drag ends where
+    /// it came up, not where the previous frame left it.
+    #[test]
+    fn a_quick_drag_ends_where_the_button_came_up() {
+        use crate::annotations::model::Shape;
+        use crate::editor::canvas::tests::canvas;
+        use egui::pos2;
+        let frame = |at: Pos2, down: bool, released: bool| PointerFrame { screen: at, image: at, down, released, shift: false };
+        let ends_at = |c: &Canvas| match &c.state.annotations[..] {
+            [a] => match a.shape {
+                Shape::Box(r) => r.max,
+                ref other => panic!("not a box: {other:?}"),
+            },
+            other => panic!("{} annotations", other.len()),
+        };
+        // A flick: pressed, then released 50 px away with no frame in between.
+        let mut c = canvas(1.);
+        c.set_tool(Tool::Box);
+        c.press(pos2(10., 10.), 1, 1.);
+        let mut last = Some(pos2(10., 10.));
+        assert!(!continue_press(&mut c, &mut last, frame(pos2(60., 60.), false, true), 1.));
+        assert_eq!(ends_at(&c), pos2(60., 60.));
+        // A drag whose last frame moved on and released.
+        let mut c = canvas(1.);
+        c.set_tool(Tool::Box);
+        c.press(pos2(10., 10.), 1, 1.);
+        let mut last = Some(pos2(10., 10.));
+        assert!(continue_press(&mut c, &mut last, frame(pos2(30., 30.), true, false), 1.));
+        assert!(!continue_press(&mut c, &mut last, frame(pos2(45., 50.), false, true), 1.));
+        assert_eq!(ends_at(&c), pos2(45., 50.));
+    }
+    #[test]
+    fn a_click_still_adds_nothing() {
+        use crate::editor::canvas::tests::canvas;
+        use egui::pos2;
+        let mut c = canvas(1.);
+        c.set_tool(Tool::Box);
+        c.press(pos2(10., 10.), 1, 1.);
+        let mut last = Some(pos2(10., 10.));
+        let up = PointerFrame { screen: pos2(10., 10.), image: pos2(10., 10.), down: false, released: true, shift: false };
+        assert!(!continue_press(&mut c, &mut last, up, 1.));
+        assert!(c.state.annotations.is_empty());
     }
     #[test]
     fn drag_out_starts_after_4_physical_pixels() {

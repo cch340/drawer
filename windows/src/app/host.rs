@@ -20,7 +20,7 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 use winit::platform::windows::WindowAttributesExtWindows;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use winit::window::{Window, WindowId, WindowLevel};
+use winit::window::{Window, WindowButtons, WindowId, WindowLevel};
 
 /// What a window's content can reach while it draws or handles an event.
 pub struct AppCtx<'a> {
@@ -57,8 +57,9 @@ pub trait UiWindow: Any {
 }
 
 pub enum WindowKind {
-    /// A normal window with a title bar, on the taskbar and in Alt+Tab.
-    Normal { min_size: (u32, u32) },
+    /// A normal window with a title bar, on the taskbar and in Alt+Tab. One that isn't
+    /// `resizable` has only the Minimize and Close buttons (its content sets its size).
+    Normal { min_size: (u32, u32), resizable: bool },
     /// Borderless, always on top, off the taskbar and out of Alt+Tab.
     Overlay,
     /// Like `Overlay`, for small floating panels.
@@ -132,8 +133,11 @@ impl Host {
             .with_position(PhysicalPosition::new(spec.rect.x, spec.rect.y))
             .with_inner_size(PhysicalSize::new(spec.rect.w.max(1), spec.rect.h.max(1)));
         let tool_window = match spec.kind {
-            WindowKind::Normal { min_size } => {
+            WindowKind::Normal { min_size, resizable } => {
                 attrs = attrs.with_min_inner_size(PhysicalSize::new(min_size.0, min_size.1));
+                if !resizable {
+                    attrs = attrs.with_resizable(false).with_enabled_buttons(WindowButtons::CLOSE | WindowButtons::MINIMIZE);
+                }
                 false
             }
             WindowKind::Overlay | WindowKind::Panel => {
@@ -334,6 +338,10 @@ impl Host {
     fn paint(&mut self, id: WindowId, settings: &mut Settings, events: &mut Vec<AppEvent>) {
         let (Some(gpu), Some(h)) = (self.gpu.as_ref(), self.windows.get_mut(&id)) else { return };
         *h.repaint_at.lock().expect("repaint lock") = None;
+        // Restoring the window resizes and repaints it.
+        if !should_draw(h.window.is_minimized(), h.window.inner_size()) {
+            return;
+        }
         let started = Instant::now();
 
         let raw = h.state.take_egui_input(&h.window);
@@ -401,12 +409,11 @@ impl Host {
         }
         output.textures_delta.clear(); // applied above; debug builds assert it is empty on drop
         h.content.frame_done(work);
-        if let Some((w, hgt)) = h.content.wanted_inner_size() {
-            let want = PhysicalSize::new((w * ppp).round().max(1.0) as u32, (hgt * ppp).round().max(1.0) as u32);
-            if h.window.inner_size() != want {
-                let _ = h.window.request_inner_size(want);
-                h.window.request_redraw();
-            }
+        if let Some(want) = h.content.wanted_inner_size()
+            && let Some(size) = resize_target(h.window.inner_size(), want, ppp)
+        {
+            let _ = h.window.request_inner_size(size);
+            h.window.request_redraw();
         }
 
         if let Some(vo) = output.viewport_output.get(&egui::ViewportId::ROOT) {
@@ -458,6 +465,24 @@ impl Gpu {
     }
 }
 
+/// Whether to draw a frame for a window that is `minimized`, with this client size. A minimized
+/// window's client area is 0 × 0: drawing it only keeps it busy (presents to a hidden swap
+/// chain don't wait), and a window that sizes itself would never match.
+pub(crate) fn should_draw(minimized: Option<bool>, size: PhysicalSize<u32>) -> bool {
+    minimized != Some(true) && size.width > 0 && size.height > 0
+}
+
+/// The client size to ask for after a frame, for a window that wants `want` points at `ppp`
+/// pixels per point and has `current`: none when it already has it, or has no client area
+/// (it's minimized; asking again every frame would keep it drawing).
+pub(crate) fn resize_target(current: PhysicalSize<u32>, want: (f32, f32), ppp: f32) -> Option<PhysicalSize<u32>> {
+    if current.width == 0 || current.height == 0 {
+        return None;
+    }
+    let want = PhysicalSize::new((want.0 * ppp).round().max(1.0) as u32, (want.1 * ppp).round().max(1.0) as u32);
+    (current != want).then_some(want)
+}
+
 pub fn hwnd_of(window: &Window) -> Option<HWND> {
     match window.window_handle().ok()?.as_raw() {
         RawWindowHandle::Win32(h) => Some(HWND(h.hwnd.get() as *mut std::ffi::c_void)),
@@ -480,4 +505,29 @@ fn window_icon() -> Option<winit::window::Icon> {
     let img = image::load_from_memory(ICON).ok()?.to_rgba8();
     let (w, h) = img.dimensions();
     winit::window::Icon::from_rgba(img.into_raw(), w, h).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Task 18 M1 / final review I2: a minimized window's client area is 0 × 0. Drawing it, or
+    /// asking for Settings' size again after every frame, kept a minimized Settings window busy.
+    #[test]
+    fn minimized_windows_are_not_drawn() {
+        let size = PhysicalSize::new(600, 400);
+        assert!(should_draw(Some(false), size));
+        assert!(should_draw(None, size), "no answer from Windows: draw");
+        assert!(!should_draw(Some(true), size));
+        assert!(!should_draw(Some(false), PhysicalSize::new(0, 0)));
+        assert!(!should_draw(Some(false), PhysicalSize::new(600, 0)));
+    }
+
+    #[test]
+    fn a_window_is_resized_only_when_it_has_a_different_size() {
+        // 520 × 300.4 points at 125%.
+        assert_eq!(resize_target(PhysicalSize::new(650, 376), (520.0, 300.4), 1.25), None);
+        assert_eq!(resize_target(PhysicalSize::new(650, 300), (520.0, 300.4), 1.25), Some(PhysicalSize::new(650, 376)));
+        assert_eq!(resize_target(PhysicalSize::new(0, 0), (520.0, 300.4), 1.25), None, "minimized: leave it");
+    }
 }
