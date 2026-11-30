@@ -21,6 +21,7 @@ pub struct Harness {
     pub events: Vec<AppEvent>,
     pub proxy: EventLoopProxy<AppEvent>,
     pub toasts: crate::ui::toast::Toasts,
+    pub pins: Vec<crate::ui::pin::Pin>,
     setup: Option<Setup>,
     tick: Option<Tick>,
     printed: HashSet<WindowId>,
@@ -52,6 +53,21 @@ impl Harness {
                 AppEvent::Repaint(id) => self.host.request_repaint(id),
                 AppEvent::Layered { id, input: crate::ui::layered::LayeredInput::Timer } if self.toasts.owns(id) => {
                     self.toasts.on_timer(Instant::now());
+                }
+                AppEvent::Layered { id, input } => {
+                    use crate::ui::pin::PinAction;
+                    if let Some(pin) = self.pins.iter_mut().find(|p| p.id == id) {
+                        match pin.input(input) {
+                            PinAction::Close => {
+                                println!("PIN {id} closed");
+                                self.pins.retain(|p| p.id != id);
+                            }
+                            // The harness neither touches the clipboard nor opens menus.
+                            PinAction::Copy => println!("PIN {id} copy"),
+                            PinAction::ShowMenu(x, y) => println!("PIN {id} menu at {x},{y}"),
+                            PinAction::None => {}
+                        }
+                    }
                 }
                 AppEvent::OverlayDone { outcome, .. } => {
                     println!("OUTCOME {outcome:?}");
@@ -129,6 +145,7 @@ pub fn run(
         events: Vec::new(),
         proxy,
         toasts: Default::default(),
+        pins: Vec::new(),
         setup: Some(Box::new(setup)),
         tick,
         printed: HashSet::new(),
@@ -217,6 +234,26 @@ pub fn toast(quit_after: Option<f32>) -> Result<(), String> {
             if let (Some(r), Some(hwnd)) = (h.toasts.rect(), h.toasts.hwnd()) {
                 println!("WINDOW {},{},{},{} \"toast\" HWND {}", r.x, r.y, r.w, r.h, hwnd.0 as isize);
             }
+        },
+        None,
+    )
+}
+
+/// `--debug-pin img.png`: a pin of the image on the monitor under the pointer. It never takes
+/// focus and never touches the clipboard. Prints its `WINDOW … HWND n` line for
+/// `--debug-grab --hwnd`, and `PIN id closed` if it is closed.
+pub fn pin(image: image::RgbaImage, quit_after: Option<f32>) -> Result<(), String> {
+    run(
+        quit_after.or(Some(5.0)),
+        move |h, _el| {
+            let monitors = crate::capture::screen::monitors();
+            let m = &monitors[crate::capture::screen::monitor_under_cursor(&monitors)];
+            let shot = crate::Screenshot { image, scale: m.scale };
+            let pin = crate::ui::pin::Pin::new(1, shot, m, h.proxy.clone());
+            pin.show(false);
+            let r = pin.rect();
+            println!("WINDOW {},{},{},{} \"pin\" HWND {}", r.x, r.y, r.w, r.h, pin.hwnd().0 as isize);
+            h.pins.push(pin);
         },
         None,
     )

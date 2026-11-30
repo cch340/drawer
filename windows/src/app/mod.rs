@@ -21,6 +21,7 @@ use host::{WindowKind, WindowSpec};
 use image::RgbaImage;
 use std::sync::Arc;
 use crate::settings::Settings;
+use crate::ui::pin::{Pin, PinAction};
 use crate::ui::toast::{ToastContent, Toasts, glyphs};
 use commands::Command;
 use events::AppEvent;
@@ -91,6 +92,8 @@ pub struct App {
     started: bool,
     overlay: Option<OverlaySession>,
     ocr_running: bool,
+    pins: Vec<Pin>,
+    next_pin: u32,
     /// Set when the debug harness runs the real flow (`--debug-capture`).
     debug: Option<DebugRun>,
 }
@@ -135,6 +138,8 @@ impl App {
             started: false,
             overlay: None,
             ocr_running: false,
+            pins: Vec::new(),
+            next_pin: 1,
             debug: None,
         }
     }
@@ -191,8 +196,13 @@ impl App {
             AppEvent::CloseWindow(id) => self.host.close(id),
             AppEvent::Repaint(id) => self.host.request_repaint(id),
             AppEvent::Layered { id, input } => {
-                if self.toasts.owns(id) && input == crate::ui::layered::LayeredInput::Timer {
-                    self.toasts.on_timer(Instant::now());
+                if self.toasts.owns(id) {
+                    if input == crate::ui::layered::LayeredInput::Timer {
+                        self.toasts.on_timer(Instant::now());
+                    }
+                } else if let Some(pin) = self.pins.iter_mut().find(|p| p.id == id) {
+                    let action = pin.input(input);
+                    self.pin_action(id, action);
                 }
             }
             AppEvent::Run { command, delay, countdown } => self.run_command(command, delay, countdown),
@@ -222,6 +232,14 @@ impl App {
                     self.run_command(command, Duration::ZERO, 0);
                 }
             }
+            AppEvent::Menu(id) if crate::ui::pin::parse_menu_id(&id.0).is_some() => {
+                if let Some((pin, choice)) = crate::ui::pin::parse_menu_id(&id.0)
+                    && let Some(p) = self.pins.iter_mut().find(|p| p.id == pin)
+                {
+                    let action = p.menu_action(choice);
+                    self.pin_action(pin, action);
+                }
+            }
             AppEvent::Menu(id) => match self.tray.as_ref().and_then(|t| t.action(&id)) {
                 Some(TrayAction::Run(command)) => self.run_command(command, MENU_DELAY, 0),
                 Some(TrayAction::Delayed(command, seconds)) => self.run_command(command, MENU_DELAY, seconds),
@@ -239,7 +257,7 @@ impl App {
             AppEvent::OpenSettings | AppEvent::OpenAbout => {
                 self.toast(ToastContent::new("Not built yet", glyphs::INFO));
             }
-            AppEvent::CloseAllPins => {}
+            AppEvent::CloseAllPins => self.pins.clear(),
             AppEvent::Quit => el.exit(),
             AppEvent::Toast(content) => self.toast(content),
             AppEvent::Deliver(shot) => self.deliver(shot),
@@ -257,19 +275,43 @@ impl App {
                 self.copy_text_result(result);
             }
             AppEvent::OpenEditor(shot) => self.open_editor(shot, el),
-            AppEvent::Pin(shot) => {
-                // Pins (Task 16) aren't built yet; until then a pin copies.
-                match crate::ui::clipboard::copy_image(&shot.image, shot.scale) {
-                    Ok(()) => self.toast(ToastContent::new("Copied screenshot", glyphs::COPY)),
-                    Err(e) => self.toast(ToastContent::new("Couldn't copy the screenshot", glyphs::WARNING).detail(e)),
-                }
-            }
+            AppEvent::Pin(shot) => self.add_pin(shot),
             AppEvent::SaveChosen { window, path } => {
                 if let Some(id) = result_target(&self.host.ids(), window)
                     && let Some(editor) = self.host.content_mut::<EditorWindow>(id)
                 {
                     editor.save_chosen(path);
                     self.host.request_repaint(id);
+                }
+            }
+        }
+    }
+
+    /// Floats `shot` above other windows, centred on the monitor under the pointer.
+    fn add_pin(&mut self, shot: Screenshot) {
+        let monitors = screen::monitors();
+        let Some(m) = monitors.get(screen::monitor_under_cursor(&monitors)) else { return };
+        let id = self.next_pin;
+        self.next_pin += 1;
+        let pin = Pin::new(id, shot, m, self.proxy.clone());
+        pin.show(true);
+        self.pins.push(pin);
+    }
+
+    fn pin_action(&mut self, id: u32, action: PinAction) {
+        match action {
+            PinAction::None => {}
+            PinAction::Close => self.pins.retain(|p| p.id != id),
+            PinAction::Copy => {
+                let Some(pin) = self.pins.iter().find(|p| p.id == id) else { return };
+                match crate::ui::clipboard::copy_image(pin.image(), pin.scale()) {
+                    Ok(()) => self.toast(ToastContent::new("Copied image", glyphs::COPY)),
+                    Err(e) => self.toast(ToastContent::new("Couldn't copy the image", glyphs::WARNING).detail(e)),
+                }
+            }
+            PinAction::ShowMenu(x, y) => {
+                if let Some(pin) = self.pins.iter().find(|p| p.id == id) {
+                    pin.show_menu(x, y);
                 }
             }
         }
@@ -443,10 +485,8 @@ impl App {
             self.events.push(AppEvent::OpenEditor(shot));
             return;
         }
-        // Pins (Task 16) aren't built yet; until then they copy.
-        let copy = d.copy || d.pin;
         let mut copied = false;
-        if copy {
+        if d.copy {
             match crate::ui::clipboard::copy_image(&shot.image, shot.scale) {
                 Ok(()) => copied = true,
                 Err(e) => {
@@ -469,6 +509,9 @@ impl App {
             }
         } else if copied {
             self.toast(ToastContent::new("Copied screenshot", glyphs::COPY));
+        }
+        if d.pin {
+            self.events.push(AppEvent::Pin(shot));
         }
     }
 

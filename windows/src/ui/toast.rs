@@ -113,7 +113,7 @@ pub fn render_toast(c: &ToastContent, scale: f32, fonts: &Fonts) -> Pixmap {
 }
 
 /// A rounded rectangle whose corner radius is at most half its height.
-fn capsule_path(r: tiny_skia::Rect, radius: f32) -> Option<tiny_skia::Path> {
+pub(crate) fn capsule_path(r: tiny_skia::Rect, radius: f32) -> Option<tiny_skia::Path> {
     let radius = radius.min(r.height() / 2.0).min(r.width() / 2.0);
     let k = radius * 0.552_284_8;
     let (l, t, rt, b) = (r.left(), r.top(), r.right(), r.bottom());

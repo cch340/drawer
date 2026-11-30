@@ -38,6 +38,7 @@ pub fn run(args: &[String]) -> i32 {
             let focus = args.iter().any(|a| a == "--focus");
             image_arg(args, "--debug-overlay").and_then(|img| crate::debug_windows::overlay(img, options.quit_after, focus))
         }
+        "--debug-pin" => image_arg(args, "--debug-pin").and_then(|img| crate::debug_windows::pin(img, options.quit_after)),
         "--debug-capture" => {
             use crate::app::commands::Command;
             let mode = arg(args, "--debug-capture").unwrap_or_default();
