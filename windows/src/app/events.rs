@@ -56,6 +56,10 @@ pub enum AppEvent {
     /// The editor's Save dialog closed: where to write, or `None` if cancelled. Goes to that
     /// editor if it's still open.
     SaveChosen { window: WindowId, path: Option<PathBuf> },
+    /// Progress of a scrolling capture, from its worker thread.
+    ScrollUpdate { outcome: crate::scrolling::stitcher::Outcome, height: u32, problem: Option<String> },
+    /// The scrolling capture is over: keep the stitched image or drop it.
+    ScrollFinish { keep: bool },
 }
 
 const _: () = {

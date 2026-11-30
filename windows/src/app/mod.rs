@@ -96,6 +96,19 @@ pub struct App {
     next_pin: u32,
     /// Set when the debug harness runs the real flow (`--debug-capture`).
     debug: Option<DebugRun>,
+    scrolling: Option<ScrollingRun>,
+}
+
+/// Layered-window id of the scrolling capture's border (pins count up from 1, toasts own 1_000_000).
+const SCROLL_BORDER_ID: u32 = 900_000;
+
+/// A scrolling capture in progress: the worker, the border around the area, and the panel.
+struct ScrollingRun {
+    session: crate::scrolling::session::ScrollSession,
+    border: crate::ui::layered::LayeredWindow,
+    panel: Option<WindowId>,
+    scale: f32,
+    status: crate::scrolling::panel::ScrollStatus,
 }
 
 /// The overlays of one capture: one window per monitor, over that monitor's frozen image.
@@ -141,6 +154,7 @@ impl App {
             pins: Vec::new(),
             next_pin: 1,
             debug: None,
+            scrolling: None,
         }
     }
 
@@ -261,7 +275,7 @@ impl App {
             AppEvent::Quit => el.exit(),
             AppEvent::Toast(content) => self.toast(content),
             AppEvent::Deliver(shot) => self.deliver(shot),
-            AppEvent::OverlayDone { monitor, outcome } => self.overlay_done(monitor, outcome),
+            AppEvent::OverlayDone { monitor, outcome } => self.overlay_done(monitor, outcome, el),
             AppEvent::CopyText(shot) => {
                 self.ocr_running = true;
                 let proxy = self.proxy.clone();
@@ -284,7 +298,95 @@ impl App {
                     self.host.request_repaint(id);
                 }
             }
+            AppEvent::ScrollUpdate { outcome, height, problem } => self.scroll_update(outcome, height, problem),
+            AppEvent::ScrollFinish { keep } => self.scroll_finish(keep),
         }
+    }
+
+    /// Mac `ScrollingCaptureSession.show`: the panel follows the worker's progress.
+    fn scroll_update(&mut self, outcome: crate::scrolling::stitcher::Outcome, height: u32, problem: Option<String>) {
+        use crate::scrolling::stitcher::Outcome;
+        let Some(run) = &mut self.scrolling else { return };
+        run.status.pixels = height;
+        run.status.problem = problem;
+        match outcome {
+            Outcome::LostTrack => run.status.lost_track = true,
+            Outcome::Added(_) => run.status.lost_track = false,
+            _ => {}
+        }
+        if self.debug.is_some() {
+            println!("SCROLL {outcome:?} height {height} problem {:?}", run.status.problem);
+        }
+        if let Some(id) = run.panel {
+            let status = run.status.clone();
+            if let Some(panel) = self.host.content_mut::<crate::scrolling::panel::ScrollPanel>(id) {
+                panel.set_status(status);
+                self.host.request_repaint(id);
+            }
+        }
+    }
+
+    /// Mac `ScrollingCaptureSession.finish`: stop, close the border and panel, deliver the image.
+    fn scroll_finish(&mut self, keep: bool) {
+        let Some(run) = self.scrolling.take() else { return };
+        if let Some(id) = run.panel {
+            self.host.close(id);
+        }
+        self.busy.scrolling = false;
+        let scale = run.scale;
+        let image = run.session.finish(keep);
+        drop(run.border);
+        if self.debug.is_some() {
+            println!("SCROLL_FINISH keep {keep} height {:?}", image.as_ref().map(|i| i.height()));
+            return; // the harness delivers nothing: no clipboard, no files
+        }
+        match (keep, image) {
+            (true, Some(image)) => self.events.push(AppEvent::Deliver(Screenshot { image, scale })),
+            (true, None) => self.toast(ToastContent::new("Couldn't capture the page", glyphs::WARNING)),
+            _ => {}
+        }
+    }
+
+    /// Shows the border and the panel for `area` (virtual-screen pixels on monitor `m`), then
+    /// starts the capture worker.
+    fn start_scrolling(&mut self, area: crate::PixelRect, m: &MonitorInfo, el: &ActiveEventLoop) {
+        use crate::scrolling::{border, panel, session::ScrollSession};
+        let margin = border::margin_px(m.scale) as i32;
+        let pixmap = border::render_border((area.w, area.h), m.scale);
+        let at = (area.x - margin, area.y - margin);
+        let layered = crate::ui::layered::LayeredWindow::new(
+            SCROLL_BORDER_ID,
+            crate::PixelRect { x: at.0, y: at.1, w: pixmap.width(), h: pixmap.height() },
+            true,
+            self.proxy.clone(),
+        );
+        layered.update(&pixmap, at, 255);
+        layered.show(false);
+
+        let size = ((panel::SIZE.0 * m.scale).round() as u32, (panel::SIZE.1 * m.scale).round() as u32);
+        let (x, y) = panel::panel_position(area, size, m.work, (12.0 * m.scale).round() as u32, m.scale);
+        let spec = WindowSpec {
+            title: "Cropmark scrolling capture".into(),
+            rect: crate::PixelRect { x, y, w: size.0, h: size.1 },
+            kind: WindowKind::Panel,
+            focus: self.debug.as_ref().is_none_or(|d| d.focus),
+        };
+        let content = panel::ScrollPanel::new();
+        let panel_id = match self.host.open(el, spec, Box::new(content), &mut self.settings, &mut self.events) {
+            Ok(id) => Some(id),
+            Err(e) => {
+                self.toast(ToastContent::new("Couldn't open the scrolling panel", glyphs::WARNING).detail(e));
+                return;
+            }
+        };
+        if self.debug.is_some() {
+            let panel_hwnd = panel_id.and_then(|id| self.host.hwnd(id)).map_or(0, |h| h.0 as isize);
+            println!("SCROLL_WINDOWS area {area:?} BORDER_HWND {} PANEL_HWND {panel_hwnd}", layered.hwnd().0 as isize);
+        }
+        self.busy.scrolling = true;
+        let session = ScrollSession::start(area, self.proxy.clone());
+        self.scrolling =
+            Some(ScrollingRun { session, border: layered, panel: panel_id, scale: m.scale, status: Default::default() });
     }
 
     /// Floats `shot` above other windows, centred on the monitor under the pointer.
@@ -372,7 +474,7 @@ impl App {
         self.overlay = Some(OverlaySession { command, shots, windows: ids, started, reported: false });
     }
 
-    fn overlay_done(&mut self, monitor: usize, outcome: OverlayOutcome) {
+    fn overlay_done(&mut self, monitor: usize, outcome: OverlayOutcome, el: &ActiveEventLoop) {
         let Some(session) = self.overlay.take() else { return };
         for id in &session.windows {
             self.host.close(*id);
@@ -389,7 +491,7 @@ impl App {
                 let shot = Screenshot { image: cropped, scale: m.scale };
                 match session.command {
                     Command::Text => self.events.push(AppEvent::CopyText(shot)),
-                    Command::Scrolling => self.toast(ToastContent::new("Not built yet", glyphs::INFO)),
+                    Command::Scrolling => self.start_scrolling(rect.translate(m.rect.x, m.rect.y), m, el),
                     _ => self.events.push(AppEvent::Deliver(shot)),
                 }
             }
@@ -463,6 +565,16 @@ impl App {
                 };
                 let m = &monitors[i];
                 capture(rect.translate(m.rect.x, m.rect.y), m.scale)
+            }
+            Command::Scrolling if self.debug.is_some() => {
+                // The harness skips the overlay: a 600×400 (× scale) area around the pointer.
+                let Some(m) = monitors.get(screen::monitor_under_cursor(&monitors)) else { return };
+                let (px, py) = screen::cursor_position();
+                let (w, h) = ((600.0 * m.scale) as u32, (400.0 * m.scale) as u32);
+                let x = (px - w as i32 / 2).clamp(m.rect.x, (m.rect.right() - w as i32).max(m.rect.x));
+                let y = (py - h as i32 / 2).clamp(m.rect.y, (m.rect.bottom() - h as i32).max(m.rect.y));
+                self.start_scrolling(crate::PixelRect { x, y, w: w.min(m.rect.w), h: h.min(m.rect.h) }, m, el);
+                return;
             }
             Command::Area | Command::Text | Command::Scrolling => {
                 self.show_overlay(command, el);
