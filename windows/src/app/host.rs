@@ -98,6 +98,14 @@ impl Host {
         Host { gpu: None, windows: HashMap::new(), proxy }
     }
 
+    /// Opens the graphics device now (it takes most of a second), so the first capture's
+    /// overlay appears quickly.
+    pub fn warm_up(&mut self) {
+        if self.gpu.is_none() {
+            self.gpu = Gpu::new(None).ok();
+        }
+    }
+
     pub fn open(
         &mut self,
         el: &ActiveEventLoop,
@@ -134,7 +142,7 @@ impl Host {
         }
 
         if self.gpu.is_none() {
-            self.gpu = Some(Gpu::new(window.clone())?);
+            self.gpu = Some(Gpu::new(Some(window.clone()))?);
         }
         let gpu = self.gpu.as_ref().expect("just made");
         let surface = gpu.instance.create_surface(window.clone()).map_err(|e| format!("couldn't make a surface: {e}"))?;
@@ -393,14 +401,17 @@ impl Host {
 }
 
 impl Gpu {
-    fn new(window: Arc<Window>) -> Result<Gpu, String> {
+    fn new(window: Option<Arc<Window>>) -> Result<Gpu, String> {
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
         desc.backends = wgpu::Backends::DX12;
         let instance = wgpu::Instance::new(desc);
-        let surface = instance.create_surface(window).map_err(|e| format!("couldn't make a surface: {e}"))?;
+        let surface = match window {
+            Some(w) => Some(instance.create_surface(w).map_err(|e| format!("couldn't make a surface: {e}"))?),
+            None => None,
+        };
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::LowPower,
-            compatible_surface: Some(&surface),
+            compatible_surface: surface.as_ref(),
             force_fallback_adapter: false,
             apply_limit_buckets: false,
         }))

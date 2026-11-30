@@ -23,7 +23,7 @@ pub fn run(args: Vec<String>) -> i32 {
     if args.iter().any(|a| a.starts_with("--debug-")) {
         return debug::run(&args);
     }
-    0
+    app::run(&args)
 }
 
 /// Per-monitor DPI awareness (so every coordinate is a physical pixel), then a console

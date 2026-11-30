@@ -2,6 +2,10 @@
 //! shortcuts, tray clicks, links, results from worker threads, and requests from windows.
 //! It must be `Send`, because worker threads post events through the loop's proxy.
 
+use super::commands::Command;
+use crate::Screenshot;
+use crate::ui::toast::ToastContent;
+use std::time::Duration;
 use winit::window::WindowId;
 
 #[derive(Debug)]
@@ -14,6 +18,30 @@ pub enum AppEvent {
     Repaint(WindowId),
     /// Input or a timer tick for a software-drawn layered window (toast, pin, border).
     Layered { id: u32, input: crate::ui::layered::LayeredInput },
+
+    /// Start a command after `delay`, then show a "Capturing in N…" countdown of `countdown` seconds.
+    Run { command: Command, delay: Duration, countdown: u32 },
+    /// One countdown step (internal).
+    Countdown { command: Command, remaining: u32 },
+    /// Start a command now (internal).
+    StartNow(Command),
+    /// A `cropmark://` link, from the command line or a second launch.
+    Link(String),
+    /// Cropmark was opened again while running.
+    AlreadyRunning,
+    /// A global shortcut was pressed (its registration id).
+    HotKey(i32),
+    /// A tray menu item was chosen.
+    Menu(tray_icon::menu::MenuId),
+    /// Windows switched between light and dark.
+    ThemeChanged,
+    OpenSettings,
+    OpenAbout,
+    CloseAllPins,
+    Quit,
+    Toast(ToastContent),
+    /// A finished capture, to handle as Settings › After capturing says.
+    Deliver(Screenshot),
 }
 
 const _: () = {
