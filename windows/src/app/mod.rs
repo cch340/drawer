@@ -38,6 +38,8 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::window::WindowId;
 
+use crate::settings::window::{SettingsTab, SettingsWindow, WIDTH as SETTINGS_WIDTH};
+
 /// Delay for commands started from the tray menu, so the closing menu isn't captured.
 const MENU_DELAY: Duration = Duration::from_millis(200);
 
@@ -254,9 +256,8 @@ impl App {
                     tray.set_light_taskbar(registry::taskbar_is_light());
                 }
             }
-            AppEvent::OpenSettings | AppEvent::OpenAbout => {
-                self.toast(ToastContent::new("Not built yet", glyphs::INFO));
-            }
+            AppEvent::OpenSettings => self.open_settings(crate::settings::window::SettingsTab::General, el),
+            AppEvent::OpenAbout => self.open_settings(crate::settings::window::SettingsTab::About, el),
             AppEvent::CloseAllPins => self.pins.clear(),
             AppEvent::Quit => el.exit(),
             AppEvent::Toast(content) => self.toast(content),
@@ -284,6 +285,80 @@ impl App {
                     self.host.request_repaint(id);
                 }
             }
+            AppEvent::RecordingShortcut(true) => self.hotkeys.unregister_all(),
+            AppEvent::RecordingShortcut(false) => self.reregister_hotkeys(),
+            AppEvent::SettingsChanged => {
+                self.save_settings();
+                self.reregister_hotkeys();
+            }
+            AppEvent::FolderChosen { window, path } => {
+                if let Some(id) = result_target(&self.host.ids(), window)
+                    && let Some(win) = self.host.content_mut::<SettingsWindow>(id)
+                {
+                    win.folder_picked(path, &mut self.settings);
+                    self.host.request_repaint(id);
+                }
+            }
+        }
+    }
+
+    /// The open Settings window, if any.
+    fn settings_window(&mut self) -> Option<WindowId> {
+        self.host.ids().into_iter().find(|id| self.host.content_mut::<SettingsWindow>(*id).is_some())
+    }
+
+    /// Opens Settings on `tab`, or brings the open one forward and switches its tab.
+    fn open_settings(&mut self, tab: SettingsTab, el: &ActiveEventLoop) {
+        if let Some(id) = self.settings_window() {
+            if let Some(win) = self.host.content_mut::<SettingsWindow>(id) {
+                win.set_tab(tab);
+            }
+            if let Some(w) = self.host.winit(id) {
+                w.set_minimized(false);
+                w.focus_window();
+            }
+            self.host.request_repaint(id);
+            return;
+        }
+        let monitors = screen::monitors();
+        let Some(m) = monitors.get(screen::monitor_under_cursor(&monitors)) else { return };
+        let (w, h) = ((SETTINGS_WIDTH * m.scale).round() as u32, (tab.initial_height() * m.scale).round() as u32);
+        let rect = crate::PixelRect {
+            x: m.work.x + (m.work.w as i32 - w as i32) / 2,
+            y: m.work.y + ((m.work.h as i32 - h as i32) / 2 - (30.0 * m.scale) as i32).max(0),
+            w,
+            h,
+        };
+        let content = SettingsWindow::new(tab, self.unavailable.clone()).with_proxy(self.proxy.clone());
+        let spec = WindowSpec {
+            title: "Cropmark Settings".into(),
+            rect,
+            kind: WindowKind::Normal { min_size: ((SETTINGS_WIDTH * m.scale).round() as u32, (100.0 * m.scale).round() as u32) },
+            focus: true,
+        };
+        if let Err(e) = self.host.open(el, spec, Box::new(content), &mut self.settings, &mut self.events) {
+            self.toast(ToastContent::new("Couldn't open Settings", glyphs::WARNING).detail(e));
+        }
+    }
+
+    /// Registers the shortcuts again after a change, refreshes the tray menu and tells the
+    /// Settings window which ones Windows or another app refused.
+    fn reregister_hotkeys(&mut self) {
+        if self.debug.is_some() {
+            return;
+        }
+        self.unavailable = self.hotkeys.register_all(&self.settings);
+        let (hotkeys, settings) = (&self.hotkeys, &self.settings);
+        let shortcut = |c: Command| if hotkeys.registered(c) { settings.shortcut(c) } else { None };
+        if let Some(tray) = &mut self.tray {
+            tray.rebuild_menu(&shortcut);
+        }
+        if let Some(id) = self.settings_window() {
+            let unavailable = self.unavailable.clone();
+            if let Some(win) = self.host.content_mut::<SettingsWindow>(id) {
+                win.set_unavailable(unavailable);
+            }
+            self.host.request_repaint(id);
         }
     }
 

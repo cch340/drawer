@@ -56,6 +56,14 @@ pub enum AppEvent {
     /// The editor's Save dialog closed: where to write, or `None` if cancelled. Goes to that
     /// editor if it's still open.
     SaveChosen { window: WindowId, path: Option<PathBuf> },
+    /// A shortcut is being recorded in Settings: true pauses the global shortcuts, false
+    /// registers them again.
+    RecordingShortcut(bool),
+    /// Settings changed shortcuts: save, register them again, and update the tray menu.
+    SettingsChanged,
+    /// Settings' folder picker closed: the folder, or `None` if cancelled. Goes to that
+    /// window if it's still open.
+    FolderChosen { window: WindowId, path: Option<PathBuf> },
 }
 
 const _: () = {

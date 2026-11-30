@@ -2,6 +2,7 @@
 //! The debug harness uses `settings-debug.json` so test data never touches real settings.
 
 pub mod shortcuts;
+pub mod window;
 
 use crate::annotations::model::StrokeSize;
 use crate::app::commands::Command;
