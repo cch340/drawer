@@ -34,6 +34,16 @@ pub fn run(args: &[String]) -> i32 {
         "--debug-stitch" => stitch(args, &options),
         "--debug-make-tall" => make_tall(args),
         "--debug-grab" => grab(args, &options),
+        "--debug-ocr" => {
+            let image = image_arg(args, "--debug-ocr");
+            image.map(|image| {
+                let r = crate::capture::ocr::recognize(&image);
+                println!("TEXT:\n{}", r.text);
+                for code in r.codes {
+                    println!("CODE: {code}");
+                }
+            })
+        }
         other => Err(format!("unknown flag {other}")),
     };
     match result {
