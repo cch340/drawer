@@ -1,0 +1,10 @@
+.build/
+build/
+.swiftpm/
+.DS_Store
+
+# Logi Options+ plugin build output
+integrations/CropmarkPlugin/bin/
+integrations/CropmarkPlugin/obj/
+integrations/CropmarkPlugin/dist/
+*.lplug4
