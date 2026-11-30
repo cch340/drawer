@@ -68,6 +68,9 @@ pub enum AppEvent {
     /// Settings' folder picker closed: the folder, or `None` if cancelled. Goes to that
     /// window if it's still open.
     FolderChosen { window: WindowId, path: Option<PathBuf> },
+    /// wgpu reported this graphics device lost (a driver update or a GPU reset): the host makes
+    /// a new one if it's still the current one.
+    GpuLost(u64),
 }
 
 const _: () = {

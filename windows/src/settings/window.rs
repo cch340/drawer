@@ -510,6 +510,10 @@ impl UiWindow for SettingsWindow {
         self.stop_recording(app);
         true
     }
+
+    fn gpu_reset(&mut self) {
+        self.icon = None;
+    }
 }
 
 // ---- widgets ----

@@ -85,6 +85,7 @@ Stored in `%APPDATA%\Cropmark\settings.json`.
 - `--debug-render img.png --out out.png`, `--debug-stitch tall.png --frame-height N --steps …`, `--debug-make-tall`, `--debug-ocr img.png`
 - `--debug-editor img.png [--zoom P] [--scroll f] [--script steps.txt]`, `--debug-overlay img.png`, `--debug-pin img.png`, `--debug-settings 0-3`, `--debug-toast`, `--debug-capture area|fullscreen|text|scrolling`
 - `--debug-grab --hwnd N --out file.png` saves one Cropmark window. The windows are normally hidden from captures, so add `--show-in-captures` to the run that opens them.
+- `--lose-gpu-after S` (with the editor, overlay, pin, Settings, toast and hello flags) destroys the graphics device after S seconds, as a driver update would, to check that the windows come back on a new one. It prints `GPU_DESTROYED`, then `GPU generation N`.
 
 The window-opening flags print `WINDOW x,y,w,h "title"` lines.
 

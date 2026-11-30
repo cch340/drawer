@@ -12,7 +12,7 @@ pub mod scheduler;
 pub mod tray;
 
 use crate::Screenshot;
-use crate::capture::controller::{Busy, LastArea, delivery_for, last_area_target};
+use crate::capture::controller::{Busy, LastArea, OverlayWatch, delivery_for, last_area_target, overlay_watch};
 use crate::capture::screen::{self, MonitorInfo};
 use crate::editor::window::EditorWindow;
 use crate::overlay::model::OverlayModel;
@@ -315,6 +315,7 @@ impl App {
                     self.host.request_repaint(id);
                 }
             }
+            AppEvent::GpuLost(generation) => self.host.gpu_lost(generation),
         }
     }
 
@@ -691,6 +692,26 @@ impl App {
         }
     }
 
+    /// The overlay watchdog: a capture whose overlay doesn't show within `OVERLAY_SHOW_LIMIT`
+    /// (or that opened no overlay window) is cancelled with a toast, so Cropmark doesn't stay
+    /// busy and ignore every capture. Returns when to look again.
+    fn watch_overlay(&mut self, el: &ActiveEventLoop) -> Option<Instant> {
+        let session = self.overlay.as_ref()?;
+        let shown = session.windows.iter().filter(|id| self.host.shown_after(**id).is_some()).count();
+        match overlay_watch(session.windows.len(), shown, session.started.elapsed()) {
+            OverlayWatch::Shown => None,
+            OverlayWatch::Wait(wait) => Some(Instant::now() + wait),
+            OverlayWatch::GiveUp => {
+                if self.debug.is_some() {
+                    println!("OVERLAY_NOT_SHOWN {} of {} after {} ms", shown, session.windows.len(), session.started.elapsed().as_millis());
+                }
+                self.overlay_done(0, OverlayOutcome::Cancelled, el);
+                self.toast(ToastContent::new("Couldn't show the capture overlay", glyphs::WARNING).detail("Try again in a moment"));
+                None
+            }
+        }
+    }
+
     fn after(&mut self, el: &ActiveEventLoop) {
         let due = self.scheduler.pop_due(Instant::now());
         self.events.extend(due);
@@ -698,8 +719,9 @@ impl App {
         if self.settings != self.saved_settings {
             self.save_settings();
         }
+        let watch = self.watch_overlay(el);
         self.host.repaint_due();
-        let mut wake = [self.host.next_repaint(), self.scheduler.next()].into_iter().flatten().min();
+        let mut wake = [self.host.next_repaint(), self.scheduler.next(), watch].into_iter().flatten().min();
         if let Some(debug) = &self.debug {
             if let Some(session) = &mut self.overlay
                 && !session.reported

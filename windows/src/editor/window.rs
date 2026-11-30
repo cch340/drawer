@@ -852,6 +852,13 @@ impl UiWindow for EditorWindow {
             run.frame_done(work);
         }
     }
+
+    /// New tiles render and upload again as they come into view; the new context gets the
+    /// editor's options again on the next frame.
+    fn gpu_reset(&mut self) {
+        self.tiles = Tiles::new(self.canvas.renderer.size());
+        self.started = false;
+    }
 }
 
 /// Mac `windowShouldClose`: whether closing must ask first, because there's markup that wasn't

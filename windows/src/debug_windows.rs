@@ -26,6 +26,20 @@ pub struct Harness {
     tick: Option<Tick>,
     printed: HashSet<WindowId>,
     quit_at: Option<Instant>,
+    /// `--lose-gpu-after`: when to destroy the graphics device.
+    lose_gpu_at: Option<Instant>,
+    /// The device generation last printed.
+    gpu_generation: Option<u64>,
+}
+
+/// Seconds after start to destroy the graphics device (`--lose-gpu-after S`, a shared option).
+static LOSE_GPU_AFTER: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+
+/// `--lose-gpu-after S`: destroy the graphics device S seconds after start, as a driver update
+/// or GPU reset would, to check that the windows come back on a new one. Prints
+/// `GPU_DESTROYED`, then `GPU generation N` when a new device is in use.
+pub fn set_lose_gpu_after(seconds: f32) {
+    let _ = LOSE_GPU_AFTER.set(seconds);
 }
 
 impl Harness {
@@ -73,7 +87,22 @@ impl Harness {
                     println!("OUTCOME {outcome:?}");
                     el.exit();
                 }
+                AppEvent::GpuLost(generation) => {
+                    println!("GPU_LOST generation {generation}");
+                    self.host.gpu_lost(generation);
+                }
                 _ => {}
+            }
+        }
+        if self.lose_gpu_at.is_some_and(|t| Instant::now() >= t) {
+            self.lose_gpu_at = None;
+            println!("GPU_DESTROYED generation {:?}", self.host.gpu_generation());
+            self.host.debug_destroy_gpu();
+        }
+        if self.host.gpu_generation() != self.gpu_generation {
+            self.gpu_generation = self.host.gpu_generation();
+            if let Some(g) = self.gpu_generation {
+                println!("GPU generation {g}");
             }
         }
         self.host.repaint_due();
@@ -99,7 +128,7 @@ impl Harness {
         if self.quit_at.is_some_and(|t| Instant::now() >= t) {
             el.exit();
         }
-        let mut wake = [self.host.next_repaint(), self.quit_at].into_iter().flatten().min();
+        let mut wake = [self.host.next_repaint(), self.quit_at, self.lose_gpu_at].into_iter().flatten().min();
         if self.tick.is_some() {
             let soon = Instant::now() + Duration::from_millis(50);
             wake = Some(wake.map_or(soon, |w| w.min(soon)));
@@ -150,6 +179,8 @@ pub fn run(
         tick,
         printed: HashSet::new(),
         quit_at: quit_after.map(|s| Instant::now() + Duration::from_secs_f32(s)),
+        lose_gpu_at: LOSE_GPU_AFTER.get().map(|&s| Instant::now() + Duration::from_secs_f32(s)),
+        gpu_generation: None,
     };
     event_loop.run_app(&mut harness).map_err(|e| e.to_string())
 }

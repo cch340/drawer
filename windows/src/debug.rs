@@ -1,7 +1,8 @@
 //! The debug harness: opens or runs one part of the app on demand, so a change can be
 //! checked by reading output files, printed values or screenshots, without key presses.
 //! Port of the Mac `DebugHarness`. Every flag starts with `--debug-`; shared options:
-//! `--out <path>`, `--quit-after <seconds>`, `--show-in-captures`.
+//! `--out <path>`, `--quit-after <seconds>`, `--show-in-captures`, and for the flags that open
+//! windows, `--lose-gpu-after <seconds>` (see `debug_windows::set_lose_gpu_after`).
 
 use crate::annotations::model::{Annotation, PALETTE, Shape};
 use crate::annotations::pixels::span;
@@ -30,6 +31,9 @@ pub fn run(args: &[String]) -> i32 {
     };
     let Some(flag) = args.iter().find(|a| a.starts_with("--debug-")).cloned() else { return 1 };
     crate::ui::exclude::set_show_in_captures(options.show_in_captures);
+    if let Some(seconds) = arg(args, "--lose-gpu-after").and_then(|s| s.parse().ok()) {
+        crate::debug_windows::set_lose_gpu_after(seconds);
+    }
     let result = match flag.as_str() {
         "--debug-hello" => crate::debug_windows::hello(options.quit_after),
         "--debug-exclusion" => crate::debug_windows::exclusion(),

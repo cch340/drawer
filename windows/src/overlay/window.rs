@@ -157,6 +157,10 @@ impl UiWindow for OverlayWindow {
         self.finish(OverlayOutcome::Cancelled, app);
         false
     }
+
+    fn gpu_reset(&mut self) {
+        self.texture = None;
+    }
 }
 
 /// The magnifier near the pointer: a circle of 15 × 15 sharp pixels with a grid, the center
@@ -288,5 +292,28 @@ mod tests {
             matches!(events.as_slice(), [AppEvent::OverlayDone { monitor: 1, outcome: OverlayOutcome::Cancelled }]),
             "one cancel: {events:?}"
         );
+    }
+
+    /// Final review I3: after a new graphics device the window has a new egui context and an
+    /// empty renderer, so the frozen capture must be uploaded again, to the new context.
+    #[test]
+    fn after_a_gpu_reset_the_capture_is_uploaded_to_the_new_context() {
+        let mut w = overlay();
+        // The capture textures one frame uploads (the font atlas aside).
+        let frame = |w: &mut OverlayWindow, ctx: &egui::Context| -> usize {
+            let (mut settings, mut events) = (Settings::default(), Vec::new());
+            let mut app = AppCtx { window: WindowId::dummy(), settings: &mut settings, events: &mut events, fonts: Fonts::shared() };
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(8.0, 8.0))), ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| w.ui(ui, &mut app));
+            let uploads = output.textures_delta.set.iter().filter(|(id, _)| **id != egui::TextureId::default()).count();
+            output.textures_delta.clear(); // no renderer here to apply them
+            uploads
+        };
+        let old = egui::Context::default();
+        assert_eq!(frame(&mut w, &old), 1);
+        assert_eq!(frame(&mut w, &old), 0, "uploaded once");
+        w.gpu_reset();
+        let new = egui::Context::default();
+        assert_eq!(frame(&mut w, &new), 1, "uploaded again, to the new context");
     }
 }

@@ -3,6 +3,7 @@
 use super::screen::MonitorInfo;
 use crate::PixelRect;
 use crate::settings::AfterCapture;
+use std::time::Duration;
 
 /// The last selected area: which monitor (by device name and size) and where on it.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -53,6 +54,35 @@ impl Busy {
     }
 }
 
+/// How long the selection overlay may take to show before the capture is given up.
+pub const OVERLAY_SHOW_LIMIT: Duration = Duration::from_secs(2);
+
+/// What to do about a selection overlay that's opening.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum OverlayWatch {
+    /// Every monitor's overlay is showing: nothing more to watch.
+    Shown,
+    /// Not all yet: look again after this long.
+    Wait(Duration),
+    /// No overlay window opened, or they didn't all show in time: cancel the capture (so
+    /// captures aren't ignored as busy from then on) and say so.
+    GiveUp,
+}
+
+/// The overlay watchdog: `opened` windows, of which `shown` are showing, `elapsed` after the
+/// capture started.
+pub fn overlay_watch(opened: usize, shown: usize, elapsed: Duration) -> OverlayWatch {
+    if opened == 0 {
+        OverlayWatch::GiveUp
+    } else if shown >= opened {
+        OverlayWatch::Shown
+    } else if elapsed >= OVERLAY_SHOW_LIMIT {
+        OverlayWatch::GiveUp
+    } else {
+        OverlayWatch::Wait(OVERLAY_SHOW_LIMIT - elapsed)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,5 +113,24 @@ mod tests {
         assert!(Busy { overlay: true, scrolling: false, countdown: false }.any());
         assert!(Busy { overlay: false, scrolling: false, countdown: true }.any());
         assert!(!Busy::default().any());
+    }
+
+    /// Final review I3: an overlay that never shows (a lost graphics device, or no window
+    /// could be opened) used to leave Cropmark busy, ignoring every capture, with no message.
+    #[test]
+    fn an_overlay_that_does_not_show_is_given_up() {
+        let ms = Duration::from_millis;
+        assert_eq!(overlay_watch(0, 0, ms(0)), OverlayWatch::GiveUp, "no window opened: at once");
+        assert_eq!(overlay_watch(2, 0, ms(0)), OverlayWatch::Wait(ms(2000)));
+        assert_eq!(overlay_watch(2, 1, ms(1500)), OverlayWatch::Wait(ms(500)));
+        assert_eq!(overlay_watch(2, 1, ms(2000)), OverlayWatch::GiveUp, "every monitor's overlay must show");
+        assert_eq!(overlay_watch(2, 0, ms(9000)), OverlayWatch::GiveUp);
+    }
+
+    #[test]
+    fn an_overlay_that_shows_is_left_alone() {
+        assert_eq!(overlay_watch(2, 2, Duration::from_millis(150)), OverlayWatch::Shown);
+        // However long the user then takes to select.
+        assert_eq!(overlay_watch(1, 1, Duration::from_secs(60)), OverlayWatch::Shown);
     }
 }
