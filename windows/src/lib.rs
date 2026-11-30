@@ -2,9 +2,11 @@
 //! measure and read what you captured. See `windows/README.md`.
 
 pub mod annotations;
+pub mod app;
 pub mod debug;
 pub mod screenshot;
 pub mod scrolling;
+pub mod settings;
 pub mod ui;
 
 pub use screenshot::{PixelRect, Screenshot};
