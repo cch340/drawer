@@ -1,0 +1,433 @@
+//! Hosts Cropmark's interactive windows (overlay, editor, Settings, scrolling panel).
+//!
+//! Each window has its own `egui::Context`, `egui_winit::State`, wgpu surface and
+//! `egui_wgpu::Renderer`; all windows share one wgpu device. (egui texture ids are per
+//! context, so contexts can't share a renderer.) There's no hidden root window: windows are
+//! created on demand, drawn once while hidden, then shown, so they never flash empty.
+
+use super::events::AppEvent;
+use crate::PixelRect;
+use crate::annotations::text::Fonts;
+use crate::settings::Settings;
+use egui_wgpu::wgpu;
+use std::any::Any;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::HWND;
+use winit::dpi::{PhysicalPosition, PhysicalSize};
+use winit::event::WindowEvent;
+use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
+use winit::platform::windows::WindowAttributesExtWindows;
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use winit::window::{Window, WindowId, WindowLevel};
+
+/// What a window's content can reach while it draws or handles an event.
+pub struct AppCtx<'a> {
+    pub window: WindowId,
+    pub settings: &'a mut Settings,
+    pub events: &'a mut Vec<AppEvent>,
+    pub fonts: &'static Fonts,
+}
+
+/// The content of one hosted window.
+pub trait UiWindow: Any {
+    /// Draws one frame into the window's root `Ui`.
+    fn ui(&mut self, ui: &mut egui::Ui, app: &mut AppCtx);
+    /// Sees every winit event first; return true to keep it from egui.
+    fn raw_event(&mut self, _event: &WindowEvent, _app: &mut AppCtx) -> bool {
+        false
+    }
+    /// The close button was pressed; return false to stay open (for example, to ask first).
+    fn close_requested(&mut self, _app: &mut AppCtx) -> bool {
+        true
+    }
+    /// What shows where egui draws nothing (sRGB, 0–1).
+    fn clear_color(&self) -> [f32; 4] {
+        [0.0, 0.0, 0.0, 1.0]
+    }
+}
+
+pub enum WindowKind {
+    /// A normal window with a title bar, on the taskbar and in Alt+Tab.
+    Normal { min_size: (u32, u32) },
+    /// Borderless, always on top, off the taskbar and out of Alt+Tab.
+    Overlay,
+    /// Like `Overlay`, for small floating panels.
+    Panel,
+}
+
+pub struct WindowSpec {
+    pub title: String,
+    /// Outer top-left position and client size, in physical pixels.
+    pub rect: PixelRect,
+    pub kind: WindowKind,
+    /// Take keyboard focus when shown.
+    pub focus: bool,
+}
+
+struct Gpu {
+    instance: wgpu::Instance,
+    adapter: wgpu::Adapter,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+}
+
+struct Hosted {
+    window: Arc<Window>,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    ctx: egui::Context,
+    state: egui_winit::State,
+    renderer: egui_wgpu::Renderer,
+    content: Box<dyn UiWindow>,
+    focus: bool,
+    opened: Instant,
+    shown_after: Option<Duration>,
+    repaint_at: Arc<Mutex<Option<Instant>>>,
+}
+
+pub struct Host {
+    gpu: Option<Gpu>,
+    windows: HashMap<WindowId, Hosted>,
+    proxy: EventLoopProxy<AppEvent>,
+}
+
+impl Host {
+    pub fn new(proxy: EventLoopProxy<AppEvent>) -> Self {
+        Host { gpu: None, windows: HashMap::new(), proxy }
+    }
+
+    pub fn open(
+        &mut self,
+        el: &ActiveEventLoop,
+        spec: WindowSpec,
+        content: Box<dyn UiWindow>,
+        settings: &mut Settings,
+        events: &mut Vec<AppEvent>,
+    ) -> Result<WindowId, String> {
+        let opened = Instant::now();
+        let mut attrs = Window::default_attributes()
+            .with_title(spec.title.clone())
+            .with_visible(false)
+            .with_position(PhysicalPosition::new(spec.rect.x, spec.rect.y))
+            .with_inner_size(PhysicalSize::new(spec.rect.w.max(1), spec.rect.h.max(1)));
+        let tool_window = match spec.kind {
+            WindowKind::Normal { min_size } => {
+                attrs = attrs.with_min_inner_size(PhysicalSize::new(min_size.0, min_size.1));
+                false
+            }
+            WindowKind::Overlay | WindowKind::Panel => {
+                attrs = attrs
+                    .with_decorations(false)
+                    .with_resizable(false)
+                    .with_window_level(WindowLevel::AlwaysOnTop)
+                    .with_skip_taskbar(true);
+                true
+            }
+        };
+        let window = Arc::new(el.create_window(attrs).map_err(|e| format!("couldn't create a window: {e}"))?);
+        let hwnd = hwnd_of(&window).ok_or("no window handle")?;
+        crate::ui::exclude::exclude_from_capture(hwnd);
+        if tool_window {
+            add_tool_window_style(hwnd);
+        }
+
+        if self.gpu.is_none() {
+            self.gpu = Some(Gpu::new(window.clone())?);
+        }
+        let gpu = self.gpu.as_ref().expect("just made");
+        let surface = gpu.instance.create_surface(window.clone()).map_err(|e| format!("couldn't make a surface: {e}"))?;
+        let caps = surface.get_capabilities(&gpu.adapter);
+        let format = egui_wgpu::preferred_framebuffer_format(&caps.formats).map_err(|e| format!("{e}"))?;
+        let size = window.inner_size();
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format,
+            width: size.width.max(1),
+            height: size.height.max(1),
+            present_mode: wgpu::PresentMode::AutoVsync,
+            desired_maximum_frame_latency: 2,
+            alpha_mode: if caps.alpha_modes.contains(&wgpu::CompositeAlphaMode::Opaque) {
+                wgpu::CompositeAlphaMode::Opaque
+            } else {
+                caps.alpha_modes[0]
+            },
+            view_formats: vec![],
+            color_space: wgpu::SurfaceColorSpace::Srgb,
+        };
+        surface.configure(&gpu.device, &config);
+
+        let ctx = egui::Context::default();
+        crate::ui::theme::install(&ctx);
+        let max_texture_side = gpu.device.limits().max_texture_dimension_2d as usize;
+        let state = egui_winit::State::new(
+            ctx.clone(),
+            egui::ViewportId::ROOT,
+            &*window,
+            Some(window.scale_factor() as f32),
+            window.theme(),
+            Some(max_texture_side),
+        );
+        let renderer = egui_wgpu::Renderer::new(&gpu.device, format, egui_wgpu::RendererOptions::default());
+
+        let repaint_at = Arc::new(Mutex::new(None));
+        {
+            let repaint_at = repaint_at.clone();
+            let proxy = self.proxy.clone();
+            let id = window.id();
+            ctx.set_request_repaint_callback(move |info| {
+                let at = Instant::now() + info.delay;
+                let mut slot = repaint_at.lock().expect("repaint lock");
+                if slot.is_none_or(|current| at < current) {
+                    *slot = Some(at);
+                }
+                if info.delay.is_zero() {
+                    let _ = proxy.send_event(AppEvent::Repaint(id));
+                }
+            });
+        }
+
+        let id = window.id();
+        self.windows.insert(
+            id,
+            Hosted {
+                window,
+                surface,
+                config,
+                ctx,
+                state,
+                renderer,
+                content,
+                focus: spec.focus,
+                opened,
+                shown_after: None,
+                repaint_at,
+            },
+        );
+        // Draw once while hidden; `paint` shows the window after its first frame.
+        self.paint(id, settings, events);
+        Ok(id)
+    }
+
+    pub fn close(&mut self, id: WindowId) {
+        self.windows.remove(&id);
+    }
+
+    pub fn is_open(&self, id: WindowId) -> bool {
+        self.windows.contains_key(&id)
+    }
+
+    pub fn ids(&self) -> Vec<WindowId> {
+        self.windows.keys().copied().collect()
+    }
+
+    pub fn winit(&self, id: WindowId) -> Option<&Window> {
+        self.windows.get(&id).map(|h| &*h.window)
+    }
+
+    pub fn hwnd(&self, id: WindowId) -> Option<HWND> {
+        self.windows.get(&id).and_then(|h| hwnd_of(&h.window))
+    }
+
+    /// The window's outer rect in physical pixels.
+    pub fn outer_rect(&self, id: WindowId) -> Option<PixelRect> {
+        let w = self.winit(id)?;
+        let pos = w.outer_position().ok()?;
+        let size = w.outer_size();
+        Some(PixelRect { x: pos.x, y: pos.y, w: size.width, h: size.height })
+    }
+
+    /// How long the window took from `open` until it was visible.
+    pub fn shown_after(&self, id: WindowId) -> Option<Duration> {
+        self.windows.get(&id).and_then(|h| h.shown_after)
+    }
+
+    pub fn content_mut<T: UiWindow>(&mut self, id: WindowId) -> Option<&mut T> {
+        let content: &mut dyn Any = self.windows.get_mut(&id)?.content.as_mut();
+        content.downcast_mut::<T>()
+    }
+
+    pub fn request_repaint(&self, id: WindowId) {
+        if let Some(h) = self.windows.get(&id) {
+            h.window.request_redraw();
+        }
+    }
+
+    /// The earliest time any window wants to repaint.
+    pub fn next_repaint(&self) -> Option<Instant> {
+        self.windows.values().filter_map(|h| *h.repaint_at.lock().expect("repaint lock")).min()
+    }
+
+    /// Asks windows whose repaint time has come to redraw.
+    pub fn repaint_due(&mut self) {
+        let now = Instant::now();
+        for h in self.windows.values() {
+            let mut slot = h.repaint_at.lock().expect("repaint lock");
+            if slot.is_some_and(|at| at <= now) {
+                *slot = None;
+                h.window.request_redraw();
+            }
+        }
+    }
+
+    pub fn window_event(
+        &mut self,
+        id: WindowId,
+        event: WindowEvent,
+        settings: &mut Settings,
+        events: &mut Vec<AppEvent>,
+    ) {
+        let Some(h) = self.windows.get_mut(&id) else { return };
+        let mut app = AppCtx { window: id, settings, events, fonts: Fonts::shared() };
+        if h.content.raw_event(&event, &mut app) {
+            h.window.request_redraw();
+            return;
+        }
+        match &event {
+            WindowEvent::CloseRequested => {
+                if h.content.close_requested(&mut app) {
+                    app.events.push(AppEvent::CloseWindow(id));
+                } else {
+                    h.window.request_redraw();
+                }
+                return;
+            }
+            WindowEvent::RedrawRequested => {
+                self.paint(id, settings, events);
+                return;
+            }
+            WindowEvent::Resized(size) if size.width > 0 && size.height > 0 => {
+                if let Some(gpu) = &self.gpu {
+                    h.config.width = size.width;
+                    h.config.height = size.height;
+                    h.surface.configure(&gpu.device, &h.config);
+                }
+            }
+            _ => {}
+        }
+        let response = h.state.on_window_event(&h.window, &event);
+        if response.repaint {
+            h.window.request_redraw();
+        }
+    }
+
+    fn paint(&mut self, id: WindowId, settings: &mut Settings, events: &mut Vec<AppEvent>) {
+        let (Some(gpu), Some(h)) = (self.gpu.as_ref(), self.windows.get_mut(&id)) else { return };
+        *h.repaint_at.lock().expect("repaint lock") = None;
+
+        let raw = h.state.take_egui_input(&h.window);
+        let mut app = AppCtx { window: id, settings, events, fonts: Fonts::shared() };
+        let content = &mut h.content;
+        let output = h.ctx.run_ui(raw, |ui| content.ui(ui, &mut app));
+        h.state.handle_platform_output(&h.window, output.platform_output);
+
+        let ppp = output.pixels_per_point;
+        let jobs = h.ctx.tessellate(output.shapes, ppp);
+        for (tid, deltas) in &output.textures_delta.set {
+            for delta in deltas {
+                h.renderer.update_texture(&gpu.device, &gpu.queue, *tid, delta);
+            }
+        }
+        let frame = match h.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(frame) => frame,
+            wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
+                h.surface.configure(&gpu.device, &h.config);
+                frame
+            }
+            _ => {
+                h.surface.configure(&gpu.device, &h.config);
+                h.window.request_redraw();
+                return;
+            }
+        };
+        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("cropmark") });
+        let screen = egui_wgpu::ScreenDescriptor { size_in_pixels: [h.config.width, h.config.height], pixels_per_point: ppp };
+        let extra = h.renderer.update_buffers(&gpu.device, &gpu.queue, &mut encoder, &jobs, &screen);
+        let [r, g, b, a] = h.content.clear_color();
+        {
+            let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("egui"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r: r as f64, g: g as f64, b: b as f64, a: a as f64 }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            let mut pass = pass.forget_lifetime();
+            h.renderer.render(&mut pass, &jobs, &screen);
+        }
+        gpu.queue.submit(extra.into_iter().chain(std::iter::once(encoder.finish())));
+        h.window.pre_present_notify();
+        gpu.queue.present(frame);
+        for tid in &output.textures_delta.free {
+            h.renderer.free_texture(tid);
+        }
+
+        if let Some(vo) = output.viewport_output.get(&egui::ViewportId::ROOT) {
+            if vo.repaint_delay.is_zero() {
+                h.window.request_redraw();
+            } else if vo.repaint_delay < Duration::from_secs(3600) {
+                let at = Instant::now() + vo.repaint_delay;
+                let mut slot = h.repaint_at.lock().expect("repaint lock");
+                if slot.is_none_or(|current| at < current) {
+                    *slot = Some(at);
+                }
+            }
+        }
+
+        if h.shown_after.is_none() {
+            h.window.set_visible(true);
+            if h.focus {
+                h.window.focus_window();
+            }
+            h.shown_after = Some(h.opened.elapsed());
+        }
+    }
+}
+
+impl Gpu {
+    fn new(window: Arc<Window>) -> Result<Gpu, String> {
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        desc.backends = wgpu::Backends::DX12;
+        let instance = wgpu::Instance::new(desc);
+        let surface = instance.create_surface(window).map_err(|e| format!("couldn't make a surface: {e}"))?;
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::LowPower,
+            compatible_surface: Some(&surface),
+            force_fallback_adapter: false,
+            apply_limit_buckets: false,
+        }))
+        .map_err(|e| format!("no graphics adapter: {e}"))?;
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("cropmark"),
+            required_limits: adapter.limits(),
+            ..Default::default()
+        }))
+        .map_err(|e| format!("couldn't open the graphics device: {e}"))?;
+        drop(surface);
+        Ok(Gpu { instance, adapter, device, queue })
+    }
+}
+
+pub fn hwnd_of(window: &Window) -> Option<HWND> {
+    match window.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(h) => Some(HWND(h.hwnd.get() as *mut std::ffi::c_void)),
+        _ => None,
+    }
+}
+
+/// Keeps a window off the taskbar and out of Alt+Tab.
+fn add_tool_window_style(hwnd: HWND) {
+    use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, SetWindowLongPtrW, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW};
+    unsafe {
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize));
+    }
+}

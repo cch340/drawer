@@ -29,7 +29,10 @@ pub fn run(args: &[String]) -> i32 {
         show_in_captures: args.iter().any(|a| a == "--show-in-captures"),
     };
     let Some(flag) = args.iter().find(|a| a.starts_with("--debug-")).cloned() else { return 1 };
+    crate::ui::exclude::set_show_in_captures(options.show_in_captures);
     let result = match flag.as_str() {
+        "--debug-hello" => crate::debug_windows::hello(options.quit_after),
+        "--debug-exclusion" => crate::debug_windows::exclusion(),
         "--debug-render" => render(args, &options),
         "--debug-stitch" => stitch(args, &options),
         "--debug-make-tall" => make_tall(args),
