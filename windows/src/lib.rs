@@ -2,6 +2,7 @@
 //! measure and read what you captured. See `windows/README.md`.
 
 pub mod annotations;
+pub mod debug;
 pub mod screenshot;
 pub mod ui;
 
@@ -13,6 +14,9 @@ pub fn run(args: Vec<String>) -> i32 {
     if args.iter().any(|a| a == "--version") {
         println!("Cropmark {}", env!("CARGO_PKG_VERSION"));
         return 0;
+    }
+    if args.iter().any(|a| a.starts_with("--debug-")) {
+        return debug::run(&args);
     }
     0
 }

@@ -2,4 +2,5 @@
 
 pub mod model;
 pub mod pixels;
+pub mod render;
 pub mod text;
