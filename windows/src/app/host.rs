@@ -125,6 +125,7 @@ impl Host {
         let opened = Instant::now();
         let mut attrs = Window::default_attributes()
             .with_title(spec.title.clone())
+            .with_window_icon(window_icon())
             .with_visible(false)
             // Without this, showing the window activates it even when `focus` is false.
             .with_active(spec.focus)
@@ -471,4 +472,12 @@ fn add_tool_window_style(hwnd: HWND) {
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize));
     }
+}
+
+/// The app icon for title bars and the taskbar.
+fn window_icon() -> Option<winit::window::Icon> {
+    static ICON: &[u8] = include_bytes!("../../assets/app-icon-256.png");
+    let img = image::load_from_memory(ICON).ok()?.to_rgba8();
+    let (w, h) = img.dimensions();
+    winit::window::Icon::from_rgba(img.into_raw(), w, h).ok()
 }

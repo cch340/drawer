@@ -200,8 +200,7 @@ pub(crate) mod tests {
 
     #[test]
     fn json_uses_mac_style_names() {
-        let mut s = Settings::default();
-        s.after_capture = AfterCapture::CopyAndSave;
+        let s = Settings { after_capture: AfterCapture::CopyAndSave, ..Settings::default() };
         let j = serde_json::to_string(&s).unwrap();
         assert!(j.contains("\"afterCapture\":\"copyAndSave\""), "{j}");
         assert!(j.contains("\"annotationSize\":\"medium\""), "{j}");

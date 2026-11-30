@@ -1,5 +1,10 @@
 //! Cropmark for Windows: a tray app that captures the screen, then lets you mark up,
 //! measure and read what you captured. See `windows/README.md`.
+#![allow(
+    // The 4-byte pixel loops read clearly with chunks_exact; as_chunks needs a newer toolchain.
+    clippy::chunks_exact_to_as_chunks
+)]
+
 
 pub mod annotations;
 pub mod app;

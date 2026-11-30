@@ -90,9 +90,11 @@ pub fn render_base(image: &RgbaImage, size: (u32, u32), scale: f32) -> tiny_skia
     let radius = 8.0 * scale;
     let full = Rect::from_xywh(0.0, 0.0, w as f32, h as f32).expect("valid rect");
     if let Some(path) = crate::ui::toast::capsule_path(full, radius) {
-        let mut paint = Paint::default();
-        paint.anti_alias = true;
-        paint.shader = Pattern::new(src.as_ref(), SpreadMode::Pad, FilterQuality::Nearest, 1.0, Transform::identity());
+        let paint = Paint {
+            anti_alias: true,
+            shader: Pattern::new(src.as_ref(), SpreadMode::Pad, FilterQuality::Nearest, 1.0, Transform::identity()),
+            ..Paint::default()
+        };
         out.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
     }
     // A 1 px border, 25% black, drawn inside the edge.

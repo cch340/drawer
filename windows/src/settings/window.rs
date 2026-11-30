@@ -593,9 +593,8 @@ fn open_keyboard_settings() {
 }
 
 /// The app icon scaled to `size` × `size` pixels.
-// Task 19 makes assets/app-icon-256.png; switch to it then.
 fn about_icon(size: u32) -> Option<egui::ColorImage> {
-    static ICON: &[u8] = include_bytes!("../../../Resources/AppIcon-preview.png");
+    static ICON: &[u8] = include_bytes!("../../assets/app-icon-256.png");
     let img = image::load_from_memory(ICON).ok()?.to_rgba8();
     let scaled = image::imageops::resize(&img, size, size, image::imageops::FilterType::Lanczos3);
     Some(egui::ColorImage::from_rgba_unmultiplied([size as usize, size as usize], scaled.as_raw()))

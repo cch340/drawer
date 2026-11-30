@@ -65,6 +65,7 @@ features = [
 
 [dev-dependencies]
 qrcode = "0.14"
+image = { version = "0.25", default-features = false, features = ["png", "ico"] }
 
 [profile.dev]
 opt-level = 1
@@ -74,3 +75,6 @@ opt-level = 3
 
 [profile.release]
 lto = "thin"
+
+[build-dependencies]
+embed-resource = "3"

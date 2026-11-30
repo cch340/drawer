@@ -128,3 +128,7 @@ How each part works is written up in [docs/modules](docs/modules/README.md). The
 - A selection can't span two displays.
 - Cropmark leaves its own windows out of captures, so pinned screenshots never appear in new ones.
 - Release builds aren't notarized, so macOS asks you to allow the app the first time (see [Install](#install)).
+
+## Windows
+
+There's also a Windows 11 version, written in Rust, in [windows/](windows/README.md). It has the same shortcuts, tools and `cropmark://` links. To build and install it, run `windows\scripts\build.ps1 -Run` from PowerShell; see [windows/README.md](windows/README.md) for the rest.

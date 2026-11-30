@@ -177,7 +177,7 @@ mod tests {
     fn tiles_stay_under_texture_limit() {
         let t = tile_range((2560, 30000), Rect::from_min_size(pos2(0., 0.), vec2(2560., 30000.)));
         assert_eq!(t.len(), 5 * 59);
-        assert!(TILE <= 8192);
+        const { assert!(TILE <= 8192) };
     }
     #[test]
     fn tile_range_covers_partial_area() {
