@@ -285,6 +285,8 @@ impl PinModel {
             LayeredInput::RightClick { x, y } => r.action = PinAction::ShowMenu(x, y),
             _ => {}
         }
+        // Any draw shows the current size and (in `Pin`) stops the wheel timer.
+        self.pending &= !r.redraw;
         r
     }
 
@@ -304,6 +306,7 @@ impl PinModel {
                 r.redraw = true;
             }
         }
+        self.pending &= !r.redraw;
         r
     }
 }
@@ -480,6 +483,21 @@ mod tests {
         assert!(m.input(LayeredInput::Timer).redraw);
         assert!(!m.input(LayeredInput::Timer).redraw);
         assert_eq!(m.size(), (644, 483)); // 400 * 1.1^5 = 644.2
+    }
+
+    #[test]
+    fn any_redraw_settles_a_pending_wheel_resize() {
+        let mut m = model();
+        assert!(m.input(LayeredInput::Wheel { notches: 1.0, x: 0, y: 0 }).start_timer);
+        // A hover redraw before the timer fires draws the new size and kills the timer.
+        assert!(m.input(LayeredInput::Move { x: 1, y: 1 }).redraw);
+        // So the next notch must start the timer again, and a stray timer tick draws nothing.
+        assert!(m.input(LayeredInput::Wheel { notches: 1.0, x: 0, y: 0 }).start_timer);
+        assert!(m.input(LayeredInput::Timer).redraw);
+        // The same for a menu redraw.
+        m.input(LayeredInput::Wheel { notches: 1.0, x: 0, y: 0 });
+        assert!(m.menu(MenuAction::Opacity(50)).redraw);
+        assert!(m.input(LayeredInput::Wheel { notches: 1.0, x: 0, y: 0 }).start_timer);
     }
 
     #[test]
