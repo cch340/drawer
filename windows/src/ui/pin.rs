@@ -41,10 +41,13 @@ pub fn initial_pin_size(image: (u32, u32), work: PixelRect) -> (u32, u32) {
     (((w * fit).round() as u32).max(1), ((h * fit).round() as u32).max(1))
 }
 
-/// The size after `notches` of wheel, keeping the aspect ratio.
-pub fn resized(current: (f32, f32), natural: (f32, f32), notches: f32, scale: f32) -> (f32, f32) {
+/// The size after `notches` of wheel, keeping the aspect ratio. At most 4x natural and never
+/// bigger than `cap` (the virtual screen), so a pin never needs more than a screen of pixels;
+/// at least 60 px wide (times `scale`).
+pub fn resized(current: (f32, f32), natural: (f32, f32), notches: f32, scale: f32, cap: (f32, f32)) -> (f32, f32) {
     let factor = 1.0 + notches * 0.1;
-    let (min, max) = (60.0 * scale, natural.0 * 4.0);
+    let min = 60.0 * scale;
+    let max = (natural.0 * 4.0).min(cap.0).min(cap.1 * natural.0 / natural.1).max(min);
     let width = (current.0 * factor).clamp(min.min(max), max);
     (width, width * natural.1 / natural.0)
 }
@@ -58,7 +61,17 @@ fn close_geometry(width: f32, scale: f32) -> ((f32, f32), f32) {
 /// The pin's pixels: the image scaled bilinearly with rounded corners, a faint border, the ✕
 /// button while hovering, and the whole thing at `opacity` (0–255).
 pub fn render_pin(image: &RgbaImage, size: (u32, u32), hover: bool, opacity: u8, scale: f32) -> tiny_skia::Pixmap {
-    use tiny_skia::{FillRule, FilterQuality, LineCap, Paint, Pattern, PathBuilder, Pixmap, Rect, SpreadMode, Stroke, Transform};
+    let mut out = render_base(image, size, scale);
+    if hover {
+        draw_close_button(&mut out, scale);
+    }
+    apply_opacity(&mut out, opacity);
+    out
+}
+
+/// The image scaled to `size` with rounded corners and the border: the costly part of a pin.
+pub fn render_base(image: &RgbaImage, size: (u32, u32), scale: f32) -> tiny_skia::Pixmap {
+    use tiny_skia::{FillRule, FilterQuality, Paint, Pattern, Pixmap, Rect, SpreadMode, Stroke, Transform};
     let (w, h) = (size.0.max(1), size.1.max(1));
     let mut out = Pixmap::new(w, h).expect("pin has a size");
     // Scale first (a triangle filter averages when shrinking), then draw as a pattern so the
@@ -93,8 +106,13 @@ pub fn render_pin(image: &RgbaImage, size: (u32, u32), hover: bool, opacity: u8,
         paint.anti_alias = true;
         out.stroke_path(&path, &paint, &Stroke { width: 1.0, ..Stroke::default() }, Transform::identity(), None);
     }
-    if hover {
-        let ((cx, cy), r) = close_geometry(w as f32, scale);
+    out
+}
+
+fn draw_close_button(out: &mut tiny_skia::Pixmap, scale: f32) {
+    use tiny_skia::{FillRule, LineCap, Paint, PathBuilder, Stroke, Transform};
+    {
+        let ((cx, cy), r) = close_geometry(out.width() as f32, scale);
         let mut disc = Paint::default();
         disc.set_color_rgba8(0, 0, 0, 140);
         disc.anti_alias = true;
@@ -115,12 +133,40 @@ pub fn render_pin(image: &RgbaImage, size: (u32, u32), hover: bool, opacity: u8,
             out.stroke_path(&path, &white, &stroke, Transform::identity(), None);
         }
     }
+}
+
+fn apply_opacity(out: &mut tiny_skia::Pixmap, opacity: u8) {
     if opacity < 255 {
         for b in out.data_mut() {
             *b = ((*b as u32 * opacity as u32 + 127) / 255) as u8;
         }
     }
-    out
+}
+
+/// The last `render_base`, kept while the size stays the same (hover and opacity changes
+/// do not need the image resampled again).
+#[derive(Default)]
+pub struct BaseCache {
+    cached: Option<((u32, u32), tiny_skia::Pixmap)>,
+    /// How many times the base was rendered (for tests).
+    pub renders: u32,
+}
+
+impl BaseCache {
+    pub fn get(&mut self, image: &RgbaImage, size: (u32, u32), scale: f32) -> &tiny_skia::Pixmap {
+        if self.cached.as_ref().is_none_or(|(s, _)| *s != size) {
+            self.cached = Some((size, render_base(image, size, scale)));
+            self.renders += 1;
+        }
+        &self.cached.as_ref().expect("just filled").1
+    }
+}
+
+/// The virtual screen size in physical pixels.
+fn virtual_screen() -> (f32, f32) {
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN};
+    let (w, h) = unsafe { (GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN)) };
+    (w.max(1) as f32, h.max(1) as f32)
 }
 
 /// The menu item id for a pin's action, such as `pin:3:opacity:75`.
@@ -156,6 +202,8 @@ pub struct Reaction {
     pub action: PinAction,
     pub begin_move: bool,
     pub redraw: bool,
+    /// Start the short timer that draws after a burst of wheel notches.
+    pub start_timer: bool,
 }
 
 /// A pin's state without its window.
@@ -165,10 +213,13 @@ pub struct PinModel {
     opacity: u8,
     hover: bool,
     scale: f32,
+    cap: (f32, f32),
+    /// A resize is waiting for the timer to draw it.
+    pending: bool,
 }
 
 impl PinModel {
-    pub fn new(image: (u32, u32), work: PixelRect, scale: f32) -> PinModel {
+    pub fn new(image: (u32, u32), work: PixelRect, scale: f32, cap: (f32, f32)) -> PinModel {
         let (w, h) = initial_pin_size(image, work);
         PinModel {
             natural: (image.0.max(1) as f32, image.1.max(1) as f32),
@@ -176,6 +227,8 @@ impl PinModel {
             opacity: 100,
             hover: false,
             scale,
+            cap,
+            pending: false,
         }
     }
 
@@ -209,7 +262,7 @@ impl PinModel {
     }
 
     pub fn input(&mut self, input: LayeredInput) -> Reaction {
-        let mut r = Reaction { action: PinAction::None, begin_move: false, redraw: false };
+        let mut r = Reaction { action: PinAction::None, begin_move: false, redraw: false, start_timer: false };
         match input {
             LayeredInput::Down { x, y } => {
                 if self.on_close_button(x, y) {
@@ -221,9 +274,12 @@ impl PinModel {
             LayeredInput::DoubleClick { .. } => r.action = PinAction::Close,
             LayeredInput::Key { vk } if vk == VK_ESCAPE => r.action = PinAction::Close,
             LayeredInput::Wheel { notches, .. } if notches != 0.0 => {
-                self.size = resized(self.size, self.natural, notches, self.scale);
-                r.redraw = true;
+                self.size = resized(self.size, self.natural, notches, self.scale, self.cap);
+                // Draw once per burst of notches, from the timer.
+                r.start_timer = !self.pending;
+                self.pending = true;
             }
+            LayeredInput::Timer => r.redraw = std::mem::take(&mut self.pending),
             LayeredInput::Move { .. } => r.redraw = self.set_hover(true),
             LayeredInput::Leave => r.redraw = self.set_hover(false),
             LayeredInput::RightClick { x, y } => r.action = PinAction::ShowMenu(x, y),
@@ -234,7 +290,7 @@ impl PinModel {
 
     /// A choice from the right-click menu.
     pub fn menu(&mut self, action: MenuAction) -> Reaction {
-        let mut r = Reaction { action: PinAction::None, begin_move: false, redraw: false };
+        let mut r = Reaction { action: PinAction::None, begin_move: false, redraw: false, start_timer: false };
         match action {
             MenuAction::Copy => r.action = PinAction::Copy,
             MenuAction::Close => r.action = PinAction::Close,
@@ -243,7 +299,8 @@ impl PinModel {
                 r.redraw = true;
             }
             MenuAction::ActualSize => {
-                self.size = self.natural;
+                let fit = (self.cap.0 / self.natural.0).min(self.cap.1 / self.natural.1).min(1.0);
+                self.size = (self.natural.0 * fit, self.natural.1 * fit);
                 r.redraw = true;
             }
         }
@@ -257,12 +314,13 @@ pub struct Pin {
     image: RgbaImage,
     scale: f32,
     model: PinModel,
+    base: BaseCache,
 }
 
 impl Pin {
     /// A pin centred on the monitor's work area, drawn but not yet shown (see `show`).
     pub fn new(id: u32, shot: Screenshot, monitor: &MonitorInfo, proxy: EventLoopProxy<AppEvent>) -> Pin {
-        let model = PinModel::new(shot.image.dimensions(), monitor.work, monitor.scale);
+        let model = PinModel::new(shot.image.dimensions(), monitor.work, monitor.scale, virtual_screen());
         let (w, h) = model.size();
         let rect = PixelRect {
             x: monitor.work.x + (monitor.work.w as i32 - w as i32) / 2,
@@ -272,7 +330,7 @@ impl Pin {
         };
         // Not click-through: a click gives it focus, so Esc reaches it.
         let window = LayeredWindow::new(id, rect, false, proxy);
-        let pin = Pin { id, window, image: shot.image, scale: monitor.scale, model };
+        let mut pin = Pin { id, window, image: shot.image, scale: monitor.scale, model, base: BaseCache::default() };
         pin.draw();
         pin
     }
@@ -302,17 +360,29 @@ impl Pin {
     }
 
     /// Draws at the window's current top-left corner, so resizing keeps it in place.
-    fn draw(&self) {
-        let pixmap = render_pin(&self.image, self.model.size(), self.model.hover(), self.model.opacity_byte(), self.scale);
+    fn draw(&mut self) {
+        let base = self.base.get(&self.image, self.model.size(), self.scale);
         let at = self.window.rect();
-        self.window.update(&pixmap, (at.x, at.y), 255);
+        // Opacity is the window constant alpha, so it never costs a re-render.
+        let opacity = self.model.opacity_byte();
+        if self.model.hover() {
+            let mut with_button = base.clone();
+            draw_close_button(&mut with_button, self.scale);
+            self.window.update(&with_button, (at.x, at.y), opacity);
+        } else {
+            self.window.update(base, (at.x, at.y), opacity);
+        }
     }
 
     fn react(&mut self, r: Reaction) -> PinAction {
         if r.begin_move {
             self.window.begin_move();
         }
+        if r.start_timer {
+            self.window.set_timer(16);
+        }
         if r.redraw {
+            self.window.kill_timer();
             self.draw();
         }
         r.action
@@ -371,9 +441,56 @@ mod tests {
 
     #[test]
     fn wheel_resizes_within_limits() {
-        assert_eq!(resized((400., 300.), (400., 300.), 1.0, 1.0), (440., 330.));
-        assert_eq!(resized((70., 52.5), (400., 300.), -5.0, 1.0).0, 60.);
-        assert_eq!(resized((1590., 1192.5), (400., 300.), 5.0, 1.0).0, 1600.);
+        assert_eq!(resized((400., 300.), (400., 300.), 1.0, 1.0, BIG), (440., 330.));
+        assert_eq!(resized((70., 52.5), (400., 300.), -5.0, 1.0, BIG).0, 60.);
+        assert_eq!(resized((1590., 1192.5), (400., 300.), 5.0, 1.0, BIG).0, 1600.);
+    }
+
+    const BIG: (f32, f32) = (100_000., 100_000.);
+
+    #[test]
+    fn size_is_capped_at_the_virtual_screen() {
+        // Width cap.
+        assert_eq!(resized((900., 675.), (400., 300.), 5.0, 1.0, (1000., 5000.)).0, 1000.);
+        // Height cap: 500 tall allows 666.67 wide at 4:3.
+        let (w, h) = resized((600., 450.), (400., 300.), 5.0, 1.0, (5000., 500.));
+        assert!((h - 500.).abs() < 0.01 && (w - 666.67).abs() < 0.01);
+        // The 60 px minimum still wins over a tiny cap.
+        assert_eq!(resized((100., 75.), (400., 300.), -9.0, 1.0, (50., 50.)).0, 60.);
+    }
+
+    #[test]
+    fn actual_size_respects_the_cap() {
+        let mut m = PinModel::new((4000, 3000), WORK, 1.0, (2000., 2000.));
+        m.menu(MenuAction::ActualSize);
+        assert_eq!(m.size(), (2000, 1500));
+    }
+
+    #[test]
+    fn wheel_burst_draws_once() {
+        let mut m = model();
+        let mut redraws = 0;
+        let mut timers = 0;
+        for _ in 0..5 {
+            let r = m.input(LayeredInput::Wheel { notches: 1.0, x: 0, y: 0 });
+            redraws += r.redraw as u32;
+            timers += r.start_timer as u32;
+        }
+        assert_eq!((redraws, timers), (0, 1));
+        assert!(m.input(LayeredInput::Timer).redraw);
+        assert!(!m.input(LayeredInput::Timer).redraw);
+        assert_eq!(m.size(), (644, 483)); // 400 * 1.1^5 = 644.2
+    }
+
+    #[test]
+    fn base_is_rendered_once_per_size() {
+        let img = solid(200, 100);
+        let mut cache = BaseCache::default();
+        cache.get(&img, (100, 50), 1.0);
+        cache.get(&img, (100, 50), 1.0); // hover or opacity changes ask again
+        assert_eq!(cache.renders, 1);
+        cache.get(&img, (120, 60), 1.0);
+        assert_eq!(cache.renders, 2);
     }
 
     #[test]
@@ -409,7 +526,7 @@ mod tests {
     }
 
     fn model() -> PinModel {
-        PinModel::new((400, 300), WORK, 1.0)
+        PinModel::new((400, 300), WORK, 1.0, BIG)
     }
 
     #[test]
@@ -432,7 +549,8 @@ mod tests {
     fn wheel_resizes_and_asks_for_redraw() {
         let mut m = model();
         let r = m.input(LayeredInput::Wheel { notches: 1.0, x: 10, y: 10 });
-        assert!(r.redraw);
+        assert!(r.start_timer && !r.redraw);
+        assert!(m.input(LayeredInput::Timer).redraw);
         assert_eq!(m.size(), (440, 330));
     }
 
