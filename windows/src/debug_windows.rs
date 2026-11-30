@@ -53,6 +53,10 @@ impl Harness {
                 AppEvent::Layered { id, input: crate::ui::layered::LayeredInput::Timer } if self.toasts.owns(id) => {
                     self.toasts.on_timer(Instant::now());
                 }
+                AppEvent::OverlayDone { outcome, .. } => {
+                    println!("OUTCOME {outcome:?}");
+                    el.exit();
+                }
                 _ => {}
             }
         }
@@ -212,6 +216,23 @@ pub fn toast(quit_after: Option<f32>) -> Result<(), String> {
             if let Some(r) = h.toasts.rect() {
                 println!("WINDOW {},{},{},{} \"toast\"", r.x, r.y, r.w, r.h);
             }
+        },
+        None,
+    )
+}
+
+/// `--debug-overlay img.png`: the selection overlay over a given image, on the monitor
+/// under the pointer. Prints `OUTCOME …` when a selection is made or cancelled.
+pub fn overlay(image: image::RgbaImage, quit_after: Option<f32>, focus: bool) -> Result<(), String> {
+    run(
+        quit_after,
+        move |h, el| {
+            let monitors = crate::capture::screen::monitors();
+            let m = monitors[crate::capture::screen::monitor_under_cursor(&monitors)].clone();
+            let model = crate::overlay::model::OverlayModel::new(image.dimensions(), vec![]);
+            let content = crate::overlay::window::OverlayWindow::new(0, std::sync::Arc::new(image), model, "Drag to select an area");
+            let spec = WindowSpec { title: "Cropmark selection".into(), rect: m.rect, kind: WindowKind::Overlay, focus };
+            h.open(el, spec, Box::new(content));
         },
         None,
     )

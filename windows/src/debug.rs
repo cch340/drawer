@@ -34,6 +34,22 @@ pub fn run(args: &[String]) -> i32 {
         "--debug-hello" => crate::debug_windows::hello(options.quit_after),
         "--debug-exclusion" => crate::debug_windows::exclusion(),
         "--debug-toast" => crate::debug_windows::toast(options.quit_after),
+        "--debug-overlay" => {
+            let focus = args.iter().any(|a| a == "--focus");
+            image_arg(args, "--debug-overlay").and_then(|img| crate::debug_windows::overlay(img, options.quit_after, focus))
+        }
+        "--debug-capture" => {
+            use crate::app::commands::Command;
+            let mode = arg(args, "--debug-capture").unwrap_or_default();
+            let focus = args.iter().any(|a| a == "--focus");
+            match Command::ALL.into_iter().find(|c| c.key() == mode) {
+                None => Err(format!("unknown mode {mode}")),
+                Some(command) => match crate::app::run_debug_capture(command, options.quit_after, focus) {
+                    0 => Ok(()),
+                    _ => Err("capture failed".into()),
+                },
+            }
+        }
         "--debug-render" => render(args, &options),
         "--debug-stitch" => stitch(args, &options),
         "--debug-make-tall" => make_tall(args),

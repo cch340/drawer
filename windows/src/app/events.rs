@@ -42,6 +42,12 @@ pub enum AppEvent {
     Toast(ToastContent),
     /// A finished capture, to handle as Settings › After capturing says.
     Deliver(Screenshot),
+    /// The selection overlay on one monitor finished.
+    OverlayDone { monitor: usize, outcome: crate::overlay::window::OverlayOutcome },
+    /// Read the text and codes in an image, then copy them.
+    CopyText(Screenshot),
+    /// Copy Text's result, from its worker thread.
+    OcrDone(crate::capture::ocr::TextResult),
 }
 
 const _: () = {

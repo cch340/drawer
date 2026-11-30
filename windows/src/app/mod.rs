@@ -12,8 +12,13 @@ pub mod scheduler;
 pub mod tray;
 
 use crate::Screenshot;
-use crate::capture::controller::{Busy, LastArea, delivery_for};
-use crate::capture::screen;
+use crate::capture::controller::{Busy, LastArea, delivery_for, last_area_target};
+use crate::capture::screen::{self, MonitorInfo};
+use crate::overlay::model::OverlayModel;
+use crate::overlay::window::{OverlayOutcome, OverlayWindow};
+use host::{WindowKind, WindowSpec};
+use image::RgbaImage;
+use std::sync::Arc;
 use crate::settings::Settings;
 use crate::ui::toast::{ToastContent, Toasts, glyphs};
 use commands::Command;
@@ -81,6 +86,25 @@ pub struct App {
     last_area: Option<LastArea>,
     pending_link: Option<String>,
     started: bool,
+    overlay: Option<OverlaySession>,
+    ocr_running: bool,
+    /// Set when the debug harness runs the real flow (`--debug-capture`).
+    debug: Option<DebugRun>,
+}
+
+/// The overlays of one capture: one window per monitor, over that monitor's frozen image.
+struct OverlaySession {
+    command: Command,
+    shots: Vec<(MonitorInfo, Arc<RgbaImage>)>,
+    windows: Vec<WindowId>,
+    started: Instant,
+    reported: bool,
+}
+
+struct DebugRun {
+    command: Command,
+    quit_at: Option<Instant>,
+    focus: bool,
 }
 
 impl App {
@@ -105,11 +129,20 @@ impl App {
             last_area: None,
             pending_link: link,
             started: false,
+            overlay: None,
+            ocr_running: false,
+            debug: None,
         }
     }
 
     fn start_up(&mut self) {
         self.started = true;
+        if let Some(debug) = &self.debug {
+            // The harness runs just the capture flow: no tray, shortcuts or links.
+            self.host.warm_up();
+            self.events.push(AppEvent::Run { command: debug.command, delay: Duration::ZERO, countdown: 0 });
+            return;
+        }
         self.unavailable = self.hotkeys.register_all(&self.settings);
         let (hotkeys, settings) = (&self.hotkeys, &self.settings);
         let shortcut = |c: Command| if hotkeys.registered(c) { settings.shortcut(c) } else { None };
@@ -206,6 +239,111 @@ impl App {
             AppEvent::Quit => el.exit(),
             AppEvent::Toast(content) => self.toast(content),
             AppEvent::Deliver(shot) => self.deliver(shot),
+            AppEvent::OverlayDone { monitor, outcome } => self.overlay_done(monitor, outcome),
+            AppEvent::CopyText(shot) => {
+                self.ocr_running = true;
+                let proxy = self.proxy.clone();
+                std::thread::spawn(move || {
+                    let result = crate::capture::ocr::recognize(&shot.image);
+                    let _ = proxy.send_event(AppEvent::OcrDone(result));
+                });
+            }
+            AppEvent::OcrDone(result) => {
+                self.ocr_running = false;
+                self.copy_text_result(result);
+            }
+        }
+    }
+
+    /// Opens the selection overlay on every monitor, over a frozen capture of each.
+    fn show_overlay(&mut self, command: Command, el: &ActiveEventLoop) {
+        let started = Instant::now();
+        let shots: Vec<(MonitorInfo, Arc<RgbaImage>)> =
+            screen::capture_all().into_iter().map(|s| (s.monitor, Arc::new(s.image))).collect();
+        if shots.is_empty() {
+            self.toast(ToastContent::new("Couldn't capture the screen", glyphs::WARNING));
+            return;
+        }
+        let windows = crate::capture::windows_list::visible_windows(std::process::id());
+        let monitors: Vec<MonitorInfo> = shots.iter().map(|(m, _)| m.clone()).collect();
+        let under = screen::monitor_under_cursor(&monitors);
+        let hint = match command {
+            Command::Text => "Drag over the text to copy",
+            Command::Scrolling => "Select the area to scroll-capture",
+            _ => "Drag to select an area",
+        };
+        let focus = self.debug.as_ref().is_none_or(|d| d.focus);
+        let mut ids = Vec::new();
+        for (i, (monitor, image)) in shots.iter().enumerate() {
+            let rects = crate::capture::windows_list::rects_for_monitor(&windows, monitor.rect);
+            let model = OverlayModel::new(image.dimensions(), rects);
+            let content = OverlayWindow::new(i, image.clone(), model, hint);
+            let spec = WindowSpec {
+                title: "Cropmark selection".into(),
+                rect: monitor.rect,
+                kind: WindowKind::Overlay,
+                focus: focus && i == under,
+            };
+            match self.host.open(el, spec, Box::new(content), &mut self.settings, &mut self.events) {
+                Ok(id) => ids.push(id),
+                Err(e) => eprintln!("{e}"),
+            }
+        }
+        self.busy.overlay = true;
+        self.overlay = Some(OverlaySession { command, shots, windows: ids, started, reported: false });
+    }
+
+    fn overlay_done(&mut self, monitor: usize, outcome: OverlayOutcome) {
+        let Some(session) = self.overlay.take() else { return };
+        for id in &session.windows {
+            self.host.close(*id);
+        }
+        self.busy.overlay = false;
+        if self.debug.is_some() {
+            println!("OUTCOME {outcome:?}");
+        }
+        match outcome {
+            OverlayOutcome::Selected(rect) => {
+                let Some((m, image)) = session.shots.get(monitor) else { return };
+                let cropped = image::imageops::crop_imm(image.as_ref(), rect.x as u32, rect.y as u32, rect.w, rect.h).to_image();
+                self.last_area = Some(LastArea { device: m.device.clone(), monitor_size: (m.rect.w, m.rect.h), rect });
+                let shot = Screenshot { image: cropped, scale: m.scale };
+                match session.command {
+                    Command::Text => self.events.push(AppEvent::CopyText(shot)),
+                    Command::Scrolling => self.toast(ToastContent::new("Not built yet", glyphs::INFO)),
+                    _ => self.events.push(AppEvent::Deliver(shot)),
+                }
+            }
+            OverlayOutcome::Cancelled => {}
+            OverlayOutcome::ColorPicked(hex) => match crate::ui::clipboard::copy_text(&hex) {
+                Ok(()) => self.toast(ToastContent::new(format!("Copied {hex}"), glyphs::EYEDROPPER)),
+                Err(e) => self.toast(ToastContent::new("Couldn't copy the color", glyphs::WARNING).detail(e)),
+            },
+        }
+    }
+
+    /// Mac `CaptureController.copyText(in:)`: codes win over text.
+    fn copy_text_result(&mut self, result: crate::capture::ocr::TextResult) {
+        let (copy, toast) = if !result.codes.is_empty() {
+            let title = if result.codes.len() == 1 { "Copied QR code".to_string() } else { format!("Copied {} codes", result.codes.len()) };
+            (result.codes.join("\n"), ToastContent::new(title, glyphs::TEXT))
+        } else if !result.text.trim().is_empty() {
+            let lines = result.text.lines().filter(|l| !l.trim().is_empty()).count();
+            let title = format!("Copied text ({lines} line{})", if lines == 1 { "" } else { "s" });
+            let first = result.text.lines().next().unwrap_or("").to_string();
+            (result.text.clone(), ToastContent::new(title, glyphs::TEXT).detail(first))
+        } else {
+            self.toast(ToastContent::new("No text found", glyphs::SEARCH).detail("Try selecting a larger area"));
+            return;
+        };
+        if self.debug.is_some() {
+            println!("TEXT:\n{copy}");
+            self.toast(toast);
+            return;
+        }
+        match crate::ui::clipboard::copy_text(&copy) {
+            Ok(()) => self.toast(toast),
+            Err(e) => self.toast(ToastContent::new("Couldn't copy the text", glyphs::WARNING).detail(e)),
         }
     }
 
@@ -225,23 +363,36 @@ impl App {
         }
     }
 
-    fn start(&mut self, command: Command, _el: &ActiveEventLoop) {
+    fn start(&mut self, command: Command, el: &ActiveEventLoop) {
         if self.busy.any() {
             return;
         }
-        match command {
+        let monitors = screen::monitors();
+        let capture = |rect: crate::PixelRect, scale: f32| {
+            screen::capture_rect(rect).map(|image| Screenshot { image, scale })
+        };
+        let shot = match command {
             Command::FullScreen => {
-                let monitors = screen::monitors();
                 let Some(m) = monitors.get(screen::monitor_under_cursor(&monitors)) else { return };
-                match screen::capture_rect(m.rect) {
-                    Ok(image) => self.events.push(AppEvent::Deliver(Screenshot { image, scale: m.scale })),
-                    Err(e) => self.toast(ToastContent::new("Couldn't capture the screen", glyphs::WARNING).detail(e)),
-                }
+                capture(m.rect, m.scale)
             }
-            Command::Area | Command::Text | Command::Scrolling | Command::LastArea => {
-                let _ = &self.last_area;
-                self.toast(ToastContent::new("Not built yet", glyphs::INFO));
+            Command::LastArea => {
+                let target = self.last_area.as_ref().and_then(|la| last_area_target(la, &monitors));
+                let Some((i, rect)) = target else {
+                    self.show_overlay(Command::Area, el);
+                    return;
+                };
+                let m = &monitors[i];
+                capture(rect.translate(m.rect.x, m.rect.y), m.scale)
             }
+            Command::Area | Command::Text | Command::Scrolling => {
+                self.show_overlay(command, el);
+                return;
+            }
+        };
+        match shot {
+            Ok(shot) => self.events.push(AppEvent::Deliver(shot)),
+            Err(e) => self.toast(ToastContent::new("Couldn't capture the screen", glyphs::WARNING).detail(e)),
         }
     }
 
@@ -285,9 +436,46 @@ impl App {
         self.events.extend(due);
         self.process(el);
         self.host.repaint_due();
-        let wake = [self.host.next_repaint(), self.scheduler.next()].into_iter().flatten().min();
+        let mut wake = [self.host.next_repaint(), self.scheduler.next()].into_iter().flatten().min();
+        if let Some(debug) = &self.debug {
+            if let Some(session) = &mut self.overlay
+                && !session.reported
+                && session.windows.iter().all(|id| self.host.shown_after(*id).is_some())
+            {
+                session.reported = true;
+                println!("OVERLAY_SHOWN_MS {}", session.started.elapsed().as_millis());
+            }
+            let idle = !self.busy.any() && self.overlay.is_none() && !self.ocr_running && !self.toasts.is_showing();
+            if (idle && self.started && self.host.ids().is_empty()) || debug.quit_at.is_some_and(|t| Instant::now() >= t) {
+                el.exit();
+            }
+            wake = Some(wake.map_or(Instant::now() + Duration::from_millis(50), |w| w.min(Instant::now() + Duration::from_millis(50))));
+        }
         el.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
         let _ = &self.unavailable;
+    }
+}
+
+/// `--debug-capture area|fullscreen|text|lastarea`: the real capture flow with the debug
+/// settings file, and without the tray, shortcuts or links. Quits when the flow is done.
+pub fn run_debug_capture(command: Command, quit_after: Option<f32>, focus: bool) -> i32 {
+    let event_loop = match EventLoop::<AppEvent>::with_user_event().build() {
+        Ok(el) => el,
+        Err(e) => {
+            eprintln!("{e}");
+            return 1;
+        }
+    };
+    let mut app = App::new(event_loop.create_proxy(), None);
+    app.settings_path = Settings::path(true);
+    app.settings = Settings::load(&app.settings_path);
+    app.debug = Some(DebugRun { command, quit_at: quit_after.map(|s| Instant::now() + Duration::from_secs_f32(s)), focus });
+    match event_loop.run_app(&mut app) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
     }
 }
 
