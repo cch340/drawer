@@ -31,6 +31,8 @@ pub fn run(args: &[String]) -> i32 {
     let Some(flag) = args.iter().find(|a| a.starts_with("--debug-")).cloned() else { return 1 };
     let result = match flag.as_str() {
         "--debug-render" => render(args, &options),
+        "--debug-stitch" => stitch(args, &options),
+        "--debug-make-tall" => make_tall(args),
         other => Err(format!("unknown flag {other}")),
     };
     match result {
@@ -66,6 +68,54 @@ fn render(args: &[String], options: &Options) -> Result<(), String> {
     let (cx, cy) = (image.width() / 2, image.height() / 2);
     let s = span(&image, cx, cy, 12);
     println!("RULER span {},{},{},{}", s.left, s.right, s.top, s.bottom);
+    Ok(())
+}
+
+/// `--debug-stitch tall.png --frame-height N --steps a,b,c [--out r.png]`: cuts frames at
+/// those scroll steps, stitches them, and prints each outcome, whether the result matches
+/// the original pixel for pixel, and the average time per frame.
+fn stitch(args: &[String], options: &Options) -> Result<(), String> {
+    use crate::scrolling::stitcher::Stitcher;
+    let image = image_arg(args, "--debug-stitch")?;
+    let frame_h: u32 = arg(args, "--frame-height").and_then(|s| s.parse().ok()).unwrap_or(600);
+    let steps: Vec<u32> = arg(args, "--steps")
+        .unwrap_or("40,120,90,250,15,300,0,180".into())
+        .split(',')
+        .filter_map(|s| s.trim().parse().ok())
+        .collect();
+    let mut stitcher = Stitcher::new();
+    let mut top = 0;
+    let mut elapsed = std::time::Duration::ZERO;
+    let mut frames = 0;
+    for step in std::iter::once(0).chain(steps) {
+        if top + step + frame_h > image.height() {
+            break;
+        }
+        top += step;
+        let frame = image::imageops::crop_imm(&image, 0, top, image.width(), frame_h).to_image();
+        let start = std::time::Instant::now();
+        let outcome = stitcher.add(&frame);
+        elapsed += start.elapsed();
+        frames += 1;
+        println!("step {step:>4} at {top:>5}: {outcome:?}");
+    }
+    let result = stitcher.compose().ok_or("nothing stitched")?;
+    let expected = image::imageops::crop_imm(&image, 0, 0, image.width(), result.height()).to_image();
+    println!("{}", if result == expected { "identical to the original" } else { "DIFFERENT" });
+    println!("ms/frame {:.1}", elapsed.as_secs_f64() * 1000.0 / frames as f64);
+    if let Some(path) = &options.out {
+        save(&result, path)?;
+    }
+    Ok(())
+}
+
+/// `--debug-make-tall out.png [--width W] [--height H]`: writes the stitcher's test page.
+fn make_tall(args: &[String]) -> Result<(), String> {
+    let path = arg(args, "--debug-make-tall").ok_or("--debug-make-tall needs an output path")?;
+    let w = arg(args, "--width").and_then(|s| s.parse().ok()).unwrap_or(2560);
+    let h = arg(args, "--height").and_then(|s| s.parse().ok()).unwrap_or(20_000);
+    save(&crate::scrolling::stitcher::sample_page(w, h), &path)?;
+    println!("wrote {path} ({w}×{h})");
     Ok(())
 }
 

@@ -4,6 +4,7 @@
 pub mod annotations;
 pub mod debug;
 pub mod screenshot;
+pub mod scrolling;
 pub mod ui;
 
 pub use screenshot::{PixelRect, Screenshot};
