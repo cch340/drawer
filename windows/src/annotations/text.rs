@@ -152,6 +152,9 @@ impl Fonts {
     pub fn icon_outline(&self, glyph: char, size: f32, center: egui::Pos2) -> Option<tiny_skia::Path> {
         let font = self.icons.as_ref()?;
         let id = font.glyph_id(glyph);
+        if id.0 == 0 {
+            return None; // the font's "missing glyph" box
+        }
         let outline = font.outline(id)?;
         let scale = Self::px_per_unit(font, size);
         let b = outline.bounds;
@@ -245,6 +248,11 @@ mod tests {
     #[test]
     fn blank_text_has_no_outline() {
         assert!(Fonts::shared().outline("  ", 20.0, Weight::Semibold, pos2(0., 0.)).is_none());
+    }
+
+    #[test]
+    fn missing_icon_is_none() {
+        assert!(Fonts::shared().icon_outline('\u{10FFFD}', 20.0, pos2(0., 0.)).is_none());
     }
 
     #[test]
