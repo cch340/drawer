@@ -1,0 +1,107 @@
+# Editor
+
+**Files:** `EditorWindowController.swift`, `EditorCanvasView.swift` (drawing rules are in [Annotations](annotations.md))
+
+The window that opens after a capture: actions in the toolbar, the screenshot in a scroll view, and a floating glass palette of tools at the bottom.
+
+## Pieces
+
+```
+EditorWindowController  (NSWindowController, NSToolbarDelegate)
+├─ NSToolbar            Undo · Zoom [−][100% ▾][+] · Copy Text · Pin · Drag · Save · Copy
+├─ NSScrollView
+│   └─ EditorCanvasView (documentView: the image, annotations, mouse and keys)
+└─ PaletteHostingView   (SwiftUI ToolPalette: tools, colors, custom color, size)
+        ▲
+        └─ EditorModel  (tool, color, size: shared by palette and canvas)
+```
+
+**`EditorModel`** is an `ObservableObject`.
+- The palette writes `model.tool`, `color` and `size`.
+- `bindModel()` forwards changes to the canvas with Combine sinks.
+- Shortcut keys on the canvas (A, R, [, ] and so on) go the other way, through `onToolChangedByKey` and `onSizeChangedByKey`.
+- `size` is remembered in UserDefaults (`annotationSize`).
+- The custom color goes through `NSColorPanel`, with the model as its target.
+
+**The toolbar** is built in `toolbar(_:itemForItemIdentifier:…)` with `displayMode = .iconAndLabel`.
+- Copy uses `NSToolbarItem.style = .prominent` with a magenta tint on macOS 26 and later, and a tinted `NSButton` before that.
+- Zoom is a three-segment control: the middle segment pops up a menu of presets.
+- Drag is a `DragSourceView`. It renders the final image, writes it to a temporary PNG, and starts a drag of that file URL.
+
+**The palette:**
+- Tool groups: select · draw · text and steps · blur, crop and ruler.
+- Hovering shows a label above the palette straight away.
+- The label strip at the top of `PaletteHostingView` passes clicks through to the canvas.
+- `reservedBottom` on the canvas keeps the image clear of the palette.
+
+## Canvas state and undo
+
+Everything the user can undo lives in:
+
+```swift
+struct State { var annotations: [Annotation]; var crop: CGRect? }
+```
+
+- **Every change goes through `commit(_:actionName:select:)`.** It stores the previous state as an undo action (which makes redo work too), bumps `changeCount`, and refits if the crop changed. To add a new kind of change, build the next `State` and call `commit`. Don't mutate `state` directly.
+- **During a drag-move,** `state` is updated live without committing. `mouseUp` restores the original and commits the moved version once.
+- The window supplies its own `UndoManager` through `windowWillReturnUndoManager`.
+
+`EditorWindowController` compares `canvas.changeCount` with `cleanChangeCount` (set on copy and save) to decide whether closing should ask first (`windowShouldClose`).
+
+## Geometry and zoom
+
+Annotations are stored in **image pixels with a top-left origin**. The canvas is flipped and converts between view and image coordinates:
+
+```
+zoom       = view points per image pixel
+imageRect  = where the visible region (crop, or whole image) sits in the view
+imagePoint(v) = region.origin + (v − imageRect.origin) / zoom    (clamped to the region)
+viewPoint(p)  = imageRect.origin + (p − region.origin) × zoom
+```
+
+- **`ZoomMode` is `.fit` or `.percent(p)`.** 100% means the size it was on screen, so `zoom = p/100 / pixelScale`.
+- **`fit(to:)`:** in `.fit`, it shrinks the image to fit, and very tall images fit the width and scroll. It then sizes the canvas to at least the visible area, and reports the percentage through `onZoomChanged`.
+- **`setZoom(percent:anchor:)`** keeps the image point under the anchor (the pointer, or the view's center) in place by scrolling afterwards.
+- **Triggers:** View menu items (⌘+, ⌘−, ⌘0, ⌘9), the toolbar control, a trackpad pinch (`magnify`), and ⌘ + scroll.
+- **Cropping** resets the zoom to fit.
+- The screenshot is drawn with smooth interpolation when shrunk, and **none** (sharp pixels) once one image pixel covers more than one screen pixel.
+
+## Mouse and keys
+
+`mouseDown` / `mouseDragged` / `mouseUp` switch on `tool`:
+
+| Tool | Behaviour |
+|---|---|
+| Select | Pick the topmost annotation within 6 screen points (`annotationIndex(at:)`), then drag to move. Double-click text to edit it. |
+| Arrow, line, box, oval, highlight, blur | A `draft` annotation follows the drag; it's committed on mouse-up unless it's tiny. Shift constrains it (`constrained`): 45° lines, squares. |
+| Pen | Adds a point whenever the pointer moves at least 1 screen point |
+| Text | Opens an inline `NSTextField` (see below). Clicking existing text edits it. |
+| Step | Adds a numbered circle on click |
+| Crop | `draftCrop` with crop marks. Mouse-up commits a crop of 8 px or more and switches to Select. |
+| Ruler | Hover shows the distances to the nearest edges (`PixelBuffer.span`). Drag measures a box. Labels are in points on Retina, otherwise pixels. Nothing is stored. |
+
+Keys (`keyDown`):
+- single letters pick tools (see `Tool.key`)
+- `[` and `]` change the size
+- Delete removes the selected item
+- arrow keys nudge it (Shift for 10 px)
+- Esc deselects, or closes the window
+
+Changing color or size with an item selected restyles that item, as one undoable change.
+
+**Text editing:**
+- `beginText` places an `NSTextField` at the point, scaled to the zoom. An annotation being edited is hidden from drawing (`editingIndex`) until it's committed.
+- `commitText()` runs on Return, on clicking elsewhere, on a tool change, on zooming, and before any export. An emptied text annotation is deleted. Resizing the window doesn't commit (`fit(to:)` calls `super.setFrameSize`, which skips the canvas's override), so an open text field can drift from its spot until it's committed.
+- Esc while typing discards the text.
+
+## Output
+
+- **`renderFinalImage()`** commits pending text, then calls `renderer.export(annotations, region:)`. The result is at full resolution, cut to the crop.
+- **Copy** writes PNG and TIFF data (`ImageExport.copyToClipboard`), then either flashes "Copied" or, with *Close the editor after copying* on, shows a toast and closes.
+- **Save…** opens an `NSSavePanel` that starts in `Preferences.saveFolder`.
+- **Pin** hands the rendered image to `CaptureController.pin` and closes the editor.
+
+## Checking changes
+
+- `--debug-editor image.png --scale 1 [--zoom 200] --quit-after 5`, then capture the printed `WINDOW` rect with `screencapture -R`.
+- Tool-by-tool mouse behaviour needs a person to try it.

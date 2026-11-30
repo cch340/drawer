@@ -108,6 +108,8 @@ Other scripts:
 
 ### Where things are
 
+How each part works is written up in [docs/modules](docs/modules/README.md). The main files:
+
 | Path | What's in it |
 |---|---|
 | `Sources/Cropmark/CaptureController.swift` | Capture flow: permission, grabbing screens, what happens after |

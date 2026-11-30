@@ -1,0 +1,86 @@
+# Tooling
+
+**Files:** `scripts/build.sh`, `scripts/release.sh`, `scripts/make-icon.swift`, `Sources/Cropmark/DebugHarness.swift`
+
+How Cropmark is built, signed, released and checked.
+
+## Building (`scripts/build.sh`)
+
+`swift build`, then the binary is wrapped into `<OUT_DIR>/Cropmark.app`:
+- `Info.plist` and `AppIcon.icns` are copied from `Resources/`.
+- The app is code-signed.
+
+| Variable / argument | Default | Effect |
+|---|---|---|
+| `run` | – | Quits any running Cropmark and opens the new one |
+| `CONFIG` | `release` | `debug` compiles faster but makes scrolling-capture matching about 50 × slower |
+| `OUT_DIR` | `build` | Where the `.app` goes |
+| `SIGN_IDENTITY` | First valid "Apple Development" certificate, else `-` | Code-signing identity; `-` means ad hoc |
+
+**Why signing matters.** macOS ties the Screen Recording permission to the app's code signature.
+- With an Apple Development certificate, the signature's requirement is "this bundle ID, signed by this certificate". It stays the same across rebuilds, so the permission sticks.
+- An ad-hoc signature changes with every build, so the permission is lost each time.
+- Changing the bundle ID (`local.cropmark`) also resets the permission.
+
+## Releasing (`scripts/release.sh`)
+
+Writes these into `dist/` (ignored by git):
+- `Cropmark-<version>.zip`: made with `ditto --keepParent`.
+- `Cropmark-Logi-Plugin-<version>.lplug4`: only if the .NET SDK and LogiPluginTool are installed.
+- `SHA256SUMS.txt`.
+
+The version is `CFBundleShortVersionString` in `Resources/Info.plist`.
+
+The release app is built into `dist/stage` and **signed ad hoc on purpose**:
+- A personal Apple Development certificate isn't trusted on other Macs anyway.
+- It would embed the certificate's name, an email address, in the app.
+- Building into `dist/stage` leaves the everyday `build/Cropmark.app` and its permission alone.
+
+The app isn't notarized, so first-time users need System Settings → Privacy & Security → Open Anyway (the README explains this).
+
+**Steps for a release:**
+1. Set the version in `Info.plist` (`CFBundleShortVersionString`, and bump `CFBundleVersion`). Also set it in `integrations/CropmarkPlugin/src/package/metadata/LoupedeckPackage.yaml`.
+2. Run `scripts/release.sh`.
+3. Commit, then `git tag -a vX.Y.Z -m "Cropmark X.Y.Z"` and push the commit and the tag.
+4. Create the GitHub release from the tag and attach the three files from `dist/`.
+
+## App icon (`scripts/make-icon.swift`)
+
+`swift scripts/make-icon.swift` (run from the project folder):
+- Draws the icon at every size: a superellipse paper sheet, a magenta print, and crop marks that get thicker at small sizes.
+- Builds `Resources/AppIcon.icns` with `iconutil`.
+- Writes `Resources/AppIcon-preview.png` (1024 px). The README uses it.
+
+## Checking changes without key presses (`DebugHarness`)
+
+There's no test suite. `DebugHarness` opens one part of the app on demand, so a change can be checked by reading output files or screenshots.
+
+```sh
+swift build
+.build/debug/Cropmark <flag> [options]
+```
+
+| Flag | Shows or checks |
+|---|---|
+| `--debug-render img.png --out out.png` | Every annotation type drawn onto `img.png`; prints the ruler's edge span |
+| `--debug-stitch tall.png --frame-height N --steps a,b,c [--out r.png]` | Simulated scrolling plus stitching; prints "identical to the original" when it works |
+| `--debug-ocr img.png` | Recognised text and codes |
+| `--debug-keys` | Shortcut names, menu keys and macOS clash detection |
+| `--debug-editor img.png [--scale 1] [--zoom 200]` | The editor |
+| `--debug-pin img.png`, `--debug-overlay img.png` | A pin; the selection overlay over an image |
+| `--debug-settings 0-3`, `--debug-toast` | A Settings tab; a sample toast |
+| `--debug-capture area\|fullscreen\|text\|scrolling` | The real capture flow on the real screens. `scrolling` skips the overlay and uses a 600 × 400 pt area around the pointer. |
+
+Window-opening flags print `WINDOW x,y,w,h <class> "<title>"` (global top-left points), `POLICY` (Dock or menu-bar only) and `MOUSE x,y`. Add `--quit-after N` so it closes by itself, and capture just that window:
+
+```sh
+.build/debug/Cropmark --debug-editor sample.png --scale 1 --quit-after 5 > log.txt &
+sleep 2.5; screencapture -x -R"$(grep -m1 NSWindow log.txt | awk '{print $2}')" editor.png; wait
+```
+
+`screencapture -R` can't take regions above the main display's top edge, which happens with a second display arranged higher. Use `screencapture -D <n>` and crop instead.
+
+The harness runs unbundled:
+- It uses the terminal's Screen Recording permission.
+- It uses the UserDefaults domain `Cropmark`, separate from the real app's `local.cropmark`.
+- Its windows can switch the harness process into the Dock while open.
