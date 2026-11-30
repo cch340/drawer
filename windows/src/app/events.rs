@@ -12,6 +12,8 @@ pub enum AppEvent {
     CloseWindow(WindowId),
     /// Repaint a window soon.
     Repaint(WindowId),
+    /// Input or a timer tick for a software-drawn layered window (toast, pin, border).
+    Layered { id: u32, input: crate::ui::layered::LayeredInput },
 }
 
 const _: () = {

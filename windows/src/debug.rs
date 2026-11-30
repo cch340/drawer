@@ -33,6 +33,7 @@ pub fn run(args: &[String]) -> i32 {
     let result = match flag.as_str() {
         "--debug-hello" => crate::debug_windows::hello(options.quit_after),
         "--debug-exclusion" => crate::debug_windows::exclusion(),
+        "--debug-toast" => crate::debug_windows::toast(options.quit_after),
         "--debug-render" => render(args, &options),
         "--debug-stitch" => stitch(args, &options),
         "--debug-make-tall" => make_tall(args),

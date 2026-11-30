@@ -20,6 +20,7 @@ pub struct Harness {
     pub settings: Settings,
     pub events: Vec<AppEvent>,
     pub proxy: EventLoopProxy<AppEvent>,
+    pub toasts: crate::ui::toast::Toasts,
     setup: Option<Setup>,
     tick: Option<Tick>,
     printed: HashSet<WindowId>,
@@ -49,6 +50,9 @@ impl Harness {
                     }
                 }
                 AppEvent::Repaint(id) => self.host.request_repaint(id),
+                AppEvent::Layered { id, input: crate::ui::layered::LayeredInput::Timer } if self.toasts.owns(id) => {
+                    self.toasts.on_timer(Instant::now());
+                }
                 _ => {}
             }
         }
@@ -119,6 +123,7 @@ pub fn run(
         settings: Settings::load(&Settings::path(true)),
         events: Vec::new(),
         proxy,
+        toasts: Default::default(),
         setup: Some(Box::new(setup)),
         tick,
         printed: HashSet::new(),
@@ -192,10 +197,48 @@ pub fn magenta_share(image: &image::RgbaImage) -> f32 {
     n as f32 / (image.width() * image.height()).max(1) as f32
 }
 
-/// `--debug-exclusion`: shows a magenta window, grabs its area, and prints `EXCLUDED OK` if
-/// the grab doesn't contain it.
+/// `--debug-toast`: a sample toast with a detail line, as in the Mac harness.
+pub fn toast(quit_after: Option<f32>) -> Result<(), String> {
+    use crate::ui::toast::{ToastContent, glyphs};
+    run(
+        quit_after.or(Some(3.0)),
+        |h, _el| {
+            let monitors = crate::capture::screen::monitors();
+            let m = &monitors[crate::capture::screen::monitor_under_cursor(&monitors)];
+            let content = ToastContent::new("Copied text (3 lines)", glyphs::TEXT)
+                .detail("Important line of text to highlight and two more · 你好");
+            let proxy = h.proxy.clone();
+            h.toasts.show(content, m, &proxy);
+            if let Some(r) = h.toasts.rect() {
+                println!("WINDOW {},{},{},{} \"toast\"", r.x, r.y, r.w, r.h);
+            }
+        },
+        None,
+    )
+}
+
+fn magenta_pixmap(w: u32, h: u32) -> tiny_skia::Pixmap {
+    let mut pm = tiny_skia::Pixmap::new(w, h).expect("size");
+    pm.fill(tiny_skia::Color::from_rgba8(0xE0, 0x21, 0x8A, 255));
+    pm
+}
+
+fn report_exclusion(what: &str, rect: crate::PixelRect) {
+    match crate::capture::screen::capture_rect(rect) {
+        Ok(image) => {
+            let share = magenta_share(&image);
+            let verdict = if share < 0.01 { "EXCLUDED OK" } else { "EXCLUDED FAIL" };
+            println!("{verdict} {what} (magenta {:.1}%)", share * 100.0);
+        }
+        Err(e) => println!("EXCLUDED FAIL {what} ({e})"),
+    }
+}
+
+/// `--debug-exclusion`: shows a magenta egui window and a magenta layered window, grabs
+/// their areas, and prints `EXCLUDED OK` for each one the grab doesn't contain.
 pub fn exclusion() -> Result<(), String> {
     let mut checked_at: Option<Instant> = None;
+    let mut layered: Option<crate::ui::layered::LayeredWindow> = None;
     run(
         Some(10.0),
         |h, el| {
@@ -209,20 +252,22 @@ pub fn exclusion() -> Result<(), String> {
         },
         Some(Box::new(move |h, _el| {
             let Some(id) = h.host.ids().first().copied() else { return false };
-            let Some(shown) = h.host.shown_after(id) else { return false };
+            if h.host.shown_after(id).is_none() {
+                return false;
+            }
+            let layered_rect = crate::PixelRect { x: 750, y: 300, w: 300, h: 200 };
+            let window = layered.get_or_insert_with(|| {
+                let w = crate::ui::layered::LayeredWindow::new(7, layered_rect, true, h.proxy.clone());
+                w.update(&magenta_pixmap(300, 200), (layered_rect.x, layered_rect.y), 255);
+                w.show(false);
+                w
+            });
             let at = *checked_at.get_or_insert_with(Instant::now);
             if at.elapsed() < Duration::from_millis(400) {
                 return false;
             }
-            let _ = shown;
-            let rect = h.host.outer_rect(id).expect("open window");
-            match crate::capture::screen::capture_rect(rect) {
-                Ok(image) => {
-                    let share = magenta_share(&image);
-                    println!("{} (magenta {:.1}%)", if share < 0.01 { "EXCLUDED OK" } else { "EXCLUDED FAIL" }, share * 100.0);
-                }
-                Err(e) => println!("EXCLUDED FAIL ({e})"),
-            }
+            report_exclusion("egui window", h.host.outer_rect(id).expect("open window"));
+            report_exclusion("layered window", window.rect());
             true
         })),
     )
