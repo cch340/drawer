@@ -33,6 +33,7 @@ pub fn run(args: &[String]) -> i32 {
         "--debug-render" => render(args, &options),
         "--debug-stitch" => stitch(args, &options),
         "--debug-make-tall" => make_tall(args),
+        "--debug-grab" => grab(args, &options),
         other => Err(format!("unknown flag {other}")),
     };
     match result {
@@ -116,6 +117,32 @@ fn make_tall(args: &[String]) -> Result<(), String> {
     let h = arg(args, "--height").and_then(|s| s.parse().ok()).unwrap_or(20_000);
     save(&crate::scrolling::stitcher::sample_page(w, h), &path)?;
     println!("wrote {path} ({w}×{h})");
+    Ok(())
+}
+
+/// Parses "x,y,w,h".
+pub fn parse_rect(s: &str) -> Option<crate::PixelRect> {
+    let v: Vec<i64> = s.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+    (v.len() == 4 && v[2] > 0 && v[3] > 0).then(|| crate::PixelRect { x: v[0] as i32, y: v[1] as i32, w: v[2] as u32, h: v[3] as u32 })
+}
+
+/// `--debug-grab [--rect x,y,w,h] --out shot.png`: grabs that area, or the monitor under
+/// the pointer, and prints the monitors and how many windows click-to-capture would see.
+fn grab(args: &[String], options: &Options) -> Result<(), String> {
+    use crate::capture::{screen, windows_list};
+    let monitors = screen::monitors();
+    for m in &monitors {
+        println!("MONITOR {} {},{},{},{} {}", m.device, m.rect.x, m.rect.y, m.rect.w, m.rect.h, m.scale);
+    }
+    println!("WINDOWS {}", windows_list::visible_windows(std::process::id()).len());
+    let rect = match arg(args, "--rect") {
+        Some(s) => parse_rect(&s).ok_or("--rect needs x,y,w,h")?,
+        None => monitors.get(screen::monitor_under_cursor(&monitors)).ok_or("no monitors")?.rect,
+    };
+    let image = screen::capture_rect(rect)?;
+    let path = options.out.clone().ok_or("--debug-grab needs --out")?;
+    save(&image, &path)?;
+    println!("wrote {path} ({}×{})", image.width(), image.height());
     Ok(())
 }
 

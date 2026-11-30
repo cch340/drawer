@@ -3,6 +3,7 @@
 
 pub mod annotations;
 pub mod app;
+pub mod capture;
 pub mod debug;
 pub mod screenshot;
 pub mod scrolling;
