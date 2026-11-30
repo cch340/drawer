@@ -5,6 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$PATH:$HOME/.dotnet/tools"
+export DOTNET_ROLL_FORWARD=Major  # LogiPluginTool targets .NET 10; let it run on a newer .NET
 
 dotnet build -c Release
 

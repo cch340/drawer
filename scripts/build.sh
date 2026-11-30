@@ -1,6 +1,9 @@
 #!/bin/bash
 # Builds the Swift package and wraps it into build/Cropmark.app.
-# Usage: scripts/build.sh [run]      (CONFIG=debug scripts/build.sh for a faster-compiling debug build)
+# Usage: scripts/build.sh [run]
+#   CONFIG=debug      faster-compiling debug build
+#   OUT_DIR=<folder>  put the app somewhere other than build/
+#   SIGN_IDENTITY=-   ad-hoc signature instead of your Apple Development certificate
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -10,7 +13,8 @@ CONFIG="${CONFIG:-release}"
 swift build -c "$CONFIG"
 BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
 
-APP="build/$APP_NAME.app"
+OUT_DIR="${OUT_DIR:-build}"
+APP="$OUT_DIR/$APP_NAME.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp "$BIN_DIR/$APP_NAME" "$APP/Contents/MacOS/$APP_NAME"

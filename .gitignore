@@ -1,7 +1,20 @@
-.build/
-build/
-.swiftpm/
+# macOS
 .DS_Store
+
+# Swift Package Manager and Xcode
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+
+# App bundle from scripts/build.sh, release downloads from scripts/release.sh
+build/
+dist/
+
+# Editor settings (generated per machine)
+/.vscode/
+.idea/
 
 # Logi Options+ plugin build output
 integrations/CropmarkPlugin/bin/
