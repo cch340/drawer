@@ -118,6 +118,8 @@ impl Host {
         let mut attrs = Window::default_attributes()
             .with_title(spec.title.clone())
             .with_visible(false)
+            // Without this, showing the window activates it even when `focus` is false.
+            .with_active(spec.focus)
             .with_position(PhysicalPosition::new(spec.rect.x, spec.rect.y))
             .with_inner_size(PhysicalSize::new(spec.rect.w.max(1), spec.rect.h.max(1)));
         let tool_window = match spec.kind {

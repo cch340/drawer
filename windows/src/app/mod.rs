@@ -14,6 +14,7 @@ pub mod tray;
 use crate::Screenshot;
 use crate::capture::controller::{Busy, LastArea, delivery_for, last_area_target};
 use crate::capture::screen::{self, MonitorInfo};
+use crate::editor::window::EditorWindow;
 use crate::overlay::model::OverlayModel;
 use crate::overlay::window::{OverlayOutcome, OverlayWindow};
 use host::{WindowKind, WindowSpec};
@@ -73,6 +74,8 @@ pub struct App {
     host: Host,
     settings: Settings,
     settings_path: PathBuf,
+    /// The settings as last written, so changes made in windows get saved.
+    saved_settings: Settings,
     events: Vec<AppEvent>,
     proxy: EventLoopProxy<AppEvent>,
     /// Kept alive: it receives shortcuts, links and theme changes.
@@ -115,6 +118,7 @@ impl App {
         let hotkeys = HotKeys::new(message_window.hwnd());
         App {
             host: Host::new(proxy.clone()),
+            saved_settings: settings.clone(),
             settings,
             settings_path,
             events: Vec::new(),
@@ -158,8 +162,8 @@ impl App {
     }
 
     /// Saves settings after a change (errors are shown, not fatal).
-    #[allow(dead_code)]
     fn save_settings(&mut self) {
+        self.saved_settings = self.settings.clone();
         if let Err(e) = self.settings.save(&self.settings_path) {
             self.toast(ToastContent::new("Couldn't save settings", glyphs::WARNING).detail(e.to_string()));
         }
@@ -252,6 +256,39 @@ impl App {
                 self.ocr_running = false;
                 self.copy_text_result(result);
             }
+            AppEvent::OpenEditor(shot) => self.open_editor(shot, el),
+            AppEvent::Pin(shot) => {
+                // Pins (Task 16) aren't built yet; until then a pin copies.
+                match crate::ui::clipboard::copy_image(&shot.image, shot.scale) {
+                    Ok(()) => self.toast(ToastContent::new("Copied screenshot", glyphs::COPY)),
+                    Err(e) => self.toast(ToastContent::new("Couldn't copy the screenshot", glyphs::WARNING).detail(e)),
+                }
+            }
+            AppEvent::SaveChosen { window, path } => {
+                if let Some(id) = result_target(&self.host.ids(), window)
+                    && let Some(editor) = self.host.content_mut::<EditorWindow>(id)
+                {
+                    editor.save_chosen(path);
+                    self.host.request_repaint(id);
+                }
+            }
+        }
+    }
+
+    /// Opens an editor on the monitor under the pointer, sized for the capture.
+    fn open_editor(&mut self, shot: Screenshot, el: &ActiveEventLoop) {
+        let monitors = screen::monitors();
+        let Some(m) = monitors.get(screen::monitor_under_cursor(&monitors)) else { return };
+        let rect = crate::editor::window::initial_rect(shot.image.dimensions(), m);
+        let content = EditorWindow::new(shot, &self.settings, self.proxy.clone());
+        let spec = WindowSpec {
+            title: content.title(),
+            rect,
+            kind: WindowKind::Normal { min_size: crate::editor::window::min_size(m.scale) },
+            focus: self.debug.as_ref().is_none_or(|d| d.focus),
+        };
+        if let Err(e) = self.host.open(el, spec, Box::new(content), &mut self.settings, &mut self.events) {
+            self.toast(ToastContent::new("Couldn't open the editor", glyphs::WARNING).detail(e));
         }
     }
 
@@ -402,8 +439,12 @@ impl App {
             crate::ui::sound::play_shutter();
         }
         let d = delivery_for(self.settings.after_capture);
-        // The editor (Task 14) and pins (Task 16) aren't built yet; until then they copy.
-        let copy = d.copy || d.editor || d.pin;
+        if d.editor {
+            self.events.push(AppEvent::OpenEditor(shot));
+            return;
+        }
+        // Pins (Task 16) aren't built yet; until then they copy.
+        let copy = d.copy || d.pin;
         let mut copied = false;
         if copy {
             match crate::ui::clipboard::copy_image(&shot.image, shot.scale) {
@@ -435,6 +476,9 @@ impl App {
         let due = self.scheduler.pop_due(Instant::now());
         self.events.extend(due);
         self.process(el);
+        if self.settings != self.saved_settings {
+            self.save_settings();
+        }
         self.host.repaint_due();
         let mut wake = [self.host.next_repaint(), self.scheduler.next()].into_iter().flatten().min();
         if let Some(debug) = &self.debug {
@@ -469,6 +513,7 @@ pub fn run_debug_capture(command: Command, quit_after: Option<f32>, focus: bool)
     let mut app = App::new(event_loop.create_proxy(), None);
     app.settings_path = Settings::path(true);
     app.settings = Settings::load(&app.settings_path);
+    app.saved_settings = app.settings.clone();
     app.debug = Some(DebugRun { command, quit_at: quit_after.map(|s| Instant::now() + Duration::from_secs_f32(s)), focus });
     match event_loop.run_app(&mut app) {
         Ok(()) => 0,
@@ -477,6 +522,12 @@ pub fn run_debug_capture(command: Command, quit_after: Option<f32>, focus: bool)
             1
         }
     }
+}
+
+/// Where a worker thread's result for `window` goes: to that window if it's still open,
+/// otherwise nowhere (it closed while the worker ran).
+pub fn result_target(open: &[WindowId], window: WindowId) -> Option<WindowId> {
+    open.contains(&window).then_some(window)
 }
 
 /// Tray menu choices arrive on muda's own channel; forward them into the event loop.
@@ -506,5 +557,18 @@ impl ApplicationHandler<AppEvent> for App {
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         self.after(el);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn result_for_closed_window_is_ignored() {
+        let w = WindowId::dummy();
+        assert_eq!(result_target(&[], w), None);
+        assert_eq!(result_target(&[w], w), Some(w));
+        assert_eq!(result_target(&[WindowId::from(7u64)], w), None);
     }
 }

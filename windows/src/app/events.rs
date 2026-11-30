@@ -5,6 +5,7 @@
 use super::commands::Command;
 use crate::Screenshot;
 use crate::ui::toast::ToastContent;
+use std::path::PathBuf;
 use std::time::Duration;
 use winit::window::WindowId;
 
@@ -48,6 +49,13 @@ pub enum AppEvent {
     CopyText(Screenshot),
     /// Copy Text's result, from its worker thread.
     OcrDone(crate::capture::ocr::TextResult),
+    /// Open a capture in a new editor window.
+    OpenEditor(Screenshot),
+    /// Pin an image on screen (until pins exist, it's copied).
+    Pin(Screenshot),
+    /// The editor's Save dialog closed: where to write, or `None` if cancelled. Goes to that
+    /// editor if it's still open.
+    SaveChosen { window: WindowId, path: Option<PathBuf> },
 }
 
 const _: () = {

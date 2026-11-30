@@ -50,6 +50,11 @@ pub fn run(args: &[String]) -> i32 {
                 },
             }
         }
+        "--debug-editor" => {
+            let zoom = arg(args, "--zoom").and_then(|s| s.parse().ok());
+            let scroll = arg(args, "--scroll").and_then(|s| s.parse().ok());
+            image_arg(args, "--debug-editor").and_then(|image| editor(image, zoom, scroll, options.quit_after))
+        }
         "--debug-render" => render(args, &options),
         "--debug-stitch" => stitch(args, &options),
         "--debug-make-tall" => make_tall(args),
@@ -83,6 +88,71 @@ fn image_arg(args: &[String], flag: &str) -> Result<RgbaImage, String> {
 
 fn save(image: &RgbaImage, path: &str) -> Result<(), String> {
     image.save(path).map_err(|e| format!("couldn't write {path}: {e}"))
+}
+
+/// `--debug-editor img.png [--zoom P] [--scroll F]`: the editor on an image, as if captured on
+/// the monitor under the pointer (its scale), placed as the app places it. `--zoom` starts at
+/// P% instead of fitting; `--scroll` starts F (0–1) of the way down. It never takes focus.
+/// Once shown it prints `VISIBLE yes`, or `VISIBLE no …` if another window covers part of it,
+/// so a grab of its rect is only taken when it shows nothing but the editor.
+fn editor(image: RgbaImage, zoom: Option<f32>, scroll: Option<f32>, quit_after: Option<f32>) -> Result<(), String> {
+    use crate::app::host::{WindowKind, WindowSpec};
+    use crate::editor::window::{EditorWindow, initial_rect, min_size};
+    let mut shown_at: Option<std::time::Instant> = None;
+    let mut reported = false;
+    let check = move |h: &mut crate::debug_windows::Harness, _: &winit::event_loop::ActiveEventLoop| -> bool {
+        let Some(id) = h.host.ids().first().copied() else { return false };
+        if reported || h.host.shown_after(id).is_none() {
+            return false;
+        }
+        // Give it a few frames (the palette sizes itself on its first one).
+        if shown_at.get_or_insert_with(std::time::Instant::now).elapsed() < std::time::Duration::from_millis(400) {
+            return false;
+        }
+        reported = true;
+        if let (Some(hwnd), Some(r)) = (h.host.hwnd(id), h.host.outer_rect(id)) {
+            match covered_at(hwnd, r) {
+                None => println!("VISIBLE yes"),
+                Some((x, y)) => println!("VISIBLE no (covered at {x},{y})"),
+            }
+        }
+        false // keep running until --quit-after
+    };
+    crate::debug_windows::run(
+        quit_after,
+        move |h, el| {
+            let monitors = crate::capture::screen::monitors();
+            let Some(m) = monitors.get(crate::capture::screen::monitor_under_cursor(&monitors)).cloned() else {
+                eprintln!("no monitors");
+                el.exit();
+                return;
+            };
+            let shot = crate::Screenshot { image, scale: m.scale };
+            let rect = initial_rect(shot.image.dimensions(), &m);
+            let mut content = EditorWindow::new(shot, &h.settings, h.proxy.clone());
+            if let Some(p) = zoom {
+                content.set_zoom_percent(p);
+            }
+            if let Some(f) = scroll {
+                content.set_debug_scroll(f);
+            }
+            let spec = WindowSpec { title: content.title(), rect, kind: WindowKind::Normal { min_size: min_size(m.scale) }, focus: false };
+            h.open(el, spec, Box::new(content));
+        },
+        Some(Box::new(check)),
+    )
+}
+
+/// A point inside `rect` (screen pixels) where some other window is on top of `hwnd`, if any.
+fn covered_at(hwnd: windows::Win32::Foundation::HWND, rect: crate::PixelRect) -> Option<(i32, i32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, WindowFromPoint};
+    let xs = [rect.x + 24, rect.x + rect.w as i32 / 2, rect.right() - 24];
+    let ys = [rect.y + 40, rect.y + rect.h as i32 / 2, rect.bottom() - 24];
+    ys.iter().flat_map(|&y| xs.iter().map(move |&x| (x, y))).find(|&(x, y)| {
+        let top = unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) };
+        top != hwnd
+    })
 }
 
 /// `--debug-render img.png --out out.png`: one of every annotation type, positioned as in

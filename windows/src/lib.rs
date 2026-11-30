@@ -6,6 +6,7 @@ pub mod app;
 pub mod capture;
 pub mod debug;
 pub mod debug_windows;
+pub mod editor;
 pub mod overlay;
 pub mod screenshot;
 pub mod scrolling;
