@@ -202,15 +202,9 @@ impl Canvas {
 
     /// Mac `mouseUp`.
     pub fn release(&mut self, _p: Pos2) {
+        self.finish_move();
         match self.tool {
-            Tool::Select => {
-                if let Some(m) = self.moving.take()
-                    && m.moved
-                {
-                    let moved = std::mem::replace(&mut self.state, m.original);
-                    self.commit(moved, "Move", Some(m.index));
-                }
-            }
+            Tool::Select => {}
             Tool::Ruler => {
                 if self.measure.is_some_and(|m| m.width() < 2.0 || m.height() < 2.0) {
                     self.measure = None;
@@ -249,7 +243,7 @@ impl Canvas {
                 self.delete_selection();
                 true
             }
-            CanvasKey::Arrow { dx, dy } => match self.selected_index() {
+            CanvasKey::Arrow { dx, dy } => match self.finish_move().selected_index() {
                 Some(i) => {
                     let mut next = self.state.clone();
                     next.annotations[i] = next.annotations[i].offset(Vec2::new(dx, dy) * self.scale);
@@ -286,6 +280,7 @@ impl Canvas {
             return;
         }
         // Task 15: commits the text being typed first.
+        self.finish_move();
         self.tool = t;
         if t != Tool::Select {
             self.selected = None;
@@ -297,6 +292,7 @@ impl Canvas {
     /// Mac `colorDidChange`: also recolors the selection, as one undoable change.
     pub fn set_color(&mut self, c: Color32) {
         self.color = c;
+        self.finish_move();
         // Task 15: the text being typed takes the color instead.
         if let Some(i) = self.selected_index()
             && self.state.annotations[i].color != c
@@ -313,6 +309,7 @@ impl Canvas {
             return;
         }
         self.size = s;
+        self.finish_move();
         // Task 15: the text being typed takes the size instead.
         let (line_width, font_size) = (self.line_width(), self.font_size());
         if let Some(i) = self.selected_index() {
@@ -348,25 +345,47 @@ impl Canvas {
     }
 
     fn delete_selection(&mut self) {
-        if let Some(i) = self.selected_index() {
+        if let Some(i) = self.finish_move().selected_index() {
             let mut next = self.state.clone();
             next.annotations.remove(i);
             self.commit(next, "Delete", None);
         }
     }
 
-    /// Drops a drag in progress (an undo in the middle of one wins).
-    fn cancel_drag(&mut self) {
-        self.moving = None;
-        self.draft = None;
-        self.draft_crop = None;
-        self.drag_start = None;
-        self.pen_points.clear();
+    /// Ends a drag-move by committing it, so the history knows the moved state before
+    /// anything else changes it. Edits made mid-drag (keys arrive while the button is held)
+    /// call this first; the drag then stops moving the annotation. Returns `self` for chaining.
+    fn finish_move(&mut self) -> &mut Self {
+        if let Some(m) = self.moving.take()
+            && m.moved
+        {
+            let moved = std::mem::replace(&mut self.state, m.original);
+            self.commit(moved, "Move", Some(m.index));
+        }
+        self
     }
 
+    /// Drops a gesture in progress, putting back the state from before a move. Returns
+    /// whether one was showing (a moved annotation, a draft, or a crop being dragged).
+    fn cancel_drag(&mut self) -> bool {
+        let mut cancelled = self.draft.take().is_some() | self.draft_crop.take().is_some();
+        if let Some(m) = self.moving.take()
+            && m.moved
+        {
+            self.state = m.original;
+            cancelled = true;
+        }
+        self.drag_start = None;
+        self.pen_points.clear();
+        cancelled
+    }
+
+    /// Undoes the last change, or, in the middle of a drag, just cancels the drag.
     pub fn undo(&mut self) {
         // Task 15: commits the text being typed first.
-        self.cancel_drag();
+        if self.cancel_drag() {
+            return;
+        }
         let crop = self.state.crop;
         if self.history.undo(&mut self.state).is_some() {
             self.after_change(crop != self.state.crop, None);
@@ -699,5 +718,104 @@ pub(crate) mod tests {
         let mut c = canvas_with_box_selected();
         c.set_tool(Tool::Arrow);
         assert_eq!(c.selected, None);
+    }
+
+    // Review I1: keys arrive while the mouse button is held, in the middle of a move.
+
+    /// A box drawn with the tool (so history has a "Box" step), then a Select drag moving it
+    /// by (10, 10) that hasn't been released.
+    fn canvas_mid_move() -> Canvas {
+        let mut c = canvas(1.);
+        c.set_tool(Tool::Box);
+        c.press(pos2(10., 10.), 1, 1.);
+        c.drag_to(pos2(50., 50.), false, 1.);
+        c.release(pos2(50., 50.));
+        c.set_tool(Tool::Select);
+        c.press(pos2(15., 15.), 1, 1.);
+        c.drag_to(pos2(25., 25.), false, 1.);
+        c
+    }
+    fn box_at(x: f32, y: f32) -> Shape {
+        Shape::Box(Rect::from_min_max(pos2(x, y), pos2(x + 40., y + 40.)))
+    }
+
+    #[test]
+    fn undo_during_a_move_only_cancels_the_move() {
+        let mut c = canvas_mid_move();
+        c.undo();
+        assert_eq!(c.state.annotations.len(), 1);
+        assert_eq!(c.state.annotations[0].shape, box_at(10., 10.));
+        assert_eq!(c.history.undo_name(), Some("Box"));
+        assert!(!c.history.can_redo());
+        // Dragging on after the undo moves nothing, and the release commits nothing.
+        c.drag_to(pos2(40., 40.), false, 1.);
+        c.release(pos2(40., 40.));
+        assert_eq!(c.state.annotations[0].shape, box_at(10., 10.));
+        assert_eq!(c.history.undo_name(), Some("Box"));
+    }
+    #[test]
+    fn delete_during_a_move_sticks_and_history_holds_only_committed_states() {
+        let mut c = canvas_mid_move();
+        assert!(c.key(CanvasKey::Delete));
+        c.drag_to(pos2(35., 35.), false, 1.);
+        c.release(pos2(35., 35.));
+        assert!(c.state.annotations.is_empty());
+        assert_eq!(c.history.undo_name(), Some("Delete"));
+        c.undo();
+        assert_eq!(c.state.annotations[0].shape, box_at(20., 20.)); // the move, committed first
+        c.undo();
+        assert_eq!(c.state.annotations[0].shape, box_at(10., 10.));
+        c.undo();
+        assert!(c.state.annotations.is_empty());
+        assert!(!c.history.can_undo());
+    }
+    #[test]
+    fn nudge_during_a_move_keeps_both() {
+        let mut c = canvas_mid_move();
+        assert!(c.key(CanvasKey::Arrow { dx: 1., dy: 0. }));
+        c.drag_to(pos2(35., 35.), false, 1.);
+        c.release(pos2(35., 35.));
+        assert_eq!(c.state.annotations[0].shape, box_at(21., 20.));
+        c.undo();
+        assert_eq!(c.state.annotations[0].shape, box_at(20., 20.));
+    }
+    #[test]
+    fn tool_change_during_a_move_commits_the_move() {
+        let mut c = canvas_mid_move();
+        let n = c.history.change_count();
+        c.key(CanvasKey::Char('a'));
+        c.release(pos2(25., 25.));
+        assert_eq!(c.state.annotations[0].shape, box_at(20., 20.));
+        assert_eq!(c.history.undo_name(), Some("Move"));
+        assert_eq!(c.history.change_count(), n + 1);
+        // A later Select click on empty space commits nothing stale.
+        c.set_tool(Tool::Select);
+        c.press(pos2(150., 150.), 1, 1.);
+        c.release(pos2(150., 150.));
+        assert_eq!(c.history.change_count(), n + 1);
+    }
+    #[test]
+    fn restyling_during_a_move_keeps_the_move() {
+        let mut c = canvas_mid_move();
+        c.set_color(PALETTE[4].1);
+        c.set_size(StrokeSize::Large);
+        c.drag_to(pos2(35., 35.), false, 1.);
+        c.release(pos2(35., 35.));
+        let a = &c.state.annotations[0];
+        assert_eq!((a.shape.clone(), a.color, a.line_width), (box_at(20., 20.), PALETTE[4].1, 5.0));
+        assert_eq!(c.history.undo_name(), Some("Size"));
+    }
+    #[test]
+    fn redo_during_a_move_restores_the_committed_state_first() {
+        let mut c = canvas_mid_move();
+        c.release(pos2(25., 25.));
+        c.undo(); // undoes the move: the box is back at 10,10
+        c.press(pos2(15., 15.), 1, 1.);
+        c.drag_to(pos2(18., 30.), false, 1.);
+        c.redo();
+        assert_eq!(c.state.annotations[0].shape, box_at(20., 20.));
+        assert!(!c.history.can_redo());
+        c.undo();
+        assert_eq!(c.state.annotations[0].shape, box_at(10., 10.));
     }
 }
