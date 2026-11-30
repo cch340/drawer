@@ -60,6 +60,14 @@ pub enum AppEvent {
     ScrollUpdate { outcome: crate::scrolling::stitcher::Outcome, height: u32, problem: Option<String> },
     /// The scrolling capture is over: keep the stitched image or drop it.
     ScrollFinish { keep: bool },
+    /// A shortcut is being recorded in Settings: true pauses the global shortcuts, false
+    /// registers them again.
+    RecordingShortcut(bool),
+    /// Settings changed shortcuts: save, register them again, and update the tray menu.
+    SettingsChanged,
+    /// Settings' folder picker closed: the folder, or `None` if cancelled. Goes to that
+    /// window if it's still open.
+    FolderChosen { window: WindowId, path: Option<PathBuf> },
 }
 
 const _: () = {

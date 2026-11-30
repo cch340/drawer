@@ -46,6 +46,11 @@ pub trait UiWindow: Any {
     fn clear_color(&self) -> [f32; 4] {
         [0.0, 0.0, 0.0, 1.0]
     }
+    /// The client size, in points, this window wants (a window whose height follows its
+    /// content). The host resizes it to match after each frame.
+    fn wanted_inner_size(&mut self) -> Option<(f32, f32)> {
+        None
+    }
     /// After each frame: the time spent making it (the UI, tessellation, texture uploads and
     /// GPU submission), without the waits for the display.
     fn frame_done(&mut self, _work: Duration) {}
@@ -333,7 +338,7 @@ impl Host {
         let raw = h.state.take_egui_input(&h.window);
         let mut app = AppCtx { window: id, settings, events, fonts: Fonts::shared() };
         let content = &mut h.content;
-        let output = h.ctx.run_ui(raw, |ui| content.ui(ui, &mut app));
+        let mut output = h.ctx.run_ui(raw, |ui| content.ui(ui, &mut app));
         h.state.handle_platform_output(&h.window, output.platform_output);
 
         let ppp = output.pixels_per_point;
@@ -353,6 +358,12 @@ impl Host {
             }
             _ => {
                 h.surface.configure(&gpu.device, &h.config);
+                // The frame is skipped (the surface was out of date); its texture changes were
+                // already applied, so don't let egui complain about dropping them.
+                for tid in &output.textures_delta.free {
+                    h.renderer.free_texture(tid);
+                }
+                output.textures_delta.clear();
                 h.window.request_redraw();
                 return;
             }
@@ -387,7 +398,15 @@ impl Host {
         for tid in &output.textures_delta.free {
             h.renderer.free_texture(tid);
         }
+        output.textures_delta.clear(); // applied above; debug builds assert it is empty on drop
         h.content.frame_done(work);
+        if let Some((w, hgt)) = h.content.wanted_inner_size() {
+            let want = PhysicalSize::new((w * ppp).round().max(1.0) as u32, (hgt * ppp).round().max(1.0) as u32);
+            if h.window.inner_size() != want {
+                let _ = h.window.request_inner_size(want);
+                h.window.request_redraw();
+            }
+        }
 
         if let Some(vo) = output.viewport_output.get(&egui::ViewportId::ROOT) {
             if vo.repaint_delay.is_zero() {
