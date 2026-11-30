@@ -35,6 +35,15 @@ pub const WIDTH: f32 = 2.0 * SIDE_MARGIN
     + (PALETTE.len() as f32 + 1.0) * SWATCH_BUTTON.x
     + 4.0 * SIZE_BUTTON.x;
 
+fn area_id() -> Id {
+    Id::unique("editor palette")
+}
+
+/// The palette's layer, so a click on it can be told from a click elsewhere.
+pub fn layer() -> egui::LayerId {
+    egui::LayerId::new(egui::Order::Middle, area_id())
+}
+
 /// The panel's fill: translucent, following light or dark mode.
 fn panel_fill(dark: bool) -> Color32 {
     if dark { Color32::from_rgba_unmultiplied(40, 40, 40, 217) } else { Color32::from_rgba_unmultiplied(250, 250, 250, 230) }
@@ -51,7 +60,8 @@ pub fn palette(ui: &mut egui::Ui, canvas: &mut Canvas, hint: &mut Option<String>
         .inner_margin(egui::Margin::symmetric(SIDE_MARGIN as i8, ((HEIGHT - TOOL_BUTTON.y) / 2.0) as i8))
         .stroke(Stroke::new(1.0, if dark { Color32::from_white_alpha(24) } else { Color32::from_black_alpha(28) }))
         .shadow(egui::Shadow { offset: [0, 3], blur: 10, spread: 0, color: Color32::from_black_alpha(38) });
-    let response = egui::Area::new(Id::unique("editor palette"))
+    let response = egui::Area::new(area_id())
+        .order(egui::Order::Middle)
         .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -MARGIN))
         .constrain(false)
         .show(&ctx, |ui| {

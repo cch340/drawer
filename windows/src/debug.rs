@@ -53,7 +53,13 @@ pub fn run(args: &[String]) -> i32 {
         "--debug-editor" => {
             let zoom = arg(args, "--zoom").and_then(|s| s.parse().ok());
             let scroll = arg(args, "--scroll").and_then(|s| s.parse().ok());
-            image_arg(args, "--debug-editor").and_then(|image| editor(image, zoom, scroll, options.quit_after))
+            let script = match arg(args, "--script") {
+                Some(path) => std::fs::read_to_string(&path).map(Some).map_err(|e| format!("couldn't read {path}: {e}")),
+                None => Ok(None),
+            };
+            script.and_then(|script| {
+                image_arg(args, "--debug-editor").and_then(|image| editor(image, zoom, scroll, script, options.quit_after))
+            })
         }
         "--debug-render" => render(args, &options),
         "--debug-stitch" => stitch(args, &options),
@@ -90,31 +96,41 @@ fn save(image: &RgbaImage, path: &str) -> Result<(), String> {
     image.save(path).map_err(|e| format!("couldn't write {path}: {e}"))
 }
 
-/// `--debug-editor img.png [--zoom P] [--scroll F]`: the editor on an image, as if captured on
-/// the monitor under the pointer (its scale), placed as the app places it. `--zoom` starts at
-/// P% instead of fitting; `--scroll` starts F (0–1) of the way down. It never takes focus.
+/// `--debug-editor img.png [--zoom P] [--scroll F] [--script steps.txt]`: the editor on an
+/// image, as if captured on the monitor under the pointer (its scale), placed as the app places
+/// it. `--zoom` starts at P% instead of fitting; `--scroll` starts F (0–1) of the way down.
+/// `--script` runs one line per frame (see `editor::script`), printing `OK` or `FAIL …` and
+/// `FRAME_MS avg max` for the frames that ran `drag` lines. It never takes focus.
 /// Once shown it prints `VISIBLE yes`, or `VISIBLE no …` if another window covers part of it,
-/// so a grab of its rect is only taken when it shows nothing but the editor.
-fn editor(image: RgbaImage, zoom: Option<f32>, scroll: Option<f32>, quit_after: Option<f32>) -> Result<(), String> {
+/// so a grab of its rect is only taken when it shows nothing but the editor. With a script, it
+/// checks again when the script ends and prints `SCRIPT DONE VISIBLE …`.
+fn editor(image: RgbaImage, zoom: Option<f32>, scroll: Option<f32>, script: Option<String>, quit_after: Option<f32>) -> Result<(), String> {
     use crate::app::host::{WindowKind, WindowSpec};
     use crate::editor::window::{EditorWindow, initial_rect, min_size};
     let mut shown_at: Option<std::time::Instant> = None;
     let mut reported = false;
+    let mut reported_script = script.is_none();
+    let report = |h: &crate::debug_windows::Harness, id, prefix: &str| {
+        if let (Some(hwnd), Some(r)) = (h.host.hwnd(id), h.host.outer_rect(id)) {
+            match covered_at(hwnd, r) {
+                None => println!("{prefix}VISIBLE yes"),
+                Some((x, y)) => println!("{prefix}VISIBLE no (covered at {x},{y})"),
+            }
+        }
+    };
     let check = move |h: &mut crate::debug_windows::Harness, _: &winit::event_loop::ActiveEventLoop| -> bool {
         let Some(id) = h.host.ids().first().copied() else { return false };
-        if reported || h.host.shown_after(id).is_none() {
+        if h.host.shown_after(id).is_none() {
             return false;
         }
         // Give it a few frames (the palette sizes itself on its first one).
-        if shown_at.get_or_insert_with(std::time::Instant::now).elapsed() < std::time::Duration::from_millis(400) {
-            return false;
+        if !reported && shown_at.get_or_insert_with(std::time::Instant::now).elapsed() >= std::time::Duration::from_millis(400) {
+            reported = true;
+            report(h, id, "");
         }
-        reported = true;
-        if let (Some(hwnd), Some(r)) = (h.host.hwnd(id), h.host.outer_rect(id)) {
-            match covered_at(hwnd, r) {
-                None => println!("VISIBLE yes"),
-                Some((x, y)) => println!("VISIBLE no (covered at {x},{y})"),
-            }
+        if reported && !reported_script && h.host.content_mut::<EditorWindow>(id).is_some_and(|e| e.script_finished()) {
+            reported_script = true;
+            report(h, id, "SCRIPT DONE ");
         }
         false // keep running until --quit-after
     };
@@ -136,6 +152,9 @@ fn editor(image: RgbaImage, zoom: Option<f32>, scroll: Option<f32>, quit_after: 
             if let Some(f) = scroll {
                 content.set_debug_scroll(f);
             }
+            if let Some(text) = &script {
+                content.set_script(text);
+            }
             let spec = WindowSpec { title: content.title(), rect, kind: WindowKind::Normal { min_size: min_size(m.scale) }, focus: false };
             h.open(el, spec, Box::new(content));
         },
@@ -143,16 +162,41 @@ fn editor(image: RgbaImage, zoom: Option<f32>, scroll: Option<f32>, quit_after: 
     )
 }
 
-/// A point inside `rect` (screen pixels) where some other window is on top of `hwnd`, if any.
+/// A point inside `rect` (screen pixels) where some other window is on top of `hwnd`, if any:
+/// the middle of where the first visible, uncloaked window above it in the z-order overlaps
+/// it, however small. (Sampling points missed a small always-on-top window once.)
 fn covered_at(hwnd: windows::Win32::Foundation::HWND, rect: crate::PixelRect) -> Option<(i32, i32)> {
-    use windows::Win32::Foundation::POINT;
-    use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, WindowFromPoint};
-    let xs = [rect.x + 24, rect.x + rect.w as i32 / 2, rect.right() - 24];
-    let ys = [rect.y + 40, rect.y + rect.h as i32 / 2, rect.bottom() - 24];
-    ys.iter().flat_map(|&y| xs.iter().map(move |&x| (x, y))).find(|&(x, y)| {
-        let top = unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) };
-        top != hwnd
-    })
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+    use windows::Win32::UI::WindowsAndMessaging::{GW_HWNDPREV, GetWindow, GetWindowRect, IsWindowVisible};
+    let mut above = unsafe { GetWindow(hwnd, GW_HWNDPREV) };
+    while let Ok(w) = above {
+        above = unsafe { GetWindow(w, GW_HWNDPREV) };
+        let mut cloaked = 0u32;
+        unsafe {
+            if !IsWindowVisible(w).as_bool() {
+                continue;
+            }
+            let _ = DwmGetWindowAttribute(w, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4);
+        }
+        if cloaked != 0 {
+            continue;
+        }
+        // The visible frame, without the invisible resize borders.
+        let mut r = RECT::default();
+        let framed = unsafe { DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as *mut _, size_of::<RECT>() as u32) };
+        if framed.is_err() && unsafe { GetWindowRect(w, &mut r) }.is_err() {
+            continue;
+        }
+        let other = crate::PixelRect { x: r.left, y: r.top, w: (r.right - r.left).max(0) as u32, h: (r.bottom - r.top).max(0) as u32 };
+        if other.w > 0
+            && other.h > 0
+            && let Some(overlap) = rect.intersect(&other)
+        {
+            return Some((overlap.x + overlap.w as i32 / 2, overlap.y + overlap.h as i32 / 2));
+        }
+    }
+    None
 }
 
 /// `--debug-render img.png --out out.png`: one of every annotation type, positioned as in

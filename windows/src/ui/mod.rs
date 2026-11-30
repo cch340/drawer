@@ -3,6 +3,7 @@
 pub mod brand;
 pub mod clipboard;
 pub mod console;
+pub mod drag;
 pub mod exclude;
 pub mod files;
 pub mod layered;

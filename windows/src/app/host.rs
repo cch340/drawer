@@ -46,6 +46,9 @@ pub trait UiWindow: Any {
     fn clear_color(&self) -> [f32; 4] {
         [0.0, 0.0, 0.0, 1.0]
     }
+    /// After each frame: the time spent making it (the UI, tessellation, texture uploads and
+    /// GPU submission), without the waits for the display.
+    fn frame_done(&mut self, _work: Duration) {}
 }
 
 pub enum WindowKind {
@@ -325,6 +328,7 @@ impl Host {
     fn paint(&mut self, id: WindowId, settings: &mut Settings, events: &mut Vec<AppEvent>) {
         let (Some(gpu), Some(h)) = (self.gpu.as_ref(), self.windows.get_mut(&id)) else { return };
         *h.repaint_at.lock().expect("repaint lock") = None;
+        let started = Instant::now();
 
         let raw = h.state.take_egui_input(&h.window);
         let mut app = AppCtx { window: id, settings, events, fonts: Fonts::shared() };
@@ -339,6 +343,8 @@ impl Host {
                 h.renderer.update_texture(&gpu.device, &gpu.queue, *tid, delta);
             }
         }
+        // The frame's work, without waiting for a swap-chain image or for the display.
+        let before_acquire = started.elapsed();
         let frame = match h.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => frame,
             wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
@@ -351,6 +357,7 @@ impl Host {
                 return;
             }
         };
+        let acquired = Instant::now();
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("cropmark") });
         let screen = egui_wgpu::ScreenDescriptor { size_in_pixels: [h.config.width, h.config.height], pixels_per_point: ppp };
@@ -374,11 +381,13 @@ impl Host {
             h.renderer.render(&mut pass, &jobs, &screen);
         }
         gpu.queue.submit(extra.into_iter().chain(std::iter::once(encoder.finish())));
+        let work = before_acquire + acquired.elapsed();
         h.window.pre_present_notify();
         gpu.queue.present(frame);
         for tid in &output.textures_delta.free {
             h.renderer.free_texture(tid);
         }
+        h.content.frame_done(work);
 
         if let Some(vo) = output.viewport_output.get(&egui::ViewportId::ROOT) {
             if vo.repaint_delay.is_zero() {

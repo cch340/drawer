@@ -2,9 +2,9 @@
 //! Port of the Mac `EditorCanvasView` input handling. The window turns egui input into these
 //! calls and draws what they leave behind (`visible_annotations`, `selected`, `draft_crop`).
 //!
-//! Text editing (Task 15) hooks in at the places marked "Task 15": a press with the Text tool
-//! or a double-click on text begins editing, `editing` hides the annotation being edited, and
-//! a tool change, zoom, press elsewhere or export commits the text first.
+//! Text is typed into a field the window shows over the canvas (`text_field`). A press with the
+//! Text tool, or a double-click on text with Select, begins it; the annotation being edited is
+//! hidden while it's typed. A tool change, zoom, press elsewhere, undo or export commits it first.
 
 use super::history::{DocState, History};
 use super::view::ZoomMode;
@@ -37,6 +37,19 @@ pub enum Dirty {
     All,
 }
 
+/// Text being typed (Mac `textField`, `textOrigin`, `editingIndex`, `textFontSize`).
+#[derive(Clone, PartialEq, Debug)]
+pub struct TextEditState {
+    /// The text annotation being edited, or `None` for new text.
+    pub index: Option<usize>,
+    /// The line box's top-left, in image pixels.
+    pub at: Pos2,
+    pub text: String,
+    /// The color and size it will have: the annotation's own, changed by the palette while typing.
+    pub color: Color32,
+    pub font_size: f32,
+}
+
 /// A drag-move of the selection in progress (Mac `move`).
 struct Move {
     start: Pos2,
@@ -60,10 +73,10 @@ pub struct Canvas {
     pub draft: Option<Annotation>,
     /// The crop being dragged out.
     pub draft_crop: Option<Rect>,
-    /// The ruler's drag box. Drawn by the window (Task 15), never stored.
+    /// The ruler's drag box. Drawn by the window, never stored.
     pub measure: Option<Rect>,
-    /// The text annotation being edited, hidden from drawing (Task 15).
-    pub editing: Option<usize>,
+    /// Text being typed; an annotation being edited is hidden from drawing meanwhile.
+    text: Option<TextEditState>,
     drag_start: Option<Pos2>,
     pen_points: Vec<Pos2>,
     moving: Option<Move>,
@@ -86,7 +99,7 @@ impl Canvas {
             draft: None,
             draft_crop: None,
             measure: None,
-            editing: None,
+            text: None,
             drag_start: None,
             pen_points: Vec::new(),
             moving: None,
@@ -124,7 +137,11 @@ impl Canvas {
 
     /// Mac `mouseDown`. `p` is in image pixels and may be outside the region.
     pub fn press(&mut self, p: Pos2, clicks: u32, zoom_px: f32) {
-        // Task 15: a press while text is being edited commits it and does nothing else.
+        // Clicking away finishes the text being typed, and does nothing else.
+        if self.text.is_some() {
+            self.commit_text();
+            return;
+        }
         let region = self.region();
         let inside = p.x >= region.min.x && p.x < region.max.x && p.y >= region.min.y && p.y < region.max.y;
         let p = region.clamp(p);
@@ -132,14 +149,22 @@ impl Canvas {
             Tool::Select => match self.hit(p, zoom_px).filter(|_| inside) {
                 Some(hit) => {
                     self.selected = Some(hit);
-                    // Task 15: a double-click (`clicks == 2`) on text edits it instead.
-                    let _ = clicks;
+                    // A double-click on text edits it.
+                    if clicks == 2 && matches!(self.state.annotations[hit].shape, Shape::Text { .. }) {
+                        self.begin_text(p, Some(hit));
+                        return;
+                    }
                     self.moving = Some(Move { start: p, original: self.state.clone(), index: hit, moved: false });
                 }
                 None => self.selected = None,
             },
-            // Task 15: begins text at `p`, or edits the text under it.
-            Tool::Text => {}
+            // Edits the text under the press, or begins new text there.
+            Tool::Text => {
+                if inside {
+                    let on_text = self.hit(p, zoom_px).filter(|&i| matches!(self.state.annotations[i].shape, Shape::Text { .. }));
+                    self.begin_text(p, on_text);
+                }
+            }
             Tool::Step => {
                 if inside {
                     self.add(self.make(Shape::Step { at: p }));
@@ -237,6 +262,10 @@ impl Canvas {
 
     /// Mac `keyDown`. False means not handled: Escape with nothing selected closes the window.
     pub fn key(&mut self, k: CanvasKey) -> bool {
+        // The window sends keys to the text field while text is typed; anything else (a
+        // script) commits it first, so a delete or nudge can't leave it pointing at the wrong
+        // annotation.
+        self.commit_text();
         match k {
             CanvasKey::Escape => self.selected.take().is_some(),
             CanvasKey::Delete => {
@@ -279,8 +308,10 @@ impl Canvas {
         if t == self.tool {
             return;
         }
-        // Task 15: commits the text being typed first.
-        self.finish_move();
+        self.commit_text();
+        // A move in progress is kept; a shape or crop being drawn is dropped, so the rest of
+        // the drag doesn't carry on with the new tool.
+        self.finish_move().cancel_drag();
         self.tool = t;
         if t != Tool::Select {
             self.selected = None;
@@ -293,7 +324,11 @@ impl Canvas {
     pub fn set_color(&mut self, c: Color32) {
         self.color = c;
         self.finish_move();
-        // Task 15: the text being typed takes the color instead.
+        // The text being typed takes the color instead.
+        if let Some(t) = &mut self.text {
+            t.color = c;
+            return;
+        }
         if let Some(i) = self.selected_index()
             && self.state.annotations[i].color != c
         {
@@ -310,8 +345,12 @@ impl Canvas {
         }
         self.size = s;
         self.finish_move();
-        // Task 15: the text being typed takes the size instead.
         let (line_width, font_size) = (self.line_width(), self.font_size());
+        // The text being typed takes the size instead.
+        if let Some(t) = &mut self.text {
+            t.font_size = font_size;
+            return;
+        }
         if let Some(i) = self.selected_index() {
             let a = &self.state.annotations[i];
             if a.line_width != line_width || a.font_size != font_size {
@@ -382,7 +421,8 @@ impl Canvas {
 
     /// Undoes the last change, or, in the middle of a drag, just cancels the drag.
     pub fn undo(&mut self) {
-        // Task 15: commits the text being typed first.
+        // The text being typed is committed first, so this undoes it (Mac `undoClicked`).
+        self.commit_text();
         if self.cancel_drag() {
             return;
         }
@@ -393,6 +433,7 @@ impl Canvas {
     }
 
     pub fn redo(&mut self) {
+        self.commit_text();
         self.cancel_drag();
         let crop = self.state.crop;
         if self.history.redo(&mut self.state).is_some() {
@@ -400,10 +441,83 @@ impl Canvas {
         }
     }
 
+    /// The text being typed, if any.
+    pub fn text_edit(&self) -> Option<&TextEditState> {
+        self.text.as_ref()
+    }
+
+    /// The annotation hidden while its text is edited.
+    pub fn editing(&self) -> Option<usize> {
+        self.text.as_ref().and_then(|t| t.index)
+    }
+
+    /// Mac `beginText`: starts typing new text with its line box at `at`, or, when `index` is a
+    /// text annotation, edits that one where it is, in its own color and size. Text already
+    /// being typed is committed first.
+    pub fn begin_text(&mut self, at: Pos2, index: Option<usize>) {
+        self.commit_text();
+        let existing = index.and_then(|i| match self.state.annotations.get(i) {
+            Some(a @ Annotation { shape: Shape::Text { text, at }, .. }) => Some((i, text.clone(), *at, a.color, a.font_size)),
+            _ => None,
+        });
+        self.text = Some(match existing {
+            Some((i, text, at, color, font_size)) => TextEditState { index: Some(i), at, text, color, font_size },
+            None => TextEditState { index: None, at, text: String::new(), color: self.color, font_size: self.font_size() },
+        });
+    }
+
+    /// Replaces what's being typed (the field's contents).
+    pub fn set_text(&mut self, s: &str) {
+        if let Some(t) = &mut self.text {
+            t.text = s.to_string();
+        }
+    }
+
+    /// Mac `commitText`: turns the text being typed (if any) into an annotation. An emptied
+    /// existing one is deleted ("Delete"), new text is added, and changed text is one "Text" step.
+    pub fn commit_text(&mut self) {
+        let Some(t) = self.text.take() else { return };
+        let blank = t.text.trim().is_empty();
+        match t.index.filter(|i| *i < self.state.annotations.len()) {
+            Some(i) if blank => {
+                let mut next = self.state.clone();
+                next.annotations.remove(i);
+                self.commit(next, "Delete", None);
+            }
+            Some(i) => {
+                let a = &self.state.annotations[i];
+                let shape = Shape::Text { text: t.text, at: t.at };
+                if a.shape != shape || a.color != t.color || a.font_size != t.font_size {
+                    let mut next = self.state.clone();
+                    let a = &mut next.annotations[i];
+                    (a.shape, a.color, a.font_size) = (shape, t.color, t.font_size);
+                    self.commit(next, "Text", Some(i));
+                }
+            }
+            None if !blank => {
+                let shape = Shape::Text { text: t.text, at: t.at };
+                self.add(Annotation { shape, color: t.color, line_width: self.line_width(), font_size: t.font_size });
+            }
+            None => {}
+        }
+    }
+
+    /// Mac `discardText` (Esc): drops the text being typed; an edited annotation stays as it was.
+    pub fn discard_text(&mut self) {
+        self.text = None;
+    }
+
+    /// Fit or a fixed zoom. Commits the text being typed first (its field would move).
+    pub fn set_zoom(&mut self, mode: ZoomMode) {
+        self.commit_text();
+        self.zoom_mode = mode;
+    }
+
     /// What to draw: the document's annotations (minus text being edited) and the draft.
     pub fn visible_annotations(&self) -> Vec<Annotation> {
+        let editing = self.editing();
         let mut out: Vec<Annotation> =
-            self.state.annotations.iter().enumerate().filter(|(i, _)| Some(*i) != self.editing).map(|(_, a)| a.clone()).collect();
+            self.state.annotations.iter().enumerate().filter(|(i, _)| Some(*i) != editing).map(|(_, a)| a.clone()).collect();
         out.extend(self.draft.clone());
         out
     }
@@ -426,7 +540,7 @@ impl Canvas {
 
     /// The finished image: every annotation, at full resolution, cut to the crop.
     pub fn render_final(&mut self, fonts: &Fonts) -> RgbaImage {
-        // Task 15: commits the text being typed first.
+        self.commit_text();
         self.renderer.export(&self.state.annotations, self.state.crop, fonts)
     }
 
@@ -817,5 +931,249 @@ pub(crate) mod tests {
         assert!(!c.history.can_redo());
         c.undo();
         assert_eq!(c.state.annotations[0].shape, box_at(10., 10.));
+    }
+
+    // Task 15: text.
+
+    /// A blue "hi" with its line box at (20, 20).
+    fn canvas_with_text(s: &str) -> Canvas {
+        let mut c = canvas(1.);
+        let shape = Shape::Text { text: s.into(), at: pos2(20., 20.) };
+        c.state = DocState { annotations: vec![Annotation { shape, color: PALETTE[4].1, line_width: 3., font_size: 20. }], crop: None };
+        c
+    }
+    fn text_of(c: &Canvas, i: usize) -> &str {
+        match &c.state.annotations[i].shape {
+            Shape::Text { text, .. } => text,
+            other => panic!("not text: {other:?}"),
+        }
+    }
+    /// Text tool, a press at (20, 20), then `s` typed.
+    fn typing(s: &str) -> Canvas {
+        let mut c = canvas(1.);
+        c.set_tool(Tool::Text);
+        c.press(pos2(20., 20.), 1, 1.);
+        c.set_text(s);
+        c
+    }
+
+    #[test]
+    fn typing_then_commit_adds_text() {
+        let mut c = canvas(1.);
+        c.set_tool(Tool::Text);
+        c.press(pos2(20., 20.), 1, 1.);
+        c.set_text("你好 Cropmark");
+        c.commit_text();
+        assert!(matches!(&c.state.annotations[0].shape, Shape::Text{text, ..} if text == "你好 Cropmark"));
+    }
+    #[test]
+    fn emptied_text_is_deleted() {
+        let mut c = canvas_with_text("hi");
+        c.set_tool(Tool::Text);
+        c.press(pos2(21., 21.), 1, 1.);
+        c.set_text("");
+        c.commit_text();
+        assert!(c.state.annotations.is_empty());
+        assert_eq!(c.history.undo_name(), Some("Delete"));
+    }
+    #[test]
+    fn editing_text_hides_it_from_drawing() {
+        let mut c = canvas_with_text("hi");
+        c.set_tool(Tool::Select);
+        c.press(pos2(21., 21.), 2, 1.);
+        assert!(c.visible_annotations().is_empty());
+    }
+    #[test]
+    fn tool_change_commits_pending_text() {
+        let mut c = canvas(1.);
+        c.set_tool(Tool::Text);
+        c.press(pos2(20., 20.), 1, 1.);
+        c.set_text("x");
+        c.set_tool(Tool::Arrow);
+        assert_eq!(c.state.annotations.len(), 1);
+    }
+
+    // Beyond the brief's list.
+
+    #[test]
+    fn new_text_starts_at_the_press_in_the_current_style() {
+        let mut c = canvas(2.);
+        c.set_color(PALETTE[3].1);
+        let t = typing("").text_edit().cloned();
+        assert_eq!(t.map(|t| (t.index, t.at, t.text)), Some((None, pos2(20., 20.), String::new())));
+        c.set_tool(Tool::Text);
+        c.press(pos2(30., 40.), 1, 1.);
+        let t = c.text_edit().unwrap();
+        assert_eq!((t.color, t.font_size), (PALETTE[3].1, 40.0));
+        c.set_text("x");
+        c.commit_text();
+        let a = &c.state.annotations[0];
+        assert_eq!((a.shape.clone(), a.color, a.font_size, a.line_width), (Shape::Text { text: "x".into(), at: pos2(30., 40.) }, PALETTE[3].1, 40.0, 6.0));
+        assert_eq!(c.history.undo_name(), Some("Text"));
+        assert_eq!(c.text_edit(), None);
+    }
+    #[test]
+    fn double_click_edits_text_in_place_and_commits_one_text_step() {
+        let mut c = canvas_with_text("hi");
+        c.set_tool(Tool::Select);
+        c.press(pos2(21., 21.), 1, 1.);
+        assert_eq!(c.text_edit(), None, "a single click only selects");
+        c.release(pos2(21., 21.));
+        c.press(pos2(21., 21.), 2, 1.);
+        let t = c.text_edit().unwrap();
+        assert_eq!((t.index, t.at, t.text.as_str(), t.color, t.font_size), (Some(0), pos2(20., 20.), "hi", PALETTE[4].1, 20.0));
+        assert_eq!(c.editing(), Some(0));
+        c.drag_to(pos2(60., 60.), false, 1.);
+        c.release(pos2(60., 60.));
+        assert_eq!(c.state.annotations[0].shape, Shape::Text { text: "hi".into(), at: pos2(20., 20.) }, "a double-click doesn't move it");
+        c.set_text("hello");
+        c.commit_text();
+        assert_eq!(text_of(&c, 0), "hello");
+        assert_eq!(c.history.undo_name(), Some("Text"));
+        assert_eq!(c.history.change_count(), 1);
+        assert_eq!(c.selected, Some(0));
+        assert_eq!(c.editing(), None);
+        assert_eq!(c.visible_annotations().len(), 1);
+    }
+    #[test]
+    fn text_tool_on_text_edits_it_and_elsewhere_starts_new() {
+        let mut c = canvas_with_text("hi");
+        c.set_tool(Tool::Text);
+        c.press(pos2(21., 21.), 1, 1.);
+        assert_eq!(c.text_edit().map(|t| t.index), Some(Some(0)));
+        c.commit_text();
+        c.press(pos2(150., 150.), 1, 1.);
+        assert_eq!(c.text_edit().map(|t| (t.index, t.at)), Some((None, pos2(150., 150.))));
+    }
+    #[test]
+    fn text_tool_outside_the_image_does_nothing() {
+        let mut c = canvas(1.);
+        c.set_tool(Tool::Text);
+        c.press(pos2(250., 20.), 1, 1.);
+        assert_eq!(c.text_edit(), None);
+    }
+    #[test]
+    fn unchanged_or_blank_text_commits_nothing() {
+        let mut c = canvas_with_text("hi");
+        c.set_tool(Tool::Text);
+        c.press(pos2(21., 21.), 1, 1.);
+        c.commit_text();
+        assert_eq!(c.history.change_count(), 0);
+        let mut c = typing("   ");
+        c.commit_text();
+        assert!(c.state.annotations.is_empty());
+        assert_eq!(c.history.change_count(), 0);
+    }
+    #[test]
+    fn discarding_keeps_the_original() {
+        let mut c = typing("x");
+        c.discard_text();
+        assert!(c.state.annotations.is_empty());
+        assert_eq!(c.text_edit(), None);
+        let mut c = canvas_with_text("hi");
+        c.set_tool(Tool::Select);
+        c.press(pos2(21., 21.), 2, 1.);
+        c.set_text("");
+        c.discard_text();
+        assert_eq!(text_of(&c, 0), "hi");
+        assert_eq!(c.visible_annotations().len(), 1);
+        assert_eq!(c.history.change_count(), 0);
+    }
+    #[test]
+    fn a_press_while_typing_commits_and_does_nothing_else() {
+        let mut c = typing("a");
+        c.press(pos2(100., 100.), 1, 1.);
+        assert_eq!(c.state.annotations.len(), 1);
+        assert_eq!(c.text_edit(), None, "no new text starts");
+        c.release(pos2(100., 100.));
+        assert_eq!(c.state.annotations.len(), 1);
+    }
+    #[test]
+    fn color_and_size_apply_to_the_text_being_typed() {
+        let mut c = typing("x");
+        c.set_color(PALETTE[4].1);
+        c.set_size(StrokeSize::Large);
+        assert_eq!(c.history.change_count(), 0);
+        c.commit_text();
+        let a = &c.state.annotations[0];
+        assert_eq!((a.color, a.font_size), (PALETTE[4].1, 28.0));
+        assert_eq!(c.history.change_count(), 1);
+    }
+    #[test]
+    fn restyling_edited_text_is_one_text_step_and_leaves_the_selection_alone() {
+        let mut c = canvas_with_text("hi");
+        let other = a_box().offset(vec2(100., 100.));
+        c.state.annotations.push(other.clone());
+        c.set_tool(Tool::Select);
+        c.press(pos2(21., 21.), 2, 1.);
+        c.set_color(PALETTE[0].1);
+        c.commit_text();
+        assert_eq!(c.state.annotations[0].color, PALETTE[0].1);
+        assert_eq!(c.state.annotations[1], other);
+        assert_eq!((c.history.change_count(), c.history.undo_name()), (1, Some("Text")));
+    }
+    #[test]
+    fn export_zoom_and_undo_commit_pending_text_first() {
+        let mut c = typing("x");
+        c.render_final(Fonts::shared());
+        assert_eq!(c.state.annotations.len(), 1);
+        let mut c = typing("x");
+        c.set_zoom(ZoomMode::Percent(200.));
+        assert_eq!((c.state.annotations.len(), c.zoom_mode), (1, ZoomMode::Percent(200.)));
+        let mut c = typing("x");
+        c.undo();
+        assert!(c.state.annotations.is_empty());
+        assert_eq!(c.history.redo_name(), Some("Text"));
+    }
+    #[test]
+    fn keys_commit_pending_text_before_changing_anything() {
+        let mut c = canvas_with_text("hi");
+        let other = a_box().offset(vec2(100., 100.));
+        c.state.annotations.push(other.clone());
+        c.set_tool(Tool::Select);
+        c.press(pos2(21., 21.), 2, 1.);
+        c.set_text("changed");
+        c.key(CanvasKey::Delete);
+        assert_eq!(c.text_edit(), None);
+        assert_eq!(c.state.annotations, vec![other], "the edited text was committed, then deleted");
+        c.undo();
+        assert_eq!(text_of(&c, 0), "changed");
+    }
+    #[test]
+    fn beginning_new_text_commits_the_old() {
+        let mut c = typing("first");
+        c.begin_text(pos2(100., 100.), None);
+        assert_eq!(text_of(&c, 0), "first");
+        assert_eq!(c.text_edit().map(|t| t.at), Some(pos2(100., 100.)));
+    }
+    #[test]
+    fn editing_text_redraws_where_it_was() {
+        let mut c = canvas_with_text("hi");
+        c.take_dirty();
+        let bounds = c.state.annotations[0].bounds(Fonts::shared());
+        c.set_tool(Tool::Select);
+        c.press(pos2(21., 21.), 2, 1.);
+        let Dirty::Area(r) = c.take_dirty() else { panic!("expected an area") };
+        assert!(r.contains_rect(bounds), "{r:?} {bounds:?}");
+    }
+    #[test]
+    fn tool_change_mid_draw_drops_the_draft() {
+        let mut c = canvas(1.);
+        c.set_tool(Tool::Box);
+        c.press(pos2(10., 10.), 1, 1.);
+        c.drag_to(pos2(60., 60.), false, 1.);
+        c.set_tool(Tool::Arrow);
+        assert_eq!(c.draft, None);
+        c.drag_to(pos2(90., 90.), false, 1.);
+        assert_eq!(c.draft, None, "the drag no longer draws");
+        c.release(pos2(90., 90.));
+        assert!(c.state.annotations.is_empty());
+        assert_eq!(c.history.change_count(), 0);
+        c.set_tool(Tool::Crop);
+        c.press(pos2(10., 10.), 1, 1.);
+        c.drag_to(pos2(60., 60.), false, 1.);
+        c.set_tool(Tool::Select);
+        c.release(pos2(60., 60.));
+        assert_eq!(c.state.crop, None);
     }
 }

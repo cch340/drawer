@@ -1,9 +1,13 @@
 //! The editor window: actions in a toolbar, the screenshot on a zoomable, scrolling canvas,
-//! and the floating tool palette. Copy, Save, Pin and Copy Text come from here, and closing
-//! with unsaved markup asks first. Port of the Mac `EditorWindowController`.
+//! and the floating tool palette. Copy, Save, Pin, Drag and Copy Text come from here, and
+//! closing with unsaved markup asks first. The canvas overlays (selection, crop being dragged,
+//! ruler) and the text field are drawn here too. Port of the Mac `EditorWindowController` and
+//! `EditorCanvasView.draw`.
 
 use super::canvas::{Canvas, CanvasKey, Dirty};
 use super::palette;
+use super::script::ScriptRun;
+use super::text_field::{self, TextFieldResult};
 use super::tiles::{Tiles, visible_area};
 use super::view::{self, MAX_PERCENT, MIN_PERCENT, PADDING, ViewTransform, ZoomMode, fit_zoom, next_zoom_step};
 use crate::annotations::model::Tool;
@@ -11,12 +15,12 @@ use crate::app::events::AppEvent;
 use crate::app::host::{AppCtx, UiWindow};
 use crate::capture::screen::MonitorInfo;
 use crate::settings::Settings;
-use crate::ui::brand::{MAGENTA, paint_crop_marks};
+use crate::ui::brand::{MAGENTA, paint_crop_marks, paint_hud_label};
 use crate::ui::files::{LocalTime, screenshot_file_name};
 use crate::ui::theme::icon;
 use crate::ui::toast::{ToastContent, glyphs};
 use crate::{PixelRect, Screenshot};
-use egui::{Align, Button, Color32, Event, Id, Key, Layout, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2, vec2};
+use egui::{Align, Button, Color32, Event, FontId, Id, Key, Layout, Painter, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use winit::event_loop::EventLoopProxy;
@@ -96,6 +100,8 @@ enum Action {
     Copy,
     Save,
     Pin,
+    /// The Drag button was pressed and moved: drag the finished image out as a PNG file.
+    DragOut,
     CopyText,
     Undo,
     Redo,
@@ -146,6 +152,13 @@ pub struct EditorWindow {
     /// A menu or popup was open as this frame began: a press on the canvas only closes it.
     popup_was_open: bool,
     started: bool,
+    /// The image pixel under the pointer while the ruler is chosen (Mac `hoverPoint`).
+    ruler_hover: Option<Pos2>,
+    /// This press on the Drag button has already started a drag.
+    dragged_out: bool,
+    /// A harness script, run one line per frame (`--script`).
+    script: Option<ScriptRun>,
+    frames: u64,
 }
 
 impl EditorWindow {
@@ -174,7 +187,21 @@ impl EditorWindow {
             last_click: None,
             popup_was_open: false,
             started: false,
+            ruler_hover: None,
+            dragged_out: false,
+            script: None,
+            frames: 0,
         }
+    }
+
+    /// Runs a harness script, one line per frame from the second frame on (see `script`).
+    pub fn set_script(&mut self, text: &str) {
+        self.script = Some(ScriptRun::new(text));
+    }
+
+    /// The harness script has run to its end or failed.
+    pub fn script_finished(&self) -> bool {
+        self.script.as_ref().is_some_and(ScriptRun::finished)
     }
 
     /// "Cropmark — 1920 × 1080 px" (the Mac shows the size as the window's subtitle).
@@ -185,7 +212,7 @@ impl EditorWindow {
 
     /// Starts at a fixed zoom instead of fitting (harness `--zoom`).
     pub fn set_zoom_percent(&mut self, percent: f32) {
-        self.canvas.zoom_mode = ZoomMode::Percent(percent.clamp(MIN_PERCENT, MAX_PERCENT));
+        self.canvas.set_zoom(ZoomMode::Percent(percent.clamp(MIN_PERCENT, MAX_PERCENT)));
     }
 
     /// Scrolls this fraction (0–1) of the way down on the first frame (harness `--scroll`).
@@ -214,19 +241,19 @@ impl EditorWindow {
 
     /// Zooms to `percent`, keeping the image point under `anchor` (or the view's centre) where
     /// it is (Mac `setZoom(percent:anchor:)`).
+    /// The text being typed is committed first (`Canvas::set_zoom`).
     fn zoom(&mut self, percent: f32, anchor: Option<Pos2>) {
-        // Task 15: commits the text being typed first.
         if let Some(v) = self.view
             && self.viewport.is_positive()
         {
             let at = anchor.unwrap_or(self.viewport.center());
             self.anchor = Some((v.screen_to_image_unclamped(at), at - self.viewport.min));
         }
-        self.canvas.zoom_mode = ZoomMode::Percent(percent.clamp(MIN_PERCENT, MAX_PERCENT));
+        self.canvas.set_zoom(ZoomMode::Percent(percent.clamp(MIN_PERCENT, MAX_PERCENT)));
     }
 
     fn zoom_to_fit(&mut self) {
-        self.canvas.zoom_mode = ZoomMode::Fit;
+        self.canvas.set_zoom(ZoomMode::Fit);
         self.anchor = None;
         self.scroll_to = Some(Vec2::ZERO);
     }
@@ -256,6 +283,7 @@ impl EditorWindow {
                 app.events.push(AppEvent::Pin(Screenshot { image, scale: self.canvas.scale }));
                 self.close(app);
             }
+            Action::DragOut => self.drag_out(app),
             Action::CopyText => {
                 let image = self.canvas.plain_image();
                 app.events.push(AppEvent::CopyText(Screenshot { image, scale: self.canvas.scale }));
@@ -287,12 +315,27 @@ impl EditorWindow {
         }
     }
 
+    /// Mac `DragSourceView`: writes the finished image to a temporary PNG and drags that file.
+    /// Returns once it's dropped or cancelled.
+    fn drag_out(&mut self, app: &mut AppCtx) {
+        let image = self.canvas.render_final(app.fonts);
+        // On Windows a winit window id is its HWND.
+        let hwnd = windows::Win32::Foundation::HWND(u64::from(app.window) as isize as *mut std::ffi::c_void);
+        let result = crate::ui::png::temp_png(&image, self.canvas.scale)
+            .map_err(|e| e.to_string())
+            .and_then(|path| crate::ui::drag::drag_file_out(hwnd, &path));
+        crate::ui::drag::post_button_up(hwnd);
+        if let Err(e) = result {
+            app.events.push(AppEvent::Toast(ToastContent::new("Couldn't drag the screenshot", glyphs::WARNING).detail(e)));
+        }
+    }
+
     /// Opens the Save dialog on a worker thread; its answer comes back as `SaveChosen`.
     fn save(&mut self, app: &mut AppCtx) {
         if self.saving {
             return;
         }
-        // Task 15: commits the text being typed first.
+        self.canvas.commit_text();
         self.saving = true;
         let window = app.window;
         let folder = app.settings.save_folder.clone();
@@ -325,8 +368,9 @@ impl EditorWindow {
     }
 
     /// Shortcuts and canvas keys, unless a text field or the close prompt has the keyboard.
+    /// While text is being typed its field gets every key, Enter and Esc included.
     fn keys(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
-        if self.confirming || ctx.text_edit_focused() {
+        if self.confirming || ctx.text_edit_focused() || self.canvas.text_edit().is_some() {
             return;
         }
         let popup_open = egui::Popup::is_any_open(ctx);
@@ -406,8 +450,7 @@ impl EditorWindow {
                     if ui.add(labelled(glyph::SAVE, "Save")).on_hover_text("Save as PNG (Ctrl+S)").clicked() {
                         actions.push(Action::Save);
                     }
-                    // Task 15: dragging this drops the finished image into another app.
-                    ui.add_enabled(false, labelled(glyph::DRAG, "Drag")).on_disabled_hover_text("Drag the image into another app");
+                    self.drag_button(ui, actions);
                     if ui.add(labelled(glyph::PIN, "Pin")).on_hover_text("Pin: float this screenshot above all windows").clicked() {
                         actions.push(Action::Pin);
                     }
@@ -422,6 +465,28 @@ impl EditorWindow {
                 Some(left) => ui.ctx().request_repaint_after(left),
                 None => self.copied_until = None,
             }
+        }
+    }
+
+    /// A handle, not a button: pressing it and moving 4 pixels drags the finished image out
+    /// (Mac `DragSourceView`).
+    fn drag_button(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        let response = ui.add(labelled(glyph::DRAG, "Drag").sense(Sense::drag())).on_hover_text("Drag the image into another app");
+        let held = response.is_pointer_button_down_on();
+        if response.hovered() || held {
+            ui.ctx().set_cursor_icon(if held { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+        }
+        let (origin, pos, down) = ui.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.primary_down()));
+        if held
+            && !self.dragged_out
+            && let (Some(origin), Some(pos)) = (origin, pos)
+            && drag_out_started(origin, pos, ui.ctx().pixels_per_point())
+        {
+            self.dragged_out = true;
+            actions.push(Action::DragOut);
+        }
+        if !down {
+            self.dragged_out = false;
         }
     }
 
@@ -501,6 +566,7 @@ impl EditorWindow {
             let origin = view::snap(rect.min + layout.image, ppp);
             let view = ViewTransform { zoom_px, origin, region, pixels_per_point: ppp };
             self.pointer(&ctx, &response, &view);
+            self.track_ruler(&ctx, &response, &view);
             if response.hovered() || self.pressing {
                 ctx.set_cursor_icon(match self.canvas.tool {
                     Tool::Select => egui::CursorIcon::Default,
@@ -547,6 +613,20 @@ impl EditorWindow {
         }
     }
 
+    /// Mac `mouseMoved`/`mouseExited` for the ruler: the pixel under the pointer, and moving
+    /// without the button clears the last measured box.
+    fn track_ruler(&mut self, ctx: &egui::Context, response: &egui::Response, view: &ViewTransform) {
+        if self.canvas.tool != Tool::Ruler {
+            self.ruler_hover = None;
+            return;
+        }
+        let (hover, moved) = ctx.input(|i| (i.pointer.hover_pos(), i.pointer.delta() != Vec2::ZERO));
+        self.ruler_hover = hover.filter(|_| response.hovered() || self.pressing).map(|p| view.screen_to_image_unclamped(p));
+        if moved && !self.pressing {
+            self.canvas.measure = None;
+        }
+    }
+
     /// 1 for a single press, 2 for the second of a double-click, and so on.
     fn count_clicks(&mut self, pos: Pos2, time: f64) -> u32 {
         let n = match self.last_click {
@@ -557,12 +637,18 @@ impl EditorWindow {
         n
     }
 
-    fn paint(&mut self, ui: &egui::Ui, view: &ViewTransform, app: &AppCtx) {
+    /// Marks the tiles the canvas changed since the last call as stale. Returns whether any were.
+    fn invalidate_changes(&mut self) -> bool {
         match self.canvas.take_dirty() {
-            Dirty::None => {}
+            Dirty::None => return false,
             Dirty::Area(r) => self.tiles.invalidate(Some(r)),
             Dirty::All => self.tiles.invalidate(None),
         }
+        true
+    }
+
+    fn paint(&mut self, ui: &egui::Ui, view: &ViewTransform, app: &AppCtx) {
+        self.invalidate_changes();
         let painter = ui.painter();
         let visible = visible_area(view, painter.clip_rect());
         let annotations = self.canvas.visible_annotations();
@@ -576,7 +662,7 @@ impl EditorWindow {
 
         // The selection: a magenta outline 4 points outside its bounds, with corner handles.
         if let Some(i) = self.canvas.selected
-            && Some(i) != self.canvas.editing
+            && Some(i) != self.canvas.editing()
             && let Some(a) = self.canvas.state.annotations.get(i)
         {
             let r = view.image_rect_to_screen(a.bounds(app.fonts)).expand(4.0);
@@ -588,12 +674,47 @@ impl EditorWindow {
                 clipped.rect_stroke(handle, 1.0, Stroke::new(1.0, MAGENTA), StrokeKind::Inside);
             }
         }
-        // The crop being dragged (Task 15 adds the dimming and size label).
+        let keep_inside = painter.clip_rect();
         if let Some(crop) = self.canvas.draft_crop {
-            let r = view.image_rect_to_screen(crop);
-            painter.rect_stroke(r.expand(0.5), 0.0, Stroke::new(1.0, Color32::from_white_alpha(191)), StrokeKind::Middle);
-            paint_crop_marks(painter, r, Color32::WHITE, 2.0, 14.0, 4.0);
+            paint_crop_draft(painter, view, crop, keep_inside);
         }
+        if self.canvas.tool == Tool::Ruler {
+            self.paint_ruler(painter, view, keep_inside);
+        }
+    }
+
+    /// Mac `drawMeasurements`: a dragged box with its size, or the distances from the pixel
+    /// under the pointer to where its color ends, in magenta with end ticks and labels.
+    fn paint_ruler(&self, painter: &Painter, view: &ViewTransform, keep_inside: Rect) {
+        let stroke = Stroke::new(1.0, MAGENTA);
+        if let Some(m) = self.canvas.measure {
+            let v = view.image_rect_to_screen(m);
+            painter.rect_stroke(v, 0.0, stroke, StrokeKind::Middle);
+            paint_hud_label(painter, &size_label(m), pos2(v.center().x, v.max.y + 14.0), keep_inside);
+            return;
+        }
+        let Some(p) = self.ruler_hover else { return };
+        let Some(reach) = ruler_span(self.canvas.renderer.base(), self.canvas.region(), p) else { return };
+        let mid = pos2(p.x.floor() + 0.5, p.y.floor() + 0.5);
+        let h1 = view.image_to_screen(pos2(reach.min.x, mid.y));
+        let h2 = view.image_to_screen(pos2(reach.max.x, mid.y));
+        let v1 = view.image_to_screen(pos2(mid.x, reach.min.y));
+        let v2 = view.image_to_screen(pos2(mid.x, reach.max.y));
+        painter.line_segment([h1, h2], stroke);
+        painter.line_segment([v1, v2], stroke);
+        let tick = vec2(0.0, 4.0);
+        for end in [h1, h2] {
+            painter.line_segment([end - tick, end + tick], stroke);
+        }
+        for end in [v1, v2] {
+            painter.line_segment([end - tick.yx(), end + tick.yx()], stroke);
+        }
+        let cursor = view.image_to_screen(p);
+        paint_hud_label(painter, &px_label(reach.width()), pos2((h1.x + h2.x) / 2.0, cursor.y - 16.0), keep_inside);
+        // The vertical distance sits just right of the pointer, its left edge 14 points away.
+        let label = px_label(reach.height());
+        let width = painter.layout_no_wrap(label.clone(), FontId::proportional(12.0), Color32::WHITE).size().x + 16.0;
+        paint_hud_label(painter, &label, pos2(cursor.x + 14.0 + width / 2.0, (v1.y + v2.y) / 2.0), keep_inside);
     }
 
     /// "Discard this screenshot?" with Discard and Cancel (Mac `windowShouldClose`).
@@ -638,6 +759,18 @@ impl UiWindow for EditorWindow {
         if let Some(path) = self.save_to.take() {
             self.write(path, app);
         }
+        self.frames += 1;
+        // A harness script runs a line at the start of each frame after the first, so the
+        // frame draws what it did.
+        if self.frames > 1
+            && let Some(run) = &mut self.script
+            && !run.finished()
+        {
+            for line in run.step(&mut self.canvas, app.fonts) {
+                println!("{line}");
+            }
+            ctx.request_repaint();
+        }
         self.popup_was_open = egui::Popup::is_any_open(&ctx);
         let mut actions = Vec::new();
         self.keys(&ctx, &mut actions);
@@ -649,7 +782,16 @@ impl UiWindow for EditorWindow {
         }
 
         let bg = if self.dark { Color32::from_gray(32) } else { Color32::from_gray(226) };
-        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(bg)).show(ui, |ui| self.canvas_ui(ui, app));
+        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(bg)).show(ui, |ui| {
+            self.canvas_ui(ui, app);
+            if let Some(view) = self.view {
+                match text_field::show(ui, &mut self.canvas, &view) {
+                    TextFieldResult::Commit => self.canvas.commit_text(),
+                    TextFieldResult::Discard => self.canvas.discard_text(),
+                    TextFieldResult::None => {}
+                }
+            }
+        });
         palette::palette(ui, &mut self.canvas, &mut self.hint);
         self.discard_prompt(&ctx, app);
 
@@ -657,6 +799,11 @@ impl UiWindow for EditorWindow {
             if !self.closed {
                 self.act(a, app);
             }
+        }
+        // The text field, palette and toolbar act after the canvas has painted: what they
+        // changed is drawn next frame.
+        if self.invalidate_changes() {
+            ctx.request_repaint();
         }
         // The size is remembered between editors (Mac `annotationSize`).
         if self.canvas.size != self.remembered_size {
@@ -679,11 +826,70 @@ impl UiWindow for EditorWindow {
         let v = if self.dark { 32.0 } else { 226.0 } / 255.0;
         [v, v, v, 1.0]
     }
+
+    fn frame_done(&mut self, work: Duration) {
+        if let Some(run) = &mut self.script {
+            run.frame_done(work);
+        }
+    }
 }
 
 /// A toolbar button: icon and label.
 fn labelled(glyph: char, label: &str) -> Button<'static> {
     Button::new((icon(glyph, 15.0), RichText::new(label.to_string()))).min_size(vec2(0.0, 30.0))
+}
+
+/// Mac `drawCropDraft`: the image dimmed outside the crop being dragged, a light edge, white
+/// crop marks and the size below.
+fn paint_crop_draft(painter: &Painter, view: &ViewTransform, crop: Rect, keep_inside: Rect) {
+    let c = view.image_rect_to_screen(crop);
+    for strip in outside(view.screen_rect(), c) {
+        if strip.is_positive() {
+            painter.rect_filled(strip, 0.0, Color32::from_black_alpha(115)); // 45%
+        }
+    }
+    painter.rect_stroke(c.expand(0.5), 0.0, Stroke::new(1.0, Color32::from_white_alpha(191)), StrokeKind::Middle);
+    paint_crop_marks(painter, c, Color32::WHITE, 2.0, 14.0, 4.0);
+    paint_hud_label(painter, &size_label(crop), pos2(c.center().x, c.max.y + 30.0), keep_inside);
+}
+
+/// The ruler's reach from the pixel under `p` (image pixels): how far its color continues
+/// left, right, up and down (Mac `PixelBuffer.span`, ±12 per channel), clipped to `region`.
+/// Right and bottom are one past the last pixel. `None` outside the region.
+fn ruler_span(base: &image::RgbaImage, region: Rect, p: Pos2) -> Option<Rect> {
+    let inside = p.x >= region.min.x && p.y >= region.min.y && p.x < region.max.x && p.y < region.max.y;
+    if !inside || p.x >= base.width() as f32 || p.y >= base.height() as f32 {
+        return None;
+    }
+    let s = crate::annotations::pixels::span(base, p.x as u32, p.y as u32, 12);
+    let reach = Rect::from_min_max(Pos2::new(s.left as f32, s.top as f32), Pos2::new(s.right as f32 + 1.0, s.bottom as f32 + 1.0));
+    Some(reach.intersect(region))
+}
+
+/// A ruler distance: "37 px".
+fn px_label(pixels: f32) -> String {
+    format!("{} px", pixels as i64)
+}
+
+/// A measured or cropped size: "120 × 80 px".
+fn size_label(r: Rect) -> String {
+    format!("{} × {} px", r.width() as i64, r.height() as i64)
+}
+
+/// The four strips of `outer` around `inner` (top, bottom, left, right), for dimming.
+fn outside(outer: Rect, inner: Rect) -> [Rect; 4] {
+    let inner = inner.intersect(outer);
+    [
+        Rect::from_min_max(outer.min, Pos2::new(outer.max.x, inner.min.y)),
+        Rect::from_min_max(Pos2::new(outer.min.x, inner.max.y), outer.max),
+        Rect::from_min_max(Pos2::new(outer.min.x, inner.min.y), Pos2::new(inner.min.x, inner.max.y)),
+        Rect::from_min_max(Pos2::new(inner.max.x, inner.min.y), Pos2::new(outer.max.x, inner.max.y)),
+    ]
+}
+
+/// A press on the Drag button becomes a drag once it has moved 4 physical pixels.
+fn drag_out_started(origin: Pos2, pos: Pos2, pixels_per_point: f32) -> bool {
+    origin.distance(pos) * pixels_per_point >= 4.0
 }
 
 /// Saved files always end in .png (names have dots, so it's added rather than swapped in).
@@ -756,5 +962,49 @@ mod tests {
     fn placement_never_starts_above_the_work_area() {
         let r = placement((1000, 1100), (8, 31, 8, 8), WORK);
         assert_eq!(r.y, 0);
+    }
+
+    // Task 15.
+
+    /// 20 × 20 black with a white square covering x, y in 5..15.
+    fn square() -> image::RgbaImage {
+        image::RgbaImage::from_fn(20, 20, |x, y| {
+            let white = (5..15).contains(&x) && (5..15).contains(&y);
+            image::Rgba(if white { [255, 255, 255, 255] } else { [0, 0, 0, 255] })
+        })
+    }
+
+    #[test]
+    fn ruler_span_is_clipped_to_the_region() {
+        use egui::pos2;
+        let full = Rect::from_min_size(Pos2::ZERO, vec2(20., 20.));
+        assert_eq!(ruler_span(&square(), full, pos2(8.5, 8.5)), Some(Rect::from_min_max(pos2(5., 5.), pos2(15., 15.))));
+        let crop = Rect::from_min_max(pos2(7., 0.), pos2(20., 12.));
+        assert_eq!(ruler_span(&square(), crop, pos2(8.5, 8.5)), Some(Rect::from_min_max(pos2(7., 5.), pos2(15., 12.))));
+        assert_eq!(ruler_span(&square(), crop, pos2(3., 8.)), None);
+        assert_eq!(ruler_span(&square(), full, pos2(20., 8.)), None);
+    }
+    #[test]
+    fn ruler_and_crop_labels_are_in_pixels() {
+        use egui::pos2;
+        assert_eq!(px_label(37.0), "37 px");
+        assert_eq!(size_label(Rect::from_min_max(pos2(10.4, 5.), pos2(130.9, 85.5))), "120 × 80 px");
+    }
+    #[test]
+    fn crop_dimming_covers_everything_but_the_crop() {
+        use egui::pos2;
+        let outer = Rect::from_min_size(Pos2::ZERO, vec2(100., 100.));
+        let inner = Rect::from_min_max(pos2(20., 30.), pos2(60., 70.));
+        let strips = outside(outer, inner);
+        assert_eq!(strips.iter().map(|r| r.area()).sum::<f32>(), 100. * 100. - 40. * 40.);
+        assert!(strips.iter().all(|r| outer.contains_rect(*r) && !r.intersect(inner).is_positive()), "{strips:?}");
+    }
+    #[test]
+    fn drag_out_starts_after_4_physical_pixels() {
+        use egui::pos2;
+        assert!(!drag_out_started(pos2(10., 10.), pos2(13., 10.), 1.0));
+        assert!(drag_out_started(pos2(10., 10.), pos2(10., 14.), 1.0));
+        assert!(!drag_out_started(pos2(10., 10.), pos2(12.5, 10.), 1.5));
+        assert!(drag_out_started(pos2(10., 10.), pos2(12.7, 10.), 1.5));
     }
 }
