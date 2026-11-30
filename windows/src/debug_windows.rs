@@ -1,6 +1,6 @@
 //! The harness's own event loop for flags that open windows. It prints
-//! `WINDOW x,y,w,h "<title>" SHOWN_MS n` for each window once it's visible (outer rect in
-//! physical pixels), and `MOUSE x,y`, so a screenshot of just that window can be checked.
+//! `WINDOW x,y,w,h "<title>" SHOWN_MS n HWND h` for each window once it's visible (outer rect
+//! in physical pixels), and `MOUSE x,y`, so `--debug-grab --hwnd h` can check just that window.
 
 use crate::app::events::AppEvent;
 use crate::app::host::{AppCtx, Host, UiWindow, WindowKind, WindowSpec};
@@ -66,7 +66,8 @@ impl Harness {
                 continue;
             }
             if let (Some(after), Some(r), Some(w)) = (self.host.shown_after(id), self.host.outer_rect(id), self.host.winit(id)) {
-                println!("WINDOW {},{},{},{} \"{}\" SHOWN_MS {}", r.x, r.y, r.w, r.h, w.title(), after.as_millis());
+                let hwnd = self.host.hwnd(id).map_or(0, |h| h.0 as isize);
+                println!("WINDOW {},{},{},{} \"{}\" SHOWN_MS {} HWND {hwnd}", r.x, r.y, r.w, r.h, w.title(), after.as_millis());
                 let (mx, my) = crate::capture::screen::cursor_position();
                 println!("MOUSE {mx},{my}");
                 self.printed.insert(id);
@@ -213,8 +214,8 @@ pub fn toast(quit_after: Option<f32>) -> Result<(), String> {
                 .detail("Important line of text to highlight and two more · 你好");
             let proxy = h.proxy.clone();
             h.toasts.show(content, m, &proxy);
-            if let Some(r) = h.toasts.rect() {
-                println!("WINDOW {},{},{},{} \"toast\"", r.x, r.y, r.w, r.h);
+            if let (Some(r), Some(hwnd)) = (h.toasts.rect(), h.toasts.hwnd()) {
+                println!("WINDOW {},{},{},{} \"toast\" HWND {}", r.x, r.y, r.w, r.h, hwnd.0 as isize);
             }
         },
         None,

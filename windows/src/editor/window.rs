@@ -226,10 +226,6 @@ impl EditorWindow {
         self.save_to = path;
     }
 
-    fn has_changes(&self) -> bool {
-        self.canvas.history.change_count() != self.clean
-    }
-
     /// The current zoom as a percentage (100% = one image pixel per screen pixel).
     fn percent(&self) -> f32 {
         match (self.canvas.zoom_mode, self.view) {
@@ -267,7 +263,7 @@ impl EditorWindow {
 
     /// Closes, or asks first when there's markup that wasn't copied or saved.
     fn request_close(&mut self, app: &mut AppCtx) {
-        if self.has_changes() {
+        if needs_confirmation(&mut self.canvas, self.clean) {
             self.confirming = true;
         } else {
             self.close(app);
@@ -813,7 +809,7 @@ impl UiWindow for EditorWindow {
     }
 
     fn close_requested(&mut self, _app: &mut AppCtx) -> bool {
-        if self.closed || !self.has_changes() {
+        if self.closed || !needs_confirmation(&mut self.canvas, self.clean) {
             self.closed = true;
             true
         } else {
@@ -832,6 +828,14 @@ impl UiWindow for EditorWindow {
             run.frame_done(work);
         }
     }
+}
+
+/// Mac `windowShouldClose`: whether closing must ask first, because there's markup that wasn't
+/// copied or saved since `clean` (the change count then). The text being typed is committed
+/// first, so it counts, and it's kept if the user cancels.
+fn needs_confirmation(canvas: &mut Canvas, clean: u64) -> bool {
+    canvas.commit_text();
+    canvas.history.change_count() != clean
 }
 
 /// A toolbar button: icon and label.
@@ -965,6 +969,22 @@ mod tests {
     }
 
     // Task 15.
+
+    #[test]
+    fn closing_while_typing_keeps_the_text_and_asks_first() {
+        use crate::editor::canvas::tests::canvas;
+        let mut c = canvas(1.);
+        c.set_tool(Tool::Text);
+        c.press(egui::pos2(20., 20.), 1, 1.);
+        c.set_text("note");
+        assert!(needs_confirmation(&mut c, 0), "typed text is markup");
+        assert_eq!(c.state.annotations.len(), 1, "kept if the user cancels");
+        assert_eq!(c.text_edit(), None);
+        // Nothing typed and nothing changed since the last copy: no question.
+        assert!(!needs_confirmation(&mut c, 1));
+        let mut c = canvas(1.);
+        assert!(!needs_confirmation(&mut c, 0));
+    }
 
     /// 20 × 20 black with a white square covering x, y in 5..15.
     fn square() -> image::RgbaImage {

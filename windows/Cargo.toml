@@ -52,6 +52,7 @@ features = [
     "Win32_System_WinRT",
     "Win32_Media_Audio",
     "Win32_Security",
+    "Win32_Storage_Xps",
     "Media_Ocr",
     "Graphics_Imaging",
     "Storage_Streams",

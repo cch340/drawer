@@ -86,10 +86,13 @@ pub fn show(ui: &mut egui::Ui, canvas: &mut Canvas, view: &ViewTransform) -> Tex
 
     let mut result = keys;
     if response.has_focus() {
-        memory.had_focus = true;
+        // Focus counts once the click that opened the field is over: its release may land
+        // just off the field, which egui takes as a click elsewhere.
+        if !ctx.input(|i| i.pointer.any_down()) {
+            memory.had_focus = true;
+        }
     } else if !memory.had_focus {
-        // Until the field has focus, keep asking: the click that opened it would otherwise
-        // count as a click elsewhere when it's released.
+        // Until then, keep asking for focus.
         response.request_focus();
         ctx.request_repaint();
     } else if result == TextFieldResult::None {
@@ -255,6 +258,19 @@ mod tests {
             out.textures_delta.clear();
             (result, out.platform_output.ime.is_some())
         }
+        /// One frame with a canvas under the field that takes clicks and drags, as in the editor.
+        fn frame_over_canvas(&mut self, events: Vec<Event>) -> TextFieldResult {
+            let mut result = TextFieldResult::None;
+            let input = RawInput { events, ..Default::default() };
+            let mut out = self.ctx.run_ui(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    ui.allocate_rect(ui.max_rect(), egui::Sense::click_and_drag());
+                    result = show(ui, &mut self.canvas, &self.view);
+                });
+            });
+            out.textures_delta.clear();
+            result
+        }
         /// One frame with the palette shown after the field, as in the editor. Returns the
         /// field's answer and the palette's rect.
         fn frame_with_palette(&mut self, events: Vec<Event>) -> (TextFieldResult, egui::Rect) {
@@ -286,6 +302,22 @@ mod tests {
         assert_eq!(rig.frame(vec![]).0, TextFieldResult::None);
         assert_eq!(rig.frame(vec![Event::Text("ok".into())]), (TextFieldResult::None, true));
         assert_eq!(rig.canvas.text_edit().unwrap().text, "ok");
+    }
+    #[test]
+    fn a_release_just_off_new_text_does_not_close_it() {
+        // The press began the text at its own position; frames run while the button is held;
+        // the release lands 1 px up and left, on the canvas rather than the field.
+        let mut rig = Rig::new();
+        let at = rig.view.image_to_screen(pos2(20., 20.));
+        let button = |pos, pressed| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        assert_eq!(rig.frame_over_canvas(vec![Event::PointerMoved(at), button(at, true)]), TextFieldResult::None);
+        assert_eq!(rig.frame_over_canvas(vec![]), TextFieldResult::None);
+        assert_eq!(rig.frame_over_canvas(vec![]), TextFieldResult::None);
+        let off = at - egui::vec2(1., 1.);
+        assert_eq!(rig.frame_over_canvas(vec![Event::PointerMoved(off), button(off, false)]), TextFieldResult::None);
+        assert_eq!(rig.frame_over_canvas(vec![]), TextFieldResult::None);
+        assert_eq!(rig.frame_over_canvas(vec![Event::Text("x".into())]), TextFieldResult::None);
+        assert_eq!(rig.canvas.text_edit().map(|t| t.text.as_str()), Some("x"), "still open and typing");
     }
     #[test]
     fn a_click_on_the_palette_keeps_typing_and_a_click_elsewhere_commits() {

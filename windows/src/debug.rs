@@ -101,22 +101,18 @@ fn save(image: &RgbaImage, path: &str) -> Result<(), String> {
 /// it. `--zoom` starts at P% instead of fitting; `--scroll` starts F (0–1) of the way down.
 /// `--script` runs one line per frame (see `editor::script`), printing `OK` or `FAIL …` and
 /// `FRAME_MS avg max` for the frames that ran `drag` lines. It never takes focus.
-/// Once shown it prints `VISIBLE yes`, or `VISIBLE no …` if another window covers part of it,
-/// so a grab of its rect is only taken when it shows nothing but the editor. With a script, it
-/// checks again when the script ends and prints `SCRIPT DONE VISIBLE …`.
+/// Once shown it prints `VISIBLE yes`, or `VISIBLE no (why)` if anything but Cropmark shows in
+/// its area; with a script, again as `SCRIPT DONE VISIBLE …` when the script ends. Grab it with
+/// `--debug-grab --hwnd` (the `HWND` on its `WINDOW` line), which renders only this window.
 fn editor(image: RgbaImage, zoom: Option<f32>, scroll: Option<f32>, script: Option<String>, quit_after: Option<f32>) -> Result<(), String> {
     use crate::app::host::{WindowKind, WindowSpec};
     use crate::editor::window::{EditorWindow, initial_rect, min_size};
     let mut shown_at: Option<std::time::Instant> = None;
     let mut reported = false;
     let mut reported_script = script.is_none();
-    let report = |h: &crate::debug_windows::Harness, id, prefix: &str| {
-        if let (Some(hwnd), Some(r)) = (h.host.hwnd(id), h.host.outer_rect(id)) {
-            match covered_at(hwnd, r) {
-                None => println!("{prefix}VISIBLE yes"),
-                Some((x, y)) => println!("{prefix}VISIBLE no (covered at {x},{y})"),
-            }
-        }
+    let report = |h: &crate::debug_windows::Harness, id, prefix: &str| match h.host.hwnd(id).ok_or("no window".to_string()).and_then(visibility) {
+        Ok(()) => println!("{prefix}VISIBLE yes"),
+        Err(why) => println!("{prefix}VISIBLE no ({why})"),
     };
     let check = move |h: &mut crate::debug_windows::Harness, _: &winit::event_loop::ActiveEventLoop| -> bool {
         let Some(id) = h.host.ids().first().copied() else { return false };
@@ -162,41 +158,11 @@ fn editor(image: RgbaImage, zoom: Option<f32>, scroll: Option<f32>, script: Opti
     )
 }
 
-/// A point inside `rect` (screen pixels) where some other window is on top of `hwnd`, if any:
-/// the middle of where the first visible, uncloaked window above it in the z-order overlaps
-/// it, however small. (Sampling points missed a small always-on-top window once.)
-fn covered_at(hwnd: windows::Win32::Foundation::HWND, rect: crate::PixelRect) -> Option<(i32, i32)> {
-    use windows::Win32::Foundation::RECT;
-    use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
-    use windows::Win32::UI::WindowsAndMessaging::{GW_HWNDPREV, GetWindow, GetWindowRect, IsWindowVisible};
-    let mut above = unsafe { GetWindow(hwnd, GW_HWNDPREV) };
-    while let Ok(w) = above {
-        above = unsafe { GetWindow(w, GW_HWNDPREV) };
-        let mut cloaked = 0u32;
-        unsafe {
-            if !IsWindowVisible(w).as_bool() {
-                continue;
-            }
-            let _ = DwmGetWindowAttribute(w, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4);
-        }
-        if cloaked != 0 {
-            continue;
-        }
-        // The visible frame, without the invisible resize borders.
-        let mut r = RECT::default();
-        let framed = unsafe { DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as *mut _, size_of::<RECT>() as u32) };
-        if framed.is_err() && unsafe { GetWindowRect(w, &mut r) }.is_err() {
-            continue;
-        }
-        let other = crate::PixelRect { x: r.left, y: r.top, w: (r.right - r.left).max(0) as u32, h: (r.bottom - r.top).max(0) as u32 };
-        if other.w > 0
-            && other.h > 0
-            && let Some(overlap) = rect.intersect(&other)
-        {
-            return Some((overlap.x + overlap.w as i32 / 2, overlap.y + overlap.h as i32 / 2));
-        }
-    }
-    None
+/// Whether the window's visible area shows nothing but Cropmark right now (see `debug_grab`).
+/// Advisory: `--debug-grab --hwnd` doesn't need it, and `--debug-grab --rect` checks again.
+fn visibility(hwnd: windows::Win32::Foundation::HWND) -> Result<(), String> {
+    let bounds = crate::debug_grab::visible_bounds(hwnd).ok_or("its bounds can't be read")?;
+    crate::debug_grab::area_is_ours(bounds)
 }
 
 /// `--debug-render img.png --out out.png`: one of every annotation type, positioned as in
@@ -270,8 +236,11 @@ pub fn parse_rect(s: &str) -> Option<crate::PixelRect> {
     (v.len() == 4 && v[2] > 0 && v[3] > 0).then(|| crate::PixelRect { x: v[0] as i32, y: v[1] as i32, w: v[2] as u32, h: v[3] as u32 })
 }
 
-/// `--debug-grab [--rect x,y,w,h] --out shot.png`: grabs that area, or the monitor under
-/// the pointer, and prints the monitors and how many windows click-to-capture would see.
+/// `--debug-grab --hwnd N --out shot.png`: renders that one Cropmark window by itself, so
+/// nothing on top of it can show. `--debug-grab --rect x,y,w,h --out shot.png`: grabs that
+/// screen area, only if a check made just now finds nothing but Cropmark's windows there.
+/// Anything else is `REFUSED …` (exit 1); it never grabs the whole screen. It also prints the
+/// monitors and how many windows click-to-capture would see.
 fn grab(args: &[String], options: &Options) -> Result<(), String> {
     use crate::capture::{screen, windows_list};
     let monitors = screen::monitors();
@@ -279,12 +248,20 @@ fn grab(args: &[String], options: &Options) -> Result<(), String> {
         println!("MONITOR {} {},{},{},{} {}", m.device, m.rect.x, m.rect.y, m.rect.w, m.rect.h, m.scale);
     }
     println!("WINDOWS {}", windows_list::visible_windows(std::process::id()).len());
-    let rect = match arg(args, "--rect") {
-        Some(s) => parse_rect(&s).ok_or("--rect needs x,y,w,h")?,
-        None => monitors.get(screen::monitor_under_cursor(&monitors)).ok_or("no monitors")?.rect,
-    };
-    let image = screen::capture_rect(rect)?;
     let path = options.out.clone().ok_or("--debug-grab needs --out")?;
+    // Only ever Cropmark's own windows: the owner uses this PC.
+    let image = match (arg(args, "--hwnd"), arg(args, "--rect")) {
+        (Some(n), _) => {
+            let n: isize = n.parse().map_err(|_| "--hwnd needs a window handle number (the HWND on a WINDOW line)")?;
+            crate::debug_grab::window(windows::Win32::Foundation::HWND(n as *mut std::ffi::c_void)).map_err(|e| format!("REFUSED {e}"))?
+        }
+        (None, Some(s)) => {
+            let rect = parse_rect(&s).ok_or("--rect needs x,y,w,h")?;
+            crate::debug_grab::area_is_ours(rect).map_err(|e| format!("REFUSED {e}"))?;
+            screen::capture_rect(rect)?
+        }
+        (None, None) => return Err("REFUSED --debug-grab needs --hwnd or --rect; it never grabs the whole screen".into()),
+    };
     save(&image, &path)?;
     println!("wrote {path} ({}×{})", image.width(), image.height());
     Ok(())

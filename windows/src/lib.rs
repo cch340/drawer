@@ -5,6 +5,7 @@ pub mod annotations;
 pub mod app;
 pub mod capture;
 pub mod debug;
+pub mod debug_grab;
 pub mod debug_windows;
 pub mod editor;
 pub mod overlay;

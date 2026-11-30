@@ -241,6 +241,11 @@ impl Toasts {
         self.current.is_some()
     }
 
+    /// The showing toast's window, for the harness.
+    pub fn hwnd(&self) -> Option<windows::Win32::Foundation::HWND> {
+        self.current.as_ref().map(|t| t.window.hwnd())
+    }
+
     pub fn rect(&self) -> Option<crate::PixelRect> {
         self.current.as_ref().map(|t| crate::PixelRect { x: t.at.0, y: t.at.1, w: t.pixmap.width(), h: t.pixmap.height() })
     }
