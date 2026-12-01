@@ -18,7 +18,7 @@ description: Start Cropmark screenshots from your Logitech device - capture an a
 pluginFileName: CropmarkPlugin.dll
 
 # Plugin version.
-version: 1.0.0
+version: 1.1.0
 
 # Author of the plugin. The author can be a company or an individual developer.
 author: choonhongchong

@@ -115,4 +115,4 @@ Not yet checked on the installed copy, because it needs a person at the keyboard
 - [ ] Toasts, pins and the editor never show up in a new capture.
 - [ ] Open at login: turn it on, sign out, sign in, and check Cropmark is in the tray.
 - [ ] Typing Chinese (Microsoft Pinyin) into a text annotation.
-- [ ] Explorer shows the icon on `Cropmark.exe`, and Properties → Details shows version 1.0.0.0.
+- [ ] Explorer shows the icon on `Cropmark.exe`, and Properties → Details shows the version from `Cargo.toml` (for example 1.1.0.0).
