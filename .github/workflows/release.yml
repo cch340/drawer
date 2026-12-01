@@ -1,0 +1,75 @@
+# Builds the Mac and Windows apps on GitHub's machines.
+# - Push a tag like v1.2.0: builds both, then creates the GitHub Release with every file.
+# - Run it by hand (Actions tab › Release › Run workflow): builds both as a dry run and keeps
+#   the files as downloadable artifacts, without making a release.
+# The Logi plugin can't be built here (it needs Logitech's plugin service); attach it by hand.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the version matches the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          v="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "Info.plist says $v, tag is $GITHUB_REF_NAME"; exit 1; }
+      - name: Build
+        run: scripts/release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: dist/Cropmark-*.zip
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the version matches the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          $v = (Select-String -Path windows/Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "Cargo.toml says $v, tag is $env:GITHUB_REF_NAME" }
+      - name: Test
+        working-directory: windows
+        # OCR tests need Windows' English and Chinese OCR language packs, which GitHub's
+        # machines may not have; they're run locally instead.
+        run: cargo test --lib -- --skip capture::ocr::tests
+      - name: Lint
+        working-directory: windows
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Build
+        run: windows/scripts/release.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/Cropmark-Windows-*.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum Cropmark-* > SHA256SUMS.txt
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Cropmark ${GITHUB_REF_NAME#v}" --generate-notes

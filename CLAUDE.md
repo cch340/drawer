@@ -110,7 +110,10 @@ cargo test --lib                            # unit tests
 cargo clippy --all-targets -- -D warnings   # lint
 cargo build --release                       # target/release/Cropmark.exe
 scripts/build.ps1 [-Run]                    # release build, install to %LOCALAPPDATA%\Programs\Cropmark
+scripts/release.ps1                         # ..\dist\Cropmark-Windows-<version>.zip + SHA256SUMS-Windows.txt
 cargo run --example make_icon               # redraw assets/cropmark.ico and app-icon-256.png
 ```
 
 `Cropmark.exe --debug-…` is the Windows harness (see `windows/README.md`). It uses `settings-debug.json`, so don't touch `%APPDATA%\Cropmark\settings.json` or the clipboard while testing.
+
+Releases are built by GitHub Actions (`.github/workflows/release.yml`) when a `v*` tag is pushed: Mac on macos-latest, Windows on windows-latest, one release with both. Keep the version in `Resources/Info.plist` and `windows/Cargo.toml` in step; the workflow checks both against the tag.
