@@ -21,3 +21,6 @@ integrations/CropmarkPlugin/bin/
 integrations/CropmarkPlugin/obj/
 integrations/CropmarkPlugin/dist/
 *.lplug4
+
+# Windows app build output
+windows/target/

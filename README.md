@@ -23,6 +23,8 @@ Needs macOS 14 Sonoma or later. The glass look appears on macOS 26 and later.
 
 Cropmark lives in the menu bar. While an editor or Settings window is open it also shows in the Dock and in ⌘Tab.
 
+**On Windows 11:** download `Cropmark-Windows-<version>.zip` from [Releases](../../releases), unzip it, and run `Cropmark.exe`. Keep it somewhere permanent, for example `%LOCALAPPDATA%\Programs\Cropmark\`. It isn't signed, so SmartScreen may warn the first time: click **More info → Run anyway**. Cropmark lives in the notification area (tray). See [windows/README.md](windows/README.md).
+
 ## Shortcuts
 
 Change these in **Settings → Shortcuts**.
@@ -102,7 +104,8 @@ Other scripts:
 
 | Script | Does |
 |---|---|
-| `scripts/release.sh` | Builds the release downloads into `dist/` |
+| `scripts/release.sh` | Builds the Mac release downloads into `dist/` |
+| `windows\scripts\release.ps1` | Builds the Windows release download into `dist\` |
 | `swift scripts/make-icon.swift` | Redraws the app icon |
 | `integrations/CropmarkPlugin/install.sh` | Builds and installs the Logi Options+ plugin |
 
@@ -128,3 +131,18 @@ How each part works is written up in [docs/modules](docs/modules/README.md). The
 - A selection can't span two displays.
 - Cropmark leaves its own windows out of captures, so pinned screenshots never appear in new ones.
 - Release builds aren't notarized, so macOS asks you to allow the app the first time (see [Install](#install)).
+
+## Windows
+
+There's also a Windows 11 version, written in Rust, in [windows/](windows/README.md). It has the same shortcuts, tools and `cropmark://` links. To build and install it, run `windows\scripts\build.ps1 -Run` from PowerShell; see [windows/README.md](windows/README.md) for the rest.
+
+## Releasing
+
+One tag releases both apps. GitHub Actions (`.github/workflows/release.yml`) builds the Mac app on a Mac and the Windows app on Windows, then creates the GitHub Release.
+
+1. Set the same version in `Resources/Info.plist` (`CFBundleShortVersionString`, and bump `CFBundleVersion`), `windows/Cargo.toml` and `integrations/CropmarkPlugin/src/package/metadata/LoupedeckPackage.yaml`.
+2. Commit, then `git tag -a vX.Y.Z -m "Cropmark X.Y.Z"` and `git push --follow-tags`.
+3. The workflow refuses to build if a version doesn't match the tag. When it finishes, the release has both zips and `SHA256SUMS.txt`.
+4. The Logi plugin can't be built on GitHub's machines. Build it on a Mac with `scripts/release.sh` and attach the `.lplug4` to the release by hand.
+
+To try the builds without releasing, run the workflow from the **Actions** tab (**Release → Run workflow**). The builds are kept as downloadable files, and no release is made.

@@ -100,3 +100,20 @@ Keep magenta for the one primary or selected thing in each place.
   - The installed Logi Plugin Service is 6.4.x, and its `PluginApi.dll` targets .NET 10, so the plugin must target `net10.0`. Building it needs the .NET 10+ SDK.
   - `LogiPluginTool` 6.4 needs `DOTNET_ROLL_FORWARD=Major` to run on .NET 11.
   - A build also writes a development `.link` file into the plugin service's Plugins folder and reloads the plugin. `install.sh` and `release.sh` remove that link so the installed `.lplug4` is used.
+
+## Windows port
+
+`windows/` is a separate all-Rust port (egui + the `windows` crate); it shares behaviour with the Mac app, not code. The Mac sources above stay as they are. Details are in `windows/README.md`; the design is in `docs/superpowers/specs/2026-11-30-windows-port-design.md`. Run these from `windows/` (cargo is at `~/.cargo/bin/cargo`):
+
+```sh
+cargo test --lib                            # unit tests
+cargo clippy --all-targets -- -D warnings   # lint
+cargo build --release                       # target/release/Cropmark.exe
+scripts/build.ps1 [-Run]                    # release build, install to %LOCALAPPDATA%\Programs\Cropmark
+scripts/release.ps1                         # ..\dist\Cropmark-Windows-<version>.zip + SHA256SUMS-Windows.txt
+cargo run --example make_icon               # redraw assets/cropmark.ico and app-icon-256.png
+```
+
+`Cropmark.exe --debug-…` is the Windows harness (see `windows/README.md`). It uses `settings-debug.json`, so don't touch `%APPDATA%\Cropmark\settings.json` or the clipboard while testing.
+
+Releases are built by GitHub Actions (`.github/workflows/release.yml`) when a `v*` tag is pushed: Mac on macos-latest, Windows on windows-latest, one release with both. Keep the version in `Resources/Info.plist` and `windows/Cargo.toml` in step; the workflow checks both against the tag.

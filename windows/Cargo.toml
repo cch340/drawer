@@ -1,0 +1,80 @@
+[package]
+name = "cropmark"
+version = "1.0.0"
+edition = "2024"
+description = "Cropmark screenshot and markup for Windows"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "Cropmark"
+path = "src/main.rs"
+
+[dependencies]
+egui = "0.37"
+egui-winit = { version = "0.37", default-features = false, features = ["clipboard", "links"] }
+egui-wgpu = "0.37"
+winit = "0.30"
+tiny-skia = "0.12"
+ab_glyph = "0.2"
+image = { version = "0.25", default-features = false, features = ["png"] }
+png = "0.18"
+tray-icon = "0.27"
+rfd = "0.18"
+rqrr = "0.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+pollster = "0.4"
+
+[dependencies.windows]
+version = "0.62"
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dwm",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_System_Registry",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Threading",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemServices",
+    "Win32_System_SystemInformation",
+    "Win32_System_WinRT",
+    "Win32_Media_Audio",
+    "Win32_Security",
+    "Win32_Storage_Xps",
+    "Media_Ocr",
+    "Graphics_Imaging",
+    "Storage_Streams",
+    "Security_Cryptography",
+    "Globalization",
+    "Foundation",
+    "Foundation_Collections",
+]
+
+[dev-dependencies]
+qrcode = "0.14"
+image = { version = "0.25", default-features = false, features = ["png", "ico"] }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+
+[build-dependencies]
+embed-resource = "3"
