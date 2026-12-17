@@ -1,0 +1,49 @@
+//! Everything that happens in Clipmark arrives as a `ClipEvent` on the winit event loop.
+
+use drawer_shell::host::HostSignal;
+use winit::window::WindowId;
+
+#[derive(Debug)]
+pub enum ClipEvent {
+    /// Wake the loop so it re-checks timers and repaints.
+    Wake,
+    CloseWindow(WindowId),
+    Repaint(WindowId),
+    GpuLost(u64),
+    /// The history shortcut was pressed (its registration id).
+    HotKey(i32),
+    /// Clipmark was started again while running: show the history.
+    AlreadyRunning,
+    ThemeChanged,
+    /// The clipboard changed; read it.
+    ClipboardChanged,
+    /// The clipboard was busy: read it again (attempt number).
+    ReadAgain(u32),
+    /// A tray menu item was chosen.
+    Menu(tray_icon::menu::MenuId),
+    ShowPopup,
+    /// Hide the history; `refocus` gives the focus back to the app it opened over.
+    HidePopup { refocus: bool },
+    /// Paste clip `id` into the app the history opened over. `plain`: text only.
+    Paste { id: i64, plain: bool },
+    /// Type Ctrl+V, once the target app has the focus again.
+    SendPaste,
+    SetPinned(i64, bool),
+    Delete(i64),
+    Quit,
+}
+
+impl From<HostSignal> for ClipEvent {
+    fn from(signal: HostSignal) -> ClipEvent {
+        match signal {
+            HostSignal::CloseWindow(id) => ClipEvent::CloseWindow(id),
+            HostSignal::Repaint(id) => ClipEvent::Repaint(id),
+            HostSignal::GpuLost(generation) => ClipEvent::GpuLost(generation),
+        }
+    }
+}
+
+const _: () = {
+    const fn assert_send<T: Send>() {}
+    assert_send::<ClipEvent>();
+};

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-This repo is **Drawer** (`github.com/cch340/drawer`, formerly `cropmark`): a suite of small utility apps for macOS and Windows. Today it holds one tool, Cropmark; a clipboard manager, Clipmark, is planned. Layout:
+This repo is **Drawer** (`github.com/cch340/drawer`, formerly `cropmark`): a suite of small utility apps for macOS and Windows. It holds Cropmark (both platforms) and Clipmark, a clipboard history (Windows only so far, first version: see `windows/tools/clipmark/README.md`). Layout:
 
 - `macos/`: the Mac app. Swift package (`macos/Package.swift`, `macos/Sources/`, `macos/Resources/`, `macos/scripts/`).
 - `windows/`: the Windows app. Rust (see "Windows port" below).
@@ -122,6 +122,8 @@ scripts/build.ps1 [-Run]                    # release build, install to %LOCALAP
 scripts/release.ps1                         # ..\dist\Cropmark-Windows-<version>.zip + SHA256SUMS-Windows.txt
 cargo run -p cropmark --example make_icon   # redraw tools/cropmark/assets/cropmark.ico and app-icon-256.png
 ```
+
+Clipmark (`windows/tools/clipmark/`): `cargo test -p clipmark`; `scripts/build.ps1 -Tool Clipmark [-Run]`; harness `Clipmark.exe --debug-popup --show-in-captures --grab-to out.png` (sample history, saves an image of its own popup) and `--debug-read` (reads the clipboard without changing it). Never run the real app or the ignored `clipboard_round_trip` test in an unattended session: they change or record the user's clipboard.
 
 `Cropmark.exe --debug-…` is the Windows harness (see `windows/README.md`). It uses `settings-debug.json`, so don't touch `%APPDATA%\Cropmark\settings.json` or the clipboard while testing.
 

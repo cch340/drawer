@@ -1,0 +1,119 @@
+//! The debug harness, for checking Clipmark without a person at the keyboard. It never
+//! watches or changes the clipboard and never touches the real history or settings.
+//!
+//! - `--debug-popup [--query text] [--grab-to file.png] [--quit-after S]`: the popup over a
+//!   sample history (in memory), at 120,120. Prints `WINDOW x,y,w,h "Clipmark" … HWND n`;
+//!   with `--grab-to`, saves an image of the popup (and only the popup) and prints `GRABBED`.
+//! - `--debug-read`: reads the clipboard as it is (without changing it) and prints what
+//!   Clipmark would do with it.
+
+use crate::app::App;
+use crate::capture::{Decision, OWN_MARKER, decide, image_clip};
+use crate::events::ClipEvent;
+use crate::model::NewClip;
+use crate::settings::Settings;
+use crate::store::Store;
+use drawer_shell::PixelRect;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+use winit::event_loop::EventLoop;
+
+pub fn run(args: &[String]) -> i32 {
+    let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+    let quit_after = value("--quit-after").and_then(|s| s.parse::<f32>().ok());
+    drawer_win::exclude::set_show_in_captures(args.iter().any(|a| a == "--show-in-captures"));
+    if args.iter().any(|a| a == "--debug-read") {
+        return read();
+    }
+    if args.iter().any(|a| a == "--debug-popup") {
+        return popup(quit_after.unwrap_or(5.0), value("--query"), value("--grab-to").map(PathBuf::from));
+    }
+    eprintln!("unknown debug flag; see src/debug.rs");
+    2
+}
+
+fn read() -> i32 {
+    let settings = Settings::default();
+    match drawer_win::clipboard::read(Some(OWN_MARKER), settings.max_image_mb as usize * 1024 * 1024) {
+        Ok(snap) => {
+            let source = drawer_win::clipboard::owner_app().unwrap_or_default();
+            println!("FORMATS {} PRIVATE {} MARKED {} SOURCE {source:?}", snap.formats.len(), snap.private, snap.marked);
+            match decide(&snap, &source, &settings) {
+                Decision::Keep(c) => println!("KEEP {:?} {} chars {}x{}", c.kind, c.text.chars().count(), c.width, c.height),
+                Decision::Skip(why) => println!("SKIP {why}"),
+            }
+            0
+        }
+        Err(e) => {
+            println!("ERROR {e}");
+            1
+        }
+    }
+}
+
+/// A history like a real one: text, a link, a color, a path, files, an image, a pinned clip.
+pub fn sample_store() -> Store {
+    let store = Store::open_in_memory();
+    let gradient = image::RgbaImage::from_fn(640, 360, |x, y| image::Rgba([(x * 255 / 640) as u8, (y * 255 / 360) as u8, 200, 255]));
+    let clips = [
+        NewClip::text("Meeting notes:\n- ship Clipmark MVP\n- review Drawer layout\n- plan the Mac version", "ONENOTE.EXE"),
+        NewClip::text("#0098DA", "Figma.exe"),
+        image_clip(&gradient, "SnippingTool.exe"),
+        NewClip::text("git commit -m \"Add Clipmark\"", "WindowsTerminal.exe"),
+        NewClip::files(&[PathBuf::from(r"C:\Users\me\Documents\report.pdf"), PathBuf::from(r"C:\Users\me\Pictures\chart.png")], "explorer.exe"),
+        NewClip::text(r"C:\Users\me\AppData\Local\Clipmark\history.db", "Code.exe"),
+        NewClip::text("someone@example.com", "OUTLOOK.EXE"),
+        NewClip::text("https://github.com/cch340/drawer", "chrome.exe"),
+        NewClip::text("你好，世界 — Unicode works too", "WeChat.exe"),
+    ];
+    for clip in &clips {
+        let _ = store.add(clip);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    // Pin the meeting notes.
+    if let Some(first) = store.list(100).into_iter().find(|c| c.text.starts_with("Meeting")) {
+        store.set_pinned(first.id, true);
+        store.touch(first.id);
+    }
+    store
+}
+
+fn popup(quit_after: f32, query: Option<String>, grab_to: Option<PathBuf>) -> i32 {
+    let event_loop = match EventLoop::<ClipEvent>::with_user_event().build() {
+        Ok(el) => el,
+        Err(e) => {
+            eprintln!("{e}");
+            return 1;
+        }
+    };
+    let mut app = App::new(event_loop.create_proxy(), sample_store(), Settings::path(true), false);
+    let (_, scale) = drawer_win::input::work_area_at(120, 120);
+    let (w, h) = crate::popup::SIZE;
+    app.open_at_start = Some(PixelRect { x: 120, y: 120, w: (w * scale).round() as u32, h: (h * scale).round() as u32 });
+    app.report_window = true;
+    app.start_query = query;
+    app.grab_to = grab_to;
+    app.quit_at = Some(Instant::now() + Duration::from_secs_f32(quit_after));
+    match event_loop.run_app(&mut app) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sample_history_has_every_kind_and_a_pin() {
+        let clips = sample_store().list(100);
+        assert_eq!(clips.len(), 9);
+        assert!(clips[0].pinned && clips[0].text.starts_with("Meeting"));
+        for kind in [crate::model::Kind::Text, crate::model::Kind::Image, crate::model::Kind::Files] {
+            assert!(clips.iter().any(|c| c.kind == kind), "{kind:?}");
+        }
+    }
+}

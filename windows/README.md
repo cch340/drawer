@@ -32,9 +32,10 @@ Cropmark.exe --version
 |---|---|
 | `Cargo.toml` | The workspace. The shared version for every tool is `[workspace.package] version` |
 | `tools\cropmark\` | Cropmark: `src\`, `assets\` (icon, manifest, version resource), `examples\make_icon.rs`, `tests\scripts\` |
-| `crates\win\` | `drawer-win`: Win32 helpers with no UI framework. Single instance and the message window, global shortcuts, registry (theme, link scheme, sign-in), clipboard writing, PNG encoding, file drag-out, keeping windows out of captures, a scheduler |
+| `tools\clipmark\` | Clipmark, the clipboard history (first version). See [tools/clipmark/README.md](tools/clipmark/README.md). Build it with `scripts\build.ps1 -Tool Clipmark` |
+| `crates\win\` | `drawer-win`: Win32 helpers with no UI framework. Single instance and the message window, global shortcuts, registry (theme, link scheme, sign-in), the clipboard (writing, reading, change listener, private-content check), focus and typed shortcuts, file drag-out, keeping windows out of captures, grabbing a tool's own window for harnesses, a scheduler |
 | `crates\shell\` | `drawer-shell`: the egui window host (one wgpu device for every window, rebuilt after a GPU reset), the Windows 11 look with a per-tool accent, `PixelRect` |
-| `scripts\` | `build.ps1` (build and install), `release.ps1` (release zip) |
+| `scripts\` | `build.ps1 [-Tool Cropmark\|Clipmark] [-Run]` (build and install), `release.ps1` (Cropmark's release zip) |
 
 ## Shortcuts
 
