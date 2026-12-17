@@ -135,7 +135,7 @@ impl App {
         let message_window = instance::create_message_window(proxy.clone());
         let hotkeys = HotKeys::new(message_window.hwnd());
         App {
-            host: Host::new(proxy.clone()),
+            host: crate::app::host::new_host(proxy.clone()),
             saved_settings: settings.clone(),
             settings,
             settings_path,

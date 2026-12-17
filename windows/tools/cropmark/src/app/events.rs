@@ -77,3 +77,15 @@ const _: () = {
     const fn assert_send<T: Send>() {}
     assert_send::<AppEvent>();
 };
+
+/// What the shared window host asks of Cropmark.
+impl From<super::host::HostSignal> for AppEvent {
+    fn from(signal: super::host::HostSignal) -> AppEvent {
+        use super::host::HostSignal;
+        match signal {
+            HostSignal::CloseWindow(id) => AppEvent::CloseWindow(id),
+            HostSignal::Repaint(id) => AppEvent::Repaint(id),
+            HostSignal::GpuLost(generation) => AppEvent::GpuLost(generation),
+        }
+    }
+}

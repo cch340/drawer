@@ -32,7 +32,8 @@ Cropmark.exe --version
 |---|---|
 | `Cargo.toml` | The workspace. The shared version for every tool is `[workspace.package] version` |
 | `tools\cropmark\` | Cropmark: `src\`, `assets\` (icon, manifest, version resource), `examples\make_icon.rs`, `tests\scripts\` |
-| `crates\` | Code shared by the tools (see each crate's top comment) |
+| `crates\win\` | `drawer-win`: Win32 helpers with no UI framework. Single instance and the message window, global shortcuts, registry (theme, link scheme, sign-in), clipboard writing, PNG encoding, file drag-out, keeping windows out of captures, a scheduler |
+| `crates\shell\` | `drawer-shell`: the egui window host (one wgpu device for every window, rebuilt after a GPU reset), the Windows 11 look with a per-tool accent, `PixelRect` |
 | `scripts\` | `build.ps1` (build and install), `release.ps1` (release zip) |
 
 ## Shortcuts

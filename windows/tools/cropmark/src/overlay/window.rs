@@ -6,7 +6,7 @@ use super::model::OverlayModel;
 use crate::PixelRect;
 use crate::annotations::pixels::color_at;
 use crate::app::events::AppEvent;
-use crate::app::host::{AppCtx, UiWindow};
+use crate::app::host::{AppCtx, Cropmark, UiWindow};
 use crate::ui::brand::{MAGENTA, paint_crop_marks, paint_hud_label};
 use egui::{Color32, FontId, Pos2, Rect, Stroke, Vec2, pos2, vec2};
 use image::RgbaImage;
@@ -47,7 +47,7 @@ impl OverlayWindow {
     }
 }
 
-impl UiWindow for OverlayWindow {
+impl UiWindow<Cropmark> for OverlayWindow {
     fn ui(&mut self, ui: &mut egui::Ui, app: &mut AppCtx) {
         let ctx = ui.ctx().clone();
         let screen = ui.max_rect();

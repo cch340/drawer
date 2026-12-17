@@ -112,7 +112,7 @@ Keep magenta for the one primary or selected thing in each place.
 
 ## Windows port
 
-`windows/` is a separate all-Rust port (egui + the `windows` crate); it shares behaviour with the Mac app, not code. The Mac sources in `macos/` stay as they are. Details are in `windows/README.md`; the design is in `docs/superpowers/specs/2026-11-30-windows-port-design.md`. `windows/` is a Cargo workspace: Cropmark is `windows/tools/cropmark/`, shared code goes in `windows/crates/`, and the one version for all tools is `[workspace.package]` in `windows/Cargo.toml`. Run these from `windows/` (cargo is at `~/.cargo/bin/cargo`):
+`windows/` is a separate all-Rust port (egui + the `windows` crate); it shares behaviour with the Mac app, not code. The Mac sources in `macos/` stay as they are. Details are in `windows/README.md`; the design is in `docs/superpowers/specs/2026-11-30-windows-port-design.md`. `windows/` is a Cargo workspace: Cropmark is `windows/tools/cropmark/`, shared code goes in `windows/crates/` (`drawer-win` for Win32 helpers, `drawer-shell` for the egui window host and theme), and the one version for all tools is `[workspace.package]` in `windows/Cargo.toml`. Shared crates take a tool's names (mutex, window class, link scheme, `Run` value, accent) as parameters; Cropmark keeps its old module paths as thin wrappers or re-exports (`app/host.rs`, `app/instance.rs`, `app/registry.rs`, `app/hotkeys.rs`, `ui/theme.rs`, `ui/mod.rs`). Run these from `windows/` (cargo is at `~/.cargo/bin/cargo`):
 
 ```sh
 cargo test --workspace --lib                            # unit tests

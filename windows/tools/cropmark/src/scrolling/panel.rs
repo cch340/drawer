@@ -3,7 +3,7 @@
 
 use crate::PixelRect;
 use crate::app::events::AppEvent;
-use crate::app::host::{AppCtx, UiWindow};
+use crate::app::host::{AppCtx, Cropmark, UiWindow};
 use crate::ui::brand::MAGENTA;
 use crate::ui::theme::icon;
 use egui::{Align, Color32, Layout, RichText, Vec2};
@@ -108,7 +108,7 @@ impl Default for ScrollPanel {
     }
 }
 
-impl UiWindow for ScrollPanel {
+impl UiWindow<Cropmark> for ScrollPanel {
     fn ui(&mut self, ui: &mut egui::Ui, app: &mut AppCtx) {
         let ctx = ui.ctx().clone();
         let (enter, escape) = ctx.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));

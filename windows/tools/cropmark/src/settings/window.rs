@@ -7,7 +7,7 @@ use super::shortcuts::{MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, Shortcut, snipp
 use super::{AfterCapture, Settings};
 use crate::app::commands::Command;
 use crate::app::events::AppEvent;
-use crate::app::host::{AppCtx, UiWindow};
+use crate::app::host::{AppCtx, Cropmark, UiWindow};
 use crate::ui::brand::MAGENTA;
 use egui::{Align, Color32, Layout, RichText, Sense, Stroke, Ui, vec2};
 use std::path::PathBuf;
@@ -447,7 +447,7 @@ impl SettingsWindow {
 
 }
 
-impl UiWindow for SettingsWindow {
+impl UiWindow<Cropmark> for SettingsWindow {
     fn ui(&mut self, ui: &mut Ui, app: &mut AppCtx) {
         let ctx = ui.ctx().clone();
         let frame = egui::Frame::new().fill(ctx.global_style().visuals.panel_fill).inner_margin(egui::Margin::same(16));

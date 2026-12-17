@@ -12,7 +12,7 @@ use super::tiles::{Tiles, visible_area};
 use super::view::{self, MAX_PERCENT, MIN_PERCENT, PADDING, ViewTransform, ZoomMode, fit_zoom, next_zoom_step};
 use crate::annotations::model::Tool;
 use crate::app::events::AppEvent;
-use crate::app::host::{AppCtx, UiWindow};
+use crate::app::host::{AppCtx, Cropmark, UiWindow};
 use crate::capture::screen::MonitorInfo;
 use crate::settings::Settings;
 use crate::ui::brand::{MAGENTA, paint_crop_marks, paint_hud_label};
@@ -768,7 +768,7 @@ impl EditorWindow {
     }
 }
 
-impl UiWindow for EditorWindow {
+impl UiWindow<Cropmark> for EditorWindow {
     fn ui(&mut self, ui: &mut egui::Ui, app: &mut AppCtx) {
         let ctx = ui.ctx().clone();
         if !self.started {

@@ -3,7 +3,7 @@
 //! in physical pixels), and `MOUSE x,y`, so `--debug-grab --hwnd h` can check just that window.
 
 use crate::app::events::AppEvent;
-use crate::app::host::{AppCtx, Host, UiWindow, WindowKind, WindowSpec};
+use crate::app::host::{AppCtx, Cropmark, Host, UiWindow, WindowKind, WindowSpec};
 use crate::settings::Settings;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -44,7 +44,7 @@ pub fn set_lose_gpu_after(seconds: f32) {
 
 impl Harness {
     /// Opens a window, printing an error if it can't.
-    pub fn open(&mut self, el: &ActiveEventLoop, spec: WindowSpec, content: Box<dyn UiWindow>) -> Option<WindowId> {
+    pub fn open(&mut self, el: &ActiveEventLoop, spec: WindowSpec, content: Box<dyn UiWindow<Cropmark>>) -> Option<WindowId> {
         match self.host.open(el, spec, content, &mut self.settings, &mut self.events) {
             Ok(id) => Some(id),
             Err(e) => {
@@ -169,7 +169,7 @@ pub fn run(
     let event_loop = EventLoop::<AppEvent>::with_user_event().build().map_err(|e| e.to_string())?;
     let proxy = event_loop.create_proxy();
     let mut harness = Harness {
-        host: Host::new(proxy.clone()),
+        host: crate::app::host::new_host(proxy.clone()),
         settings: Settings::load(&Settings::path(true)),
         events: Vec::new(),
         proxy,
@@ -190,7 +190,7 @@ struct Hello {
     text: String,
 }
 
-impl UiWindow for Hello {
+impl UiWindow<Cropmark> for Hello {
     fn ui(&mut self, ui: &mut egui::Ui, _app: &mut AppCtx) {
         egui::CentralPanel::default().show(ui, |ui| {
             ui.heading("Cropmark for Windows");
@@ -213,7 +213,7 @@ impl UiWindow for Hello {
 /// A borderless window that is solid magenta, for checking capture exclusion.
 pub struct Magenta;
 
-impl UiWindow for Magenta {
+impl UiWindow<Cropmark> for Magenta {
     fn ui(&mut self, _ui: &mut egui::Ui, _app: &mut AppCtx) {}
     fn clear_color(&self) -> [f32; 4] {
         [0xE0 as f32 / 255.0, 0x21 as f32 / 255.0, 0x8A as f32 / 255.0, 1.0]
