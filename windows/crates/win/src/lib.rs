@@ -14,6 +14,8 @@ pub mod instance;
 pub mod png;
 pub mod registry;
 pub mod scheduler;
+pub mod shortcut;
+pub mod winkeys;
 
 #[cfg(test)]
 pub(crate) mod test_util {

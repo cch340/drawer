@@ -12,14 +12,14 @@ pub enum ClipEvent {
     GpuLost(u64),
     /// The history shortcut was pressed (its registration id).
     HotKey(i32),
-    /// Clipmark was started again while running: show the history.
+    /// An older standalone Clipmark.exe was started while Drawer runs: show the history.
     AlreadyRunning,
     ThemeChanged,
     /// The clipboard changed; read it.
     ClipboardChanged,
     /// The clipboard was busy: read it again (attempt number).
     ReadAgain(u32),
-    /// A tray menu item was chosen.
+    /// A menu item was chosen (Clipmark's are in Drawer's tray menu).
     Menu(tray_icon::menu::MenuId),
     ShowPopup,
     /// Hide the history; `refocus` gives the focus back to the app it opened over.
@@ -30,7 +30,6 @@ pub enum ClipEvent {
     SendPaste,
     SetPinned(i64, bool),
     Delete(i64),
-    Quit,
 }
 
 impl From<HostSignal> for ClipEvent {

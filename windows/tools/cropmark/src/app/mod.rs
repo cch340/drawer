@@ -1,5 +1,9 @@
-//! The app shell: commands, triggers, the tray, and the event loop that ties them together.
-//! Every trigger (shortcut, tray menu, link) becomes an `AppEvent::Run`, then a capture.
+//! The app shell: commands, triggers, and the event handling that ties them together. Every
+//! trigger (shortcut, tray menu, link) becomes an `AppEvent::Run`, then a capture.
+//!
+//! Cropmark runs inside Drawer: Drawer owns the event loop, the tray icon (Cropmark adds its
+//! items, `append_menu`), the Settings window and single-instance handling, and passes
+//! Cropmark its events. The debug harness runs `App` on an event loop of its own.
 
 pub mod commands;
 pub mod events;
@@ -24,54 +28,26 @@ use crate::settings::Settings;
 use crate::ui::pin::{Pin, PinAction};
 use crate::ui::toast::{ToastContent, Toasts, glyphs};
 use commands::Command;
+use drawer_shell::Proxy;
+use drawer_shell::tool::ToolRequest;
 use events::AppEvent;
-use host::Host;
+use host::{GpuPool, Host};
 use hotkeys::HotKeys;
-use instance::{Instance, MessageWindow};
+use instance::MessageWindow;
 use links::{LinkAction, parse_link};
 use scheduler::Scheduler;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use tray::{Tray, TrayAction};
+use tray::TrayAction;
+use tray_icon::menu::{Menu, MenuId};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::WindowId;
-
-use crate::settings::window::{SettingsTab, SettingsWindow, WIDTH as SETTINGS_WIDTH};
 
 /// Delay for commands started from the tray menu, so the closing menu isn't captured.
 const MENU_DELAY: Duration = Duration::from_millis(200);
-
-/// Runs Cropmark: one instance, in the tray, until Quit.
-pub fn run(args: &[String]) -> i32 {
-    let link = args.iter().skip(1).find(|a| a.to_ascii_lowercase().starts_with("cropmark:")).cloned();
-    let _guard = match instance::acquire() {
-        Instance::Primary(guard) => guard,
-        Instance::Secondary => {
-            instance::forward_to_primary(link.as_deref());
-            return 0;
-        }
-    };
-    if let Ok(exe) = std::env::current_exe() {
-        let _ = registry::register_link_protocol(&exe);
-    }
-    let event_loop = match EventLoop::<AppEvent>::with_user_event().build() {
-        Ok(el) => el,
-        Err(e) => {
-            eprintln!("couldn't start: {e}");
-            return 1;
-        }
-    };
-    let mut app = App::new(event_loop.create_proxy(), link);
-    match event_loop.run_app(&mut app) {
-        Ok(()) => 0,
-        Err(e) => {
-            eprintln!("{e}");
-            1
-        }
-    }
-}
 
 pub struct App {
     host: Host,
@@ -80,17 +56,24 @@ pub struct App {
     /// The settings as last written, so changes made in windows get saved.
     saved_settings: Settings,
     events: Vec<AppEvent>,
-    proxy: EventLoopProxy<AppEvent>,
-    /// Kept alive: it receives shortcuts, links and theme changes.
+    proxy: Proxy<AppEvent>,
+    /// Kept alive: it receives shortcuts, and links and launches from an older standalone
+    /// Cropmark.exe.
     _message_window: MessageWindow,
     hotkeys: HotKeys,
     unavailable: Vec<Command>,
-    tray: Option<Tray>,
+    /// What Cropmark's tray menu items do (`append_menu`).
+    menu_actions: HashMap<MenuId, TrayAction>,
+    /// For Drawer (`take_requests`).
+    requests: Vec<ToolRequest>,
+    /// Off in Drawer's Settings: no shortcuts, and links and menu items do nothing.
+    enabled: bool,
+    /// Settings is recording a shortcut: the global shortcuts are paused.
+    shortcuts_paused: bool,
     toasts: Toasts,
     scheduler: Scheduler<AppEvent>,
     busy: Busy,
     last_area: Option<LastArea>,
-    pending_link: Option<String>,
     started: bool,
     overlay: Option<OverlaySession>,
     ocr_running: bool,
@@ -129,13 +112,18 @@ struct DebugRun {
 }
 
 impl App {
-    fn new(proxy: EventLoopProxy<AppEvent>, link: Option<String>) -> App {
-        let settings_path = Settings::path(false);
+    /// Cropmark with its real settings file. Its windows draw with `pool`'s device.
+    pub fn new(proxy: Proxy<AppEvent>, pool: GpuPool) -> App {
+        App::with_settings(proxy, pool, Settings::path(false))
+    }
+
+    /// Cropmark with the settings in `settings_path` (the harness uses `settings-debug.json`).
+    pub fn with_settings(proxy: Proxy<AppEvent>, pool: GpuPool, settings_path: PathBuf) -> App {
         let settings = Settings::load(&settings_path);
         let message_window = instance::create_message_window(proxy.clone());
         let hotkeys = HotKeys::new(message_window.hwnd());
         App {
-            host: crate::app::host::new_host(proxy.clone()),
+            host: crate::app::host::new_host(proxy.clone(), pool),
             saved_settings: settings.clone(),
             settings,
             settings_path,
@@ -144,12 +132,14 @@ impl App {
             _message_window: message_window,
             hotkeys,
             unavailable: Vec::new(),
-            tray: None,
+            menu_actions: HashMap::new(),
+            requests: Vec::new(),
+            enabled: true,
+            shortcuts_paused: false,
             toasts: Toasts::default(),
             scheduler: Scheduler::new(),
             busy: Busy::default(),
             last_area: None,
-            pending_link: link,
             started: false,
             overlay: None,
             ocr_running: false,
@@ -160,25 +150,99 @@ impl App {
         }
     }
 
-    fn start_up(&mut self) {
+    /// Registers the shortcuts and opens the graphics device. Call once, from the event loop.
+    pub fn start(&mut self) {
         self.started = true;
         if let Some(debug) = &self.debug {
-            // The harness runs just the capture flow: no tray, shortcuts or links.
+            // The harness runs just the capture flow: no shortcuts or links.
             self.host.warm_up();
             self.events.push(AppEvent::Run { command: debug.command, delay: Duration::ZERO, countdown: 0 });
             return;
         }
-        self.unavailable = self.hotkeys.register_all(&self.settings);
+        self.register_hotkeys();
+        self.host.warm_up();
+    }
+
+    // ---- what Drawer uses ----
+
+    /// Whether `id` is one of Cropmark's windows.
+    pub fn owns(&self, id: WindowId) -> bool {
+        self.host.is_open(id)
+    }
+
+    /// An event for one of Cropmark's windows.
+    pub fn window_event(&mut self, id: WindowId, event: WindowEvent) {
+        self.host.window_event(id, event, &mut self.settings, &mut self.events);
+    }
+
+    /// Queues an event; it's handled at the next `update`.
+    pub fn push(&mut self, event: AppEvent) {
+        self.events.push(event);
+    }
+
+    /// Appends Cropmark's items to Drawer's tray menu (nothing while it's off).
+    pub fn append_menu(&mut self, menu: &Menu) {
+        if !self.enabled {
+            self.menu_actions.clear();
+            return;
+        }
         let (hotkeys, settings) = (&self.hotkeys, &self.settings);
         let shortcut = |c: Command| if hotkeys.registered(c) { settings.shortcut(c) } else { None };
-        match Tray::new(&shortcut, registry::taskbar_is_light()) {
-            Ok(tray) => self.tray = Some(tray),
-            Err(e) => eprintln!("{e}"),
+        self.menu_actions = tray::append_menu(menu, &shortcut);
+    }
+
+    /// What Cropmark asked of Drawer since the last call.
+    pub fn take_requests(&mut self) -> Vec<ToolRequest> {
+        std::mem::take(&mut self.requests)
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// Changes are saved at the next `update`. After changing shortcuts, call
+    /// `shortcuts_changed`.
+    pub fn settings_mut(&mut self) -> &mut Settings {
+        &mut self.settings
+    }
+
+    /// The commands whose shortcut another app or Windows already owns.
+    pub fn unavailable(&self) -> &[Command] {
+        &self.unavailable
+    }
+
+    /// Pauses the global shortcuts while Settings records one, or brings them back.
+    pub fn pause_shortcuts(&mut self, paused: bool) {
+        self.shortcuts_paused = paused;
+        self.register_hotkeys();
+    }
+
+    /// The shortcuts in the settings changed: register them again and update the tray menu.
+    pub fn shortcuts_changed(&mut self) {
+        if self.settings != self.saved_settings {
+            self.save_settings();
         }
-        install_menu_handler(self.proxy.clone());
-        self.host.warm_up();
-        if let Some(link) = self.pending_link.take() {
-            self.events.push(AppEvent::Link(link));
+        self.register_hotkeys();
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// Switches Cropmark on or off (Drawer's Settings). Off, it has no shortcuts and no menu
+    /// items; captures already under way finish.
+    pub fn set_enabled(&mut self, on: bool) {
+        if self.enabled != on {
+            self.enabled = on;
+            self.register_hotkeys();
+        }
+    }
+
+    /// Shows a toast on the monitor under the pointer (Drawer uses Cropmark's toasts too).
+    pub fn toast(&mut self, content: ToastContent) {
+        let monitors = screen::monitors();
+        if let Some(m) = monitors.get(screen::monitor_under_cursor(&monitors)) {
+            self.toasts.show(content, m, &self.proxy);
         }
     }
 
@@ -187,13 +251,6 @@ impl App {
         self.saved_settings = self.settings.clone();
         if let Err(e) = self.settings.save(&self.settings_path) {
             self.toast(ToastContent::new("Couldn't save settings", glyphs::WARNING).detail(e.to_string()));
-        }
-    }
-
-    fn toast(&mut self, content: ToastContent) {
-        let monitors = screen::monitors();
-        if let Some(m) = monitors.get(screen::monitor_under_cursor(&monitors)) {
-            self.toasts.show(content, m, &self.proxy);
         }
     }
 
@@ -234,15 +291,16 @@ impl App {
                     self.scheduler.add(Instant::now() + Duration::from_secs(1), next);
                 }
             }
-            AppEvent::StartNow(command) => self.start(command, el),
+            AppEvent::StartNow(command) => self.start_capture(command, el),
             AppEvent::Link(url) => match parse_link(&url) {
                 Some(LinkAction::Run(command)) => self.run_command(command, Duration::ZERO, 0),
-                Some(LinkAction::Settings) => self.events.push(AppEvent::OpenSettings),
+                Some(LinkAction::Settings) => self.requests.push(ToolRequest::OpenSettings),
                 Some(LinkAction::Unknown(_)) | None => {
                     self.toast(ToastContent::new("Unknown Cropmark link", glyphs::QUESTION).detail(url));
                 }
             },
-            AppEvent::AlreadyRunning => self.toast(ToastContent::new("Cropmark is already running", glyphs::INFO)),
+            // An older standalone Cropmark.exe was started: Drawer is the one running.
+            AppEvent::AlreadyRunning => self.requests.push(ToolRequest::OpenSettings),
             AppEvent::HotKey(id) => {
                 if let Some(command) = self.hotkeys.command_for(id) {
                     self.run_command(command, Duration::ZERO, 0);
@@ -256,24 +314,15 @@ impl App {
                     self.pin_action(pin, action);
                 }
             }
-            AppEvent::Menu(id) => match self.tray.as_ref().and_then(|t| t.action(&id)) {
+            AppEvent::Menu(id) => match self.menu_actions.get(&id).copied() {
                 Some(TrayAction::Run(command)) => self.run_command(command, MENU_DELAY, 0),
                 Some(TrayAction::Delayed(command, seconds)) => self.run_command(command, MENU_DELAY, seconds),
                 Some(TrayAction::CloseAllPins) => self.events.push(AppEvent::CloseAllPins),
-                Some(TrayAction::Settings) => self.events.push(AppEvent::OpenSettings),
-                Some(TrayAction::About) => self.events.push(AppEvent::OpenAbout),
-                Some(TrayAction::Quit) => self.events.push(AppEvent::Quit),
                 None => {}
             },
-            AppEvent::ThemeChanged => {
-                if let Some(tray) = &mut self.tray {
-                    tray.set_light_taskbar(registry::taskbar_is_light());
-                }
-            }
-            AppEvent::OpenSettings => self.open_settings(crate::settings::window::SettingsTab::General, el),
-            AppEvent::OpenAbout => self.open_settings(crate::settings::window::SettingsTab::About, el),
             AppEvent::CloseAllPins => self.pins.clear(),
-            AppEvent::Quit => el.exit(),
+            // Drawer redraws the tray icon; Cropmark's windows follow the theme as they open.
+            AppEvent::ThemeChanged => {}
             AppEvent::Toast(content) => self.toast(content),
             AppEvent::Deliver(shot) => self.deliver(shot),
             AppEvent::OverlayDone { monitor, outcome } => self.overlay_done(monitor, outcome, el),
@@ -301,86 +350,25 @@ impl App {
             }
             AppEvent::ScrollUpdate { outcome, height, problem } => self.scroll_update(outcome, height, problem),
             AppEvent::ScrollFinish { keep } => self.scroll_finish(keep),
-            AppEvent::RecordingShortcut(true) => self.hotkeys.unregister_all(),
-            AppEvent::RecordingShortcut(false) => self.reregister_hotkeys(),
-            AppEvent::SettingsChanged => {
-                self.save_settings();
-                self.reregister_hotkeys();
-            }
-            AppEvent::FolderChosen { window, path } => {
-                if let Some(id) = result_target(&self.host.ids(), window)
-                    && let Some(win) = self.host.content_mut::<SettingsWindow>(id)
-                {
-                    win.folder_picked(path, &mut self.settings);
-                    self.host.request_repaint(id);
-                }
-            }
             AppEvent::GpuLost(generation) => self.host.gpu_lost(generation),
         }
     }
 
-    /// The open Settings window, if any.
-    fn settings_window(&mut self) -> Option<WindowId> {
-        self.host.ids().into_iter().find(|id| self.host.content_mut::<SettingsWindow>(*id).is_some())
-    }
-
-    /// Opens Settings on `tab`, or brings the open one forward and switches its tab.
-    fn open_settings(&mut self, tab: SettingsTab, el: &ActiveEventLoop) {
-        if let Some(id) = self.settings_window() {
-            if let Some(win) = self.host.content_mut::<SettingsWindow>(id) {
-                win.set_tab(tab);
-            }
-            if let Some(w) = self.host.winit(id) {
-                w.set_minimized(false);
-                w.focus_window();
-            }
-            self.host.request_repaint(id);
+    /// Registers the shortcuts as the settings say (none while off or paused), and asks
+    /// Drawer to rebuild the tray menu, which shows them.
+    fn register_hotkeys(&mut self) {
+        if self.debug.is_some() || !self.started {
             return;
         }
-        let monitors = screen::monitors();
-        let Some(m) = monitors.get(screen::monitor_under_cursor(&monitors)) else { return };
-        let (w, h) = ((SETTINGS_WIDTH * m.scale).round() as u32, (tab.initial_height() * m.scale).round() as u32);
-        let rect = crate::PixelRect {
-            x: m.work.x + (m.work.w as i32 - w as i32) / 2,
-            y: m.work.y + ((m.work.h as i32 - h as i32) / 2 - (30.0 * m.scale) as i32).max(0),
-            w,
-            h,
-        };
-        let content = SettingsWindow::new(tab, self.unavailable.clone()).with_proxy(self.proxy.clone());
-        let spec = WindowSpec {
-            title: "Cropmark Settings".into(),
-            rect,
-            kind: WindowKind::Normal {
-                min_size: ((SETTINGS_WIDTH * m.scale).round() as u32, (100.0 * m.scale).round() as u32),
-                // Settings sizes itself to its tab; resizing or maximizing it would only snap back.
-                resizable: false,
-            },
-            focus: true,
-        };
-        if let Err(e) = self.host.open(el, spec, Box::new(content), &mut self.settings, &mut self.events) {
-            self.toast(ToastContent::new("Couldn't open Settings", glyphs::WARNING).detail(e));
-        }
-    }
-
-    /// Registers the shortcuts again after a change, refreshes the tray menu and tells the
-    /// Settings window which ones Windows or another app refused.
-    fn reregister_hotkeys(&mut self) {
-        if self.debug.is_some() {
-            return;
-        }
-        self.unavailable = self.hotkeys.register_all(&self.settings);
-        let (hotkeys, settings) = (&self.hotkeys, &self.settings);
-        let shortcut = |c: Command| if hotkeys.registered(c) { settings.shortcut(c) } else { None };
-        if let Some(tray) = &mut self.tray {
-            tray.rebuild_menu(&shortcut);
-        }
-        if let Some(id) = self.settings_window() {
-            let unavailable = self.unavailable.clone();
-            if let Some(win) = self.host.content_mut::<SettingsWindow>(id) {
-                win.set_unavailable(unavailable);
+        if self.enabled && !self.shortcuts_paused {
+            self.unavailable = self.hotkeys.register_all(&self.settings);
+        } else {
+            self.hotkeys.unregister_all();
+            if !self.enabled {
+                self.unavailable.clear();
             }
-            self.host.request_repaint(id);
         }
+        self.requests.push(ToolRequest::MenuChanged);
     }
 
     /// Mac `ScrollingCaptureSession.show`: the panel follows the worker's progress.
@@ -613,6 +601,10 @@ impl App {
         if self.busy.any() {
             return;
         }
+        if !self.enabled {
+            self.toast(ToastContent::new("Cropmark is off", glyphs::INFO).detail("Turn it on in Drawer's Settings"));
+            return;
+        }
         let at = Instant::now() + delay;
         if countdown > 0 {
             self.busy.countdown = true;
@@ -624,7 +616,7 @@ impl App {
         }
     }
 
-    fn start(&mut self, command: Command, el: &ActiveEventLoop) {
+    fn start_capture(&mut self, command: Command, el: &ActiveEventLoop) {
         if self.busy.any() {
             return;
         }
@@ -712,7 +704,9 @@ impl App {
         }
     }
 
-    fn after(&mut self, el: &ActiveEventLoop) {
+    /// Handles what's queued (and timers that are due), saves changed settings, and repaints
+    /// windows that asked. Returns when it wants to run again.
+    pub fn update(&mut self, el: &ActiveEventLoop) -> Option<Instant> {
         let due = self.scheduler.pop_due(Instant::now());
         self.events.extend(due);
         self.process(el);
@@ -736,8 +730,13 @@ impl App {
             }
             wake = Some(wake.map_or(Instant::now() + Duration::from_millis(50), |w| w.min(Instant::now() + Duration::from_millis(50))));
         }
+        wake
+    }
+
+    /// The harness's own loop: `update`, then wait until it wants to run again.
+    fn after(&mut self, el: &ActiveEventLoop) {
+        let wake = self.update(el);
         el.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
-        let _ = &self.unavailable;
     }
 }
 
@@ -751,10 +750,7 @@ pub fn run_debug_capture(command: Command, quit_after: Option<f32>, focus: bool)
             return 1;
         }
     };
-    let mut app = App::new(event_loop.create_proxy(), None);
-    app.settings_path = Settings::path(true);
-    app.settings = Settings::load(&app.settings_path);
-    app.saved_settings = app.settings.clone();
+    let mut app = App::with_settings(Proxy::new(event_loop.create_proxy()), GpuPool::default(), Settings::path(true));
     app.debug = Some(DebugRun { command, quit_at: quit_after.map(|s| Instant::now() + Duration::from_secs_f32(s)), focus });
     match event_loop.run_app(&mut app) {
         Ok(()) => 0,
@@ -799,23 +795,18 @@ pub fn result_target(open: &[WindowId], window: WindowId) -> Option<WindowId> {
     open.contains(&window).then_some(window)
 }
 
-/// Tray menu choices arrive on muda's own channel; forward them into the event loop.
-fn install_menu_handler(proxy: EventLoopProxy<AppEvent>) {
-    tray_icon::menu::MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event: tray_icon::menu::MenuEvent| {
-        let _ = proxy.send_event(AppEvent::Menu(event.id));
-    })));
-}
 
+/// Only the harness runs `App` on a loop of its own; in Drawer, Drawer's loop calls it.
 impl ApplicationHandler<AppEvent> for App {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if !self.started {
-            self.start_up();
+            self.start();
         }
         self.after(el);
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
-        self.host.window_event(id, event, &mut self.settings, &mut self.events);
+        App::window_event(self, id, event);
         self.after(el);
     }
 

@@ -6,10 +6,10 @@ use super::events::AppEvent;
 use crate::annotations::text::Fonts;
 use crate::settings::Settings;
 use drawer_shell::host::{HostApp, HostOptions};
-use winit::event_loop::EventLoopProxy;
+use drawer_shell::Proxy;
 use winit::window::WindowId;
 
-pub use drawer_shell::host::{HostSignal, WindowKind, WindowSpec, hwnd_of};
+pub use drawer_shell::host::{GpuPool, HostSignal, WindowKind, WindowSpec, hwnd_of};
 
 /// Cropmark, as the shared host sees it.
 pub struct Cropmark;
@@ -38,9 +38,9 @@ impl HostApp for Cropmark {
     }
 }
 
-/// The host, with Cropmark's look, icon and graphics label.
-pub fn new_host(proxy: EventLoopProxy<AppEvent>) -> Host {
-    Host::new(
+/// The host, with Cropmark's look, icon and graphics label, drawing with `pool`'s device.
+pub fn new_host(proxy: Proxy<AppEvent>, pool: GpuPool) -> Host {
+    Host::with_pool(
         proxy,
         HostOptions {
             install_style: crate::ui::theme::install,
@@ -49,5 +49,6 @@ pub fn new_host(proxy: EventLoopProxy<AppEvent>) -> Host {
             // Toasts, pins and editors must never appear in Cropmark's own captures.
             exclude_from_capture: true,
         },
+        pool,
     )
 }

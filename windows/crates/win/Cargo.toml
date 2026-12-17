@@ -8,6 +8,10 @@ description = "Win32 helpers shared by Drawer's Windows tools (no UI framework)"
 [dependencies]
 image.workspace = true
 png.workspace = true
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
 
 [dependencies.windows]
 workspace = true

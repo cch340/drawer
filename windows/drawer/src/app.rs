@@ -1,0 +1,481 @@
+//! Drawer's event loop: one tray icon, one Settings window, and every tool.
+//!
+//! Each tool runs its own windows and logic (`cropmark::app::App`, `clipmark::app::App`).
+//! Drawer owns what they share: the event loop (tool events arrive wrapped in `DrawerEvent`),
+//! the graphics device (`GpuPool`), single-instance handling and links, the tray, and Settings.
+//! After every event Drawer lets each tool catch up (`update`) and takes the tools' requests.
+
+use crate::events::{AppEvent, ClipEvent, DrawerEvent, ShellEvent};
+use crate::host::{Host, LoginStore, Tools, WindowKind, WindowSpec, new_host};
+use crate::migrate::{self, MUTEX, WINDOW_CLASS};
+use crate::settings::DrawerSettings;
+use crate::settings_window::{Page, SettingsWindow, WIDTH as SETTINGS_WIDTH};
+use crate::tray::{Tray, TrayAction};
+use clipmark::store::Store;
+use drawer_shell::Proxy;
+use drawer_shell::host::GpuPool;
+use drawer_shell::tool::ToolRequest;
+use drawer_win::instance::{self, Instance, MessageWindow, ShellMessage};
+use drawer_win::registry::{self, SOFTWARE};
+use drawer_win::scheduler::Scheduler;
+use drawer_win::{input, winkeys};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use winit::application::ApplicationHandler;
+use winit::event::WindowEvent;
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
+use winit::window::WindowId;
+
+/// Runs Drawer: one instance, in the tray, until Quit.
+pub fn run(args: &[String]) -> i32 {
+    let link = args.iter().skip(1).find(|a| a.to_ascii_lowercase().starts_with("cropmark:")).cloned();
+    let _guard = match instance::acquire(MUTEX) {
+        Instance::Primary(guard) => guard,
+        Instance::Secondary => {
+            instance::forward_to_primary(WINDOW_CLASS, link.as_deref());
+            return 0;
+        }
+    };
+    let _old_names = match migrate::claim_old_names() {
+        Ok(held) => held,
+        Err(name) => {
+            migrate::message_box(&format!(
+                "{name} is running on its own. Drawer runs it now.\n\nQuit {name} (right-click its tray icon, then Quit {name}), then start Drawer again."
+            ));
+            return 1;
+        }
+    };
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = cropmark::app::registry::register_link_protocol(&exe);
+        if let Err(e) = migrate::move_sign_in(SOFTWARE, &exe) {
+            eprintln!("couldn't move the sign-in entries to Drawer: {e}");
+        }
+    }
+    let event_loop = match EventLoop::<DrawerEvent>::with_user_event().build() {
+        Ok(el) => el,
+        Err(e) => {
+            eprintln!("couldn't start: {e}");
+            return 1;
+        }
+    };
+    let mut drawer = Drawer::new(event_loop.create_proxy(), true);
+    drawer.pending_link = link;
+    match event_loop.run_app(&mut drawer) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    }
+}
+
+/// The tools with their real settings and history.
+fn live_tools(proxy: &EventLoopProxy<DrawerEvent>, pool: &GpuPool) -> (Tools, Option<String>) {
+    let crop = Proxy::mapped(proxy.clone(), DrawerEvent::Cropmark);
+    let clip = Proxy::mapped(proxy.clone(), DrawerEvent::Clipmark);
+    let cropmark = cropmark::app::App::new(crop, pool.clone());
+    let (clipmark, problem) = match clipmark::app::App::open(clip.clone(), pool.clone()) {
+        Ok(app) => (app, None),
+        // Still useful: this session's clips are kept in memory.
+        Err(e) => {
+            let app = clipmark::app::App::new(clip, pool.clone(), Store::open_in_memory(), clipmark::settings::Settings::path(false), true);
+            (app, Some(e))
+        }
+    };
+    let settings = DrawerSettings::load(&DrawerSettings::path(false));
+    (Tools { cropmark, clipmark, settings, login: LoginStore::Registry }, problem)
+}
+
+/// Tools for the harness and tests: Cropmark's settings in `dir`, a sample history in memory,
+/// and a local "Open at login". Nothing touches the real settings, history or registry.
+pub(crate) fn harness_tools_with(
+    crop: Proxy<AppEvent>,
+    clip: Proxy<ClipEvent>,
+    pool: GpuPool,
+    settings: DrawerSettings,
+    dir: &Path,
+) -> Tools {
+    let cropmark = cropmark::app::App::with_settings(crop, pool.clone(), dir.join("cropmark.json"));
+    let clipmark = clipmark::app::App::new(clip, pool, clipmark::debug::sample_store(), dir.join("clipmark.json"), false);
+    Tools { cropmark, clipmark, settings, login: LoginStore::Local(false) }
+}
+
+/// [`harness_tools_with`] for tests, with no event loop to send to.
+#[cfg(test)]
+pub(crate) fn harness_tools(settings: DrawerSettings, dir: &Path) -> Tools {
+    harness_tools_with(Proxy::from_fn(|_| true), Proxy::from_fn(|_| true), GpuPool::default(), settings, dir)
+}
+
+pub struct Drawer {
+    host: Host,
+    tools: Tools,
+    events: Vec<ShellEvent>,
+    shell_proxy: Proxy<ShellEvent>,
+    /// Receives links and launches from second copies, and theme changes.
+    _message_window: Option<MessageWindow>,
+    tray: Option<Tray>,
+    settings_path: PathBuf,
+    saved_settings: DrawerSettings,
+    pub(crate) pending_link: Option<String>,
+    /// Shown once the loop runs (the history couldn't be opened).
+    pending_problem: Option<String>,
+    scheduler: Scheduler<ShellEvent>,
+    settings_window: Option<WindowId>,
+    started: bool,
+    /// False for the harness: no tray, message window, saved settings or shortcuts.
+    live: bool,
+    menu_dirty: bool,
+    /// Harness: open Settings on this page at start, at this position.
+    pub(crate) open_at_start: Option<(Page, (i32, i32))>,
+    /// Harness: print Settings' `WINDOW` line once it's shown.
+    pub(crate) report_window: bool,
+    /// Harness: save an image of Settings here, at `grab_at` (set once it's shown).
+    pub(crate) grab_to: Option<PathBuf>,
+    grab_at: Option<Instant>,
+    /// Harness: quit at this time.
+    pub(crate) quit_at: Option<Instant>,
+    /// Harness: destroy the graphics device at this time (`--lose-gpu-after`).
+    pub(crate) lose_gpu_at: Option<Instant>,
+    /// Harness: the device generation last printed.
+    gpu_generation: Option<u64>,
+}
+
+impl Drawer {
+    pub(crate) fn new(proxy: EventLoopProxy<DrawerEvent>, live: bool) -> Drawer {
+        let pool = GpuPool::default();
+        let shell_proxy = Proxy::mapped(proxy.clone(), DrawerEvent::Shell);
+        let (tools, problem) = if live {
+            live_tools(&proxy, &pool)
+        } else {
+            let crop = Proxy::mapped(proxy.clone(), DrawerEvent::Cropmark);
+            let clip = Proxy::mapped(proxy.clone(), DrawerEvent::Clipmark);
+            let dir = std::env::temp_dir().join("drawer-harness");
+            let _ = std::fs::remove_dir_all(&dir);
+            (harness_tools_with(crop, clip, pool.clone(), DrawerSettings::default(), &dir), None)
+        };
+        let message_window = live.then(|| {
+            let proxy = shell_proxy.clone();
+            instance::create_message_window(WINDOW_CLASS, "Drawer", move |message| {
+                let event = match message {
+                    ShellMessage::Link(link) => ShellEvent::Link(link),
+                    ShellMessage::AlreadyRunning => ShellEvent::AlreadyRunning,
+                    ShellMessage::ThemeChanged => ShellEvent::ThemeChanged,
+                    // Drawer itself has no shortcuts and doesn't watch the clipboard.
+                    ShellMessage::HotKey(_) | ShellMessage::ClipboardChanged => return,
+                };
+                let _ = proxy.send_event(event);
+            })
+        });
+        let mut drawer = Drawer {
+            host: new_host(shell_proxy.clone(), pool),
+            saved_settings: tools.settings.clone(),
+            tools,
+            events: Vec::new(),
+            shell_proxy,
+            _message_window: message_window,
+            tray: None,
+            settings_path: DrawerSettings::path(false),
+            pending_link: None,
+            pending_problem: problem,
+            scheduler: Scheduler::new(),
+            settings_window: None,
+            started: false,
+            live,
+            menu_dirty: false,
+            open_at_start: None,
+            report_window: false,
+            grab_to: None,
+            grab_at: None,
+            quit_at: None,
+            lose_gpu_at: None,
+            gpu_generation: None,
+        };
+        let (crop, clip) = (drawer.tools.settings.cropmark, drawer.tools.settings.clipmark);
+        drawer.tools.cropmark.set_enabled(crop);
+        drawer.tools.clipmark.set_enabled(clip);
+        drawer
+    }
+
+    fn start(&mut self, el: &ActiveEventLoop) {
+        self.started = true;
+        self.tools.cropmark.start();
+        self.tools.clipmark.start();
+        if self.live {
+            match Tray::new(&mut self.tools, registry::taskbar_is_light()) {
+                Ok(tray) => self.tray = Some(tray),
+                Err(e) => eprintln!("{e}"),
+            }
+            install_menu_handler(self.shell_proxy.clone());
+        }
+        if let Some(link) = self.pending_link.take() {
+            self.route_link(link);
+        }
+        if let Some(problem) = self.pending_problem.take() {
+            use cropmark::ui::toast::{ToastContent, glyphs};
+            let toast = ToastContent::new("Couldn't open the clipboard history", glyphs::WARNING).detail(format!("{problem}. Clips are kept until Drawer quits."));
+            self.tools.cropmark.toast(toast);
+        }
+        if let Some((page, (x, y))) = self.open_at_start.take() {
+            self.open_settings(page, Some((x, y)), el);
+        }
+    }
+
+    fn route_link(&mut self, link: String) {
+        if link.to_ascii_lowercase().starts_with("cropmark:") {
+            self.tools.cropmark.push(AppEvent::Link(link));
+        }
+    }
+
+    fn handle(&mut self, event: ShellEvent, el: &ActiveEventLoop) {
+        match event {
+            ShellEvent::Wake => {}
+            ShellEvent::CloseWindow(id) => {
+                self.host.close(id);
+                if self.settings_window == Some(id) {
+                    self.settings_window = None;
+                }
+            }
+            ShellEvent::Repaint(id) => self.host.request_repaint(id),
+            ShellEvent::GpuLost(generation) => self.host.gpu_lost(generation),
+            ShellEvent::Menu(id) => match self.tray.as_ref().and_then(|t| t.action(&id)) {
+                Some(TrayAction::Settings) => self.open_settings(Page::General, None, el),
+                Some(TrayAction::About) => self.open_settings(Page::About, None, el),
+                Some(TrayAction::Quit) => el.exit(),
+                // A tool's item (or a Cropmark pin's): each tool knows its own.
+                None => {
+                    self.tools.cropmark.push(AppEvent::Menu(id.clone()));
+                    self.tools.clipmark.push(ClipEvent::Menu(id));
+                }
+            },
+            ShellEvent::Link(link) => self.route_link(link),
+            ShellEvent::AlreadyRunning => self.open_settings(Page::General, None, el),
+            ShellEvent::ThemeChanged => {
+                if let Some(tray) = &mut self.tray {
+                    tray.set_light_taskbar(registry::taskbar_is_light());
+                }
+            }
+            ShellEvent::FolderChosen { window, path } => {
+                if self.host.is_open(window)
+                    && let Some(win) = self.host.content_mut::<SettingsWindow>(window)
+                {
+                    win.folder_picked(path, self.tools.cropmark.settings_mut());
+                    self.host.request_repaint(window);
+                }
+            }
+            ShellEvent::RestartExplorer => {
+                winkeys::restart_explorer();
+                // Explorer lets go of Win+V as it quits; try again while it comes back.
+                for seconds in [2, 4, 7, 12] {
+                    self.scheduler.add(Instant::now() + Duration::from_secs(seconds), ShellEvent::RegisterAgain);
+                }
+            }
+            ShellEvent::RegisterAgain => {
+                let clipmark = &mut self.tools.clipmark;
+                if clipmark.settings().win_v && clipmark.is_taken(clipmark::app::HistoryKey::WinV) {
+                    clipmark.shortcuts_changed();
+                }
+            }
+        }
+    }
+
+    /// Opens Settings on `page` (centered on the monitor under the pointer, or at `at`), or
+    /// brings the open one forward on that page.
+    fn open_settings(&mut self, page: Page, at: Option<(i32, i32)>, el: &ActiveEventLoop) {
+        if let Some(id) = self.settings_window.filter(|id| self.host.is_open(*id)) {
+            if let Some(win) = self.host.content_mut::<SettingsWindow>(id) {
+                win.set_page(page);
+            }
+            if let Some(w) = self.host.winit(id) {
+                w.set_minimized(false);
+                w.focus_window();
+            }
+            self.host.request_repaint(id);
+            return;
+        }
+        let (cx, cy) = input::cursor_position();
+        let (area, scale) = input::work_area_at(cx, cy);
+        let (w, h) = ((SETTINGS_WIDTH * scale).round() as i32, (page.initial_height() * scale).round() as i32);
+        let (x, y) = at.unwrap_or((
+            area.left + (area.right - area.left - w) / 2,
+            area.top + ((area.bottom - area.top - h) / 2 - (30.0 * scale) as i32).max(0),
+        ));
+        let spec = WindowSpec {
+            title: "Drawer Settings".into(),
+            rect: drawer_shell::PixelRect { x, y, w: w as u32, h: h as u32 },
+            kind: WindowKind::Normal {
+                min_size: (w as u32, (100.0 * scale).round() as u32),
+                // Settings sizes itself to its page; resizing or maximizing it would only snap back.
+                resizable: false,
+            },
+            focus: self.live,
+        };
+        let content = SettingsWindow::new(page).with_proxy(self.shell_proxy.clone());
+        match self.host.open(el, spec, Box::new(content), &mut self.tools, &mut self.events) {
+            Ok(id) => self.settings_window = Some(id),
+            Err(e) => {
+                use cropmark::ui::toast::{ToastContent, glyphs};
+                self.tools.cropmark.toast(ToastContent::new("Couldn't open Settings", glyphs::WARNING).detail(e));
+            }
+        }
+    }
+
+    fn take_requests(&mut self, el: &ActiveEventLoop) {
+        let crop = self.tools.cropmark.take_requests().into_iter().map(|r| (r, Page::Capture));
+        let clip: Vec<_> = self.tools.clipmark.take_requests().into_iter().map(|r| (r, Page::Clipboard)).collect();
+        for (request, page) in crop.collect::<Vec<_>>().into_iter().chain(clip) {
+            match request {
+                ToolRequest::OpenSettings => self.open_settings(page, None, el),
+                ToolRequest::MenuChanged => self.menu_dirty = true,
+            }
+        }
+    }
+
+    fn after(&mut self, el: &ActiveEventLoop) {
+        let mut tool_wake = [None, None];
+        // Handling one side's events can queue the other's; a few rounds settle it.
+        for _ in 0..8 {
+            let due = self.scheduler.pop_due(Instant::now());
+            self.events.extend(due);
+            for event in std::mem::take(&mut self.events) {
+                self.handle(event, el);
+            }
+            tool_wake = [self.tools.cropmark.update(el), self.tools.clipmark.update(el)];
+            self.take_requests(el);
+            if self.events.is_empty() {
+                break;
+            }
+        }
+        if self.tools.settings != self.saved_settings {
+            self.saved_settings = self.tools.settings.clone();
+            self.menu_dirty = true;
+            if self.live
+                && let Err(e) = self.tools.settings.save(&self.settings_path)
+            {
+                eprintln!("couldn't save Drawer's settings: {e}");
+            }
+        }
+        if std::mem::take(&mut self.menu_dirty) {
+            if let Some(tray) = &mut self.tray {
+                tray.rebuild_menu(&mut self.tools);
+            }
+            // Settings shows the same state (shortcuts, pause).
+            if let Some(id) = self.settings_window {
+                self.host.request_repaint(id);
+            }
+        }
+        self.host.repaint_due();
+        self.harness_checks();
+        let mut wake = [self.host.next_repaint(), self.scheduler.next(), self.grab_at, self.quit_at, self.lose_gpu_at]
+            .into_iter()
+            .chain(tool_wake)
+            .flatten()
+            .min();
+        if self.quit_at.is_some_and(|t| Instant::now() >= t) {
+            el.exit();
+            wake = None;
+        }
+        el.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+    }
+
+    /// Harness: print Settings' `WINDOW` line once it's shown, and grab it if asked. Prints
+    /// `GPU generation N` when Settings' device changes (the tools made generation 0 as they
+    /// started, so Settings shows 0 when it shares their device).
+    fn harness_checks(&mut self) {
+        if self.live {
+            return;
+        }
+        if self.lose_gpu_at.is_some_and(|t| Instant::now() >= t) {
+            self.lose_gpu_at = None;
+            println!("GPU_DESTROYED generation {:?}", self.host.gpu_generation());
+            self.host.debug_destroy_gpu();
+        }
+        if self.host.gpu_generation() != self.gpu_generation {
+            self.gpu_generation = self.host.gpu_generation();
+            if let Some(g) = self.gpu_generation {
+                println!("GPU generation {g}");
+            }
+        }
+        if self.report_window
+            && let Some(id) = self.settings_window
+            && let Some(shown) = self.host.shown_after(id)
+        {
+            self.report_window = false;
+            let r = self.host.outer_rect(id).unwrap_or_default();
+            let hwnd = self.host.hwnd(id).map_or(0, |h| h.0 as isize);
+            println!("WINDOW {},{},{},{} \"Drawer Settings\" SHOWN_MS {} HWND {hwnd}", r.x, r.y, r.w, r.h, shown.as_millis());
+            if self.grab_to.is_some() {
+                // A few frames later, once it has sized itself to its page.
+                self.grab_at = Some(Instant::now() + Duration::from_millis(700));
+            }
+        }
+        if let Some(at) = self.grab_at
+            && Instant::now() >= at
+        {
+            self.grab_at = None;
+            if let (Some(path), Some(hwnd)) = (self.grab_to.take(), self.settings_window.and_then(|id| self.host.hwnd(id))) {
+                match drawer_win::grab::own_window(hwnd).and_then(|img| img.save(&path).map_err(|e| e.to_string())) {
+                    Ok(()) => println!("GRABBED {}", path.display()),
+                    Err(e) => println!("GRAB_FAILED {e}"),
+                }
+            }
+        }
+    }
+}
+
+/// Menu choices arrive on muda's own channel; forward them into the event loop.
+fn install_menu_handler(proxy: Proxy<ShellEvent>) {
+    tray_icon::menu::MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event: tray_icon::menu::MenuEvent| {
+        let _ = proxy.send_event(ShellEvent::Menu(event.id));
+    })));
+}
+
+impl ApplicationHandler<DrawerEvent> for Drawer {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if !self.started {
+            self.start(el);
+        }
+        self.after(el);
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if self.tools.cropmark.owns(id) {
+            self.tools.cropmark.window_event(id, event);
+        } else if self.tools.clipmark.owns(id) {
+            self.tools.clipmark.window_event(id, event);
+        } else {
+            self.host.window_event(id, event, &mut self.tools, &mut self.events);
+        }
+        self.after(el);
+    }
+
+    fn user_event(&mut self, el: &ActiveEventLoop, event: DrawerEvent) {
+        match event {
+            DrawerEvent::Cropmark(e) => self.tools.cropmark.push(e),
+            DrawerEvent::Clipmark(e) => self.tools.clipmark.push(e),
+            DrawerEvent::Shell(e) => self.events.push(e),
+        }
+        self.after(el);
+    }
+
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        self.after(el);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switching_a_tool_off_and_on() {
+        let dir = std::env::temp_dir().join("drawer-tests").join(format!("app-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut tools = harness_tools(DrawerSettings::default(), &dir);
+        tools.set_clipmark_enabled(false);
+        assert!(!tools.settings.clipmark && !tools.clipmark.enabled());
+        tools.set_cropmark_enabled(false);
+        assert!(!tools.cropmark.enabled());
+        tools.set_clipmark_enabled(true);
+        assert!(tools.clipmark.enabled() && tools.settings.clipmark);
+    }
+}

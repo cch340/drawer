@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
-use winit::event_loop::EventLoopProxy;
+use drawer_shell::Proxy;
 
 pub struct ScrollSession {
     stop: Arc<AtomicBool>,
@@ -18,7 +18,7 @@ pub struct ScrollSession {
 
 impl ScrollSession {
     /// Starts capturing `area` (virtual-screen pixels).
-    pub fn start(area: PixelRect, proxy: EventLoopProxy<AppEvent>) -> ScrollSession {
+    pub fn start(area: PixelRect, proxy: Proxy<AppEvent>) -> ScrollSession {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let worker = std::thread::spawn(move || run(area, proxy, flag));
@@ -39,7 +39,7 @@ impl Drop for ScrollSession {
     }
 }
 
-fn run(area: PixelRect, proxy: EventLoopProxy<AppEvent>, stop: Arc<AtomicBool>) -> Stitcher {
+fn run(area: PixelRect, proxy: Proxy<AppEvent>, stop: Arc<AtomicBool>) -> Stitcher {
     let mut stitcher = Stitcher::new();
     let mut last: Option<(Outcome, u32, Option<String>)> = None;
     while !stop.load(Ordering::SeqCst) {

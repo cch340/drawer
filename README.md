@@ -23,7 +23,7 @@ Needs macOS 14 Sonoma or later. The glass look appears on macOS 26 and later.
 
 Cropmark lives in the menu bar. While an editor or Settings window is open it also shows in the Dock and in ⌘Tab.
 
-**On Windows 11:** download `Cropmark-Windows-<version>.zip` from [Releases](../../releases), unzip it, and run `Cropmark.exe`. Keep it somewhere permanent, for example `%LOCALAPPDATA%\Programs\Cropmark\`. It isn't signed, so SmartScreen may warn the first time: click **More info → Run anyway**. Cropmark lives in the notification area (tray). See [windows/README.md](windows/README.md).
+**On Windows 11:** Cropmark comes inside **Drawer**, one tray app that also has Clipmark, a clipboard history. Download `Drawer-Windows-<version>.zip` from [Releases](../../releases), unzip it, and run `Drawer.exe`. (Up to version 1.1.0 the download was `Cropmark-Windows-<version>.zip` with `Cropmark.exe`; Drawer takes over its settings.) Keep it somewhere permanent, for example `%LOCALAPPDATA%\Programs\Drawer\`. It isn't signed, so SmartScreen may warn the first time: click **More info → Run anyway**. Drawer lives in the notification area (tray). See [windows/README.md](windows/README.md).
 
 ## Shortcuts
 
@@ -134,15 +134,15 @@ How each part works is written up in [docs/modules](docs/modules/README.md). The
 
 ## Windows
 
-There's also a Windows 11 version, written in Rust, in [windows/](windows/README.md). It has the same shortcuts, tools and `cropmark://` links. To build and install it, run `windows\scripts\build.ps1 -Run` from PowerShell; see [windows/README.md](windows/README.md) for the rest.
+There's also a Windows 11 version, written in Rust, in [windows/](windows/README.md). It has the same shortcuts, tools and `cropmark://` links, and runs inside **Drawer**, a tray app that also has Clipmark, a clipboard history. To build and install it, run `windows\scripts\build.ps1 -Run` from PowerShell; see [windows/README.md](windows/README.md) for the rest.
 
 ## Releasing
 
 One tag releases both apps. GitHub Actions (`.github/workflows/release.yml`) builds the Mac app on a Mac and the Windows app on Windows, then creates the GitHub Release.
 
-1. Set the same version in `macos/Resources/Info.plist` (`CFBundleShortVersionString`, and bump `CFBundleVersion`), `windows/Cargo.toml` (`[workspace.package] version`), `windows/tools/cropmark/assets/cropmark.rc` (`FILEVERSION`, `PRODUCTVERSION` and the two version strings) and `integrations/CropmarkPlugin/src/package/metadata/LoupedeckPackage.yaml`.
+1. Set the same version in `macos/Resources/Info.plist` (`CFBundleShortVersionString`, and bump `CFBundleVersion`), `windows/Cargo.toml` (`[workspace.package] version`), `windows/drawer/assets/drawer.rc` (`FILEVERSION`, `PRODUCTVERSION` and the two version strings) and `integrations/CropmarkPlugin/src/package/metadata/LoupedeckPackage.yaml`.
 2. Commit, then `git tag -a vX.Y.Z -m "Cropmark X.Y.Z"` and `git push --follow-tags`.
-3. The workflow refuses to build if a version doesn't match the tag. When it finishes, the release has both zips and `SHA256SUMS.txt`.
+3. The workflow refuses to build if a version doesn't match the tag. When it finishes, the release has the Mac zip (`Cropmark-<version>.zip`), the Windows zip (`Drawer-Windows-<version>.zip`) and `SHA256SUMS.txt`.
 4. The Logi plugin can't be built on GitHub's machines. Build it on a Mac with `macos/scripts/release.sh` and attach the `.lplug4` to the release by hand.
 
 To try the builds without releasing, run the workflow from the **Actions** tab (**Release → Run workflow**). The builds are kept as downloadable files, and no release is made.

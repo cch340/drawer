@@ -8,7 +8,7 @@ use crate::app::events::AppEvent;
 use crate::capture::screen::MonitorInfo;
 use crate::ui::layered::{LayeredInput, LayeredWindow};
 use image::RgbaImage;
-use winit::event_loop::EventLoopProxy;
+use drawer_shell::Proxy;
 
 const VK_ESCAPE: u16 = 0x1B;
 
@@ -324,7 +324,7 @@ pub struct Pin {
 
 impl Pin {
     /// A pin centred on the monitor's work area, drawn but not yet shown (see `show`).
-    pub fn new(id: u32, shot: Screenshot, monitor: &MonitorInfo, proxy: EventLoopProxy<AppEvent>) -> Pin {
+    pub fn new(id: u32, shot: Screenshot, monitor: &MonitorInfo, proxy: Proxy<AppEvent>) -> Pin {
         let model = PinModel::new(shot.image.dimensions(), monitor.work, monitor.scale, virtual_screen());
         let (w, h) = model.size();
         let rect = PixelRect {

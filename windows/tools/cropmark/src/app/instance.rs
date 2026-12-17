@@ -7,7 +7,7 @@
 
 use super::events::AppEvent;
 use drawer_win::instance::{self as shared, ShellMessage};
-use winit::event_loop::EventLoopProxy;
+use drawer_shell::Proxy;
 
 pub use drawer_win::instance::{Instance, MessageWindow};
 
@@ -23,7 +23,7 @@ pub fn forward_to_primary(link: Option<&str>) -> bool {
     shared::forward_to_primary(WINDOW_CLASS, link)
 }
 
-pub fn create_message_window(proxy: EventLoopProxy<AppEvent>) -> MessageWindow {
+pub fn create_message_window(proxy: Proxy<AppEvent>) -> MessageWindow {
     shared::create_message_window(WINDOW_CLASS, "Cropmark", move |message| {
         let event = match message {
             ShellMessage::HotKey(id) => AppEvent::HotKey(id),

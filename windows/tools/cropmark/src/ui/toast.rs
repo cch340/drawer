@@ -9,7 +9,7 @@ use crate::capture::screen::MonitorInfo;
 use crate::ui::layered::LayeredWindow;
 use std::time::{Duration, Instant};
 use tiny_skia::Pixmap;
-use winit::event_loop::EventLoopProxy;
+use drawer_shell::Proxy;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct ToastContent {
@@ -201,7 +201,7 @@ impl Toasts {
     /// Layered-window id used by toasts (pins use small numbers).
     pub const ID: u32 = 1_000_000;
 
-    pub fn show(&mut self, c: ToastContent, monitor: &MonitorInfo, proxy: &EventLoopProxy<AppEvent>) {
+    pub fn show(&mut self, c: ToastContent, monitor: &MonitorInfo, proxy: &Proxy<AppEvent>) {
         let pixmap = render_toast(&c, monitor.scale, Fonts::shared());
         let margin = (14.0 * monitor.scale).ceil() as i32;
         let x = monitor.work.x + (monitor.work.w as i32 - pixmap.width() as i32) / 2;

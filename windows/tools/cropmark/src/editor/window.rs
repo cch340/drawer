@@ -23,7 +23,7 @@ use crate::{PixelRect, Screenshot};
 use egui::{Align, Button, Color32, Event, FontId, Id, Key, Layout, Painter, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use winit::event_loop::EventLoopProxy;
+use drawer_shell::Proxy;
 
 /// The toolbar's height in points.
 pub const TOOLBAR_HEIGHT: f32 = 44.0;
@@ -148,7 +148,7 @@ impl Action {
 pub struct EditorWindow {
     canvas: Canvas,
     tiles: Tiles,
-    proxy: EventLoopProxy<AppEvent>,
+    proxy: Proxy<AppEvent>,
     dark: bool,
     hint: Option<String>,
     /// `change_count` at the last copy or save (Mac `cleanChangeCount`).
@@ -189,7 +189,7 @@ pub struct EditorWindow {
 }
 
 impl EditorWindow {
-    pub fn new(shot: Screenshot, settings: &Settings, proxy: EventLoopProxy<AppEvent>) -> Self {
+    pub fn new(shot: Screenshot, settings: &Settings, proxy: Proxy<AppEvent>) -> Self {
         let size = shot.image.dimensions();
         EditorWindow {
             canvas: Canvas::new(shot, settings.annotation_size),

@@ -10,23 +10,29 @@
 //! context, so contexts can't share a renderer.) There's no hidden root window: windows are
 //! created on demand, drawn once while hidden, then shown, so they never flash empty.
 //!
+//! Several hosts can share one device through a [`GpuPool`]: Drawer runs each tool's windows
+//! in that tool's own host, all on one device.
+//!
 //! The device is kept for the app's life, so it must survive losing it: a driver update or a
 //! GPU reset removes every D3D device. When wgpu reports the loss, or a window keeps failing to
-//! get a frame, the host drops every window's surface and renderer, then the device, and makes
-//! a new device. Each window then makes its surface, renderer and egui context again on its
-//! next frame, and its content loads its textures again (`UiWindow::gpu_reset`).
+//! get a frame, the host drops every window's surface and renderer, then its hold on the
+//! device, and makes a new device (or takes the one another host already made). Each window
+//! then makes its surface, renderer and egui context again on its next frame, and its content
+//! loads its textures again (`UiWindow::gpu_reset`).
 
-use crate::PixelRect;
+use crate::{PixelRect, Proxy};
 use egui_wgpu::wgpu;
 use std::any::Any;
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::WindowEvent;
-use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
+use winit::event_loop::ActiveEventLoop;
 use winit::platform::windows::WindowAttributesExtWindows;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Window, WindowButtons, WindowId, WindowLevel};
@@ -177,23 +183,108 @@ impl<A: HostApp> Hosted<A> {
 /// again at once, during a driver install, mustn't make the host rebuild nonstop).
 const GPU_RETRY: Duration = Duration::from_secs(2);
 
-pub struct Host<A: HostApp> {
-    gpu: Option<Gpu>,
+type LostListeners = Arc<Mutex<Vec<Box<dyn Fn(u64) + Send + Sync>>>>;
+
+/// The graphics device that hosts share. Clone it to share it; a host made with
+/// [`Host::new`] has a pool of its own.
+#[derive(Clone, Default)]
+pub struct GpuPool(Rc<RefCell<Pool>>);
+
+#[derive(Default)]
+struct Pool {
+    gpu: Option<Rc<Gpu>>,
+    /// The last device replaced. A new one is made only once no host holds it any more: while
+    /// the old device lives, so do the swap chains of windows that used it, and a window can't
+    /// have a second one.
+    replaced: std::rc::Weak<Gpu>,
     /// Devices made so far: the next one's generation.
     generations: u64,
     /// No new device is made before this.
-    next_gpu_try: Option<Instant>,
+    next_try: Option<Instant>,
+    /// Told when a device is lost, from the thread that found out: one per host, each telling
+    /// its own tool (`HostSignal::GpuLost`).
+    listeners: LostListeners,
+}
+
+/// How soon to try again while another host still holds a lost device.
+const RELEASE_WAIT: Duration = Duration::from_millis(100);
+
+impl GpuPool {
+    /// The current device, unless it's lost.
+    fn current(&self) -> Option<Rc<Gpu>> {
+        self.0.borrow().gpu.clone().filter(|g| !g.is_lost())
+    }
+
+    /// Makes a new device, at most every `GPU_RETRY`, once every host has let go of the old
+    /// one (they're asked to, with `HostSignal::GpuLost`). On failure, says when to try again.
+    /// The caller must already have let go of the old device itself.
+    fn make(&self, window: Option<&Arc<Window>>, label: &'static str) -> Result<Rc<Gpu>, (String, Instant)> {
+        let mut pool = self.0.borrow_mut();
+        if let Some(old) = pool.gpu.take() {
+            pool.replaced = Rc::downgrade(&old);
+        }
+        let now = Instant::now();
+        if let Some(old) = pool.replaced.upgrade() {
+            let generation = old.generation;
+            drop(old);
+            let listeners = pool.listeners.clone();
+            drop(pool);
+            for tell in listeners.lock().expect("listener lock").iter() {
+                tell(generation);
+            }
+            return Err(("waiting for every window to let go of the lost graphics device".to_string(), now + RELEASE_WAIT));
+        }
+        if let Some(at) = pool.next_try
+            && now < at
+        {
+            return Err(("the graphics device isn't ready".to_string(), at));
+        }
+        pool.next_try = Some(now + GPU_RETRY);
+        match Gpu::new(window, pool.generations, pool.listeners.clone(), label) {
+            Ok(gpu) => {
+                pool.generations += 1;
+                let gpu = Rc::new(gpu);
+                pool.gpu = Some(gpu.clone());
+                Ok(gpu)
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                Err((e, now + GPU_RETRY))
+            }
+        }
+    }
+
+    fn add_listener(&self, listener: Box<dyn Fn(u64) + Send + Sync>) {
+        let listeners = self.0.borrow().listeners.clone();
+        listeners.lock().expect("listener lock").push(listener);
+    }
+}
+
+pub struct Host<A: HostApp> {
+    pool: GpuPool,
+    /// The device this host's windows draw with (the pool's, unless it was replaced since).
+    gpu: Option<Rc<Gpu>>,
     windows: HashMap<WindowId, Hosted<A>>,
-    proxy: EventLoopProxy<A::Event>,
+    proxy: Proxy<A::Event>,
     options: HostOptions,
     /// Decoded once from `options.icon_png`.
     icon: Option<winit::window::Icon>,
 }
 
 impl<A: HostApp> Host<A> {
-    pub fn new(proxy: EventLoopProxy<A::Event>, options: HostOptions) -> Self {
+    pub fn new(proxy: impl Into<Proxy<A::Event>>, options: HostOptions) -> Self {
+        Host::with_pool(proxy, options, GpuPool::default())
+    }
+
+    /// A host whose windows draw with `pool`'s device, shared with the other hosts using it.
+    pub fn with_pool(proxy: impl Into<Proxy<A::Event>>, options: HostOptions, pool: GpuPool) -> Self {
+        let proxy = proxy.into();
         let icon = options.icon_png.and_then(window_icon);
-        Host { gpu: None, generations: 0, next_gpu_try: None, windows: HashMap::new(), proxy, options, icon }
+        let tell = proxy.clone();
+        pool.add_listener(Box::new(move |generation| {
+            let _ = tell.send_event(HostSignal::GpuLost(generation).into());
+        }));
+        Host { pool, gpu: None, windows: HashMap::new(), proxy, options, icon }
     }
 
     /// Opens the graphics device now (it takes most of a second), so the first capture's
@@ -229,44 +320,38 @@ impl<A: HostApp> Host<A> {
         }
     }
 
-    /// Makes a device if there's none, or the current one is lost. A lost device goes first,
-    /// after every window's surface and renderer (a window can't have a second swap chain).
-    /// Windows make theirs again on their next frame. A new device is made at most every
+    /// Makes sure this host draws with the pool's current, healthy device. When its device is
+    /// lost (or another host already replaced it), every window's surface and renderer go
+    /// first (a window can't have a second swap chain), then the hold on the old device; the
+    /// windows make theirs again on their next frame. A new device is made at most every
     /// `GPU_RETRY`; until the next may be made, the windows are asked to draw then.
     fn ensure_gpu(&mut self, window: Option<&Arc<Window>>) -> Result<(), String> {
-        if self.gpu.as_ref().is_some_and(|g| !g.is_lost()) {
+        let current = self.pool.current();
+        if let (Some(mine), Some(current)) = (&self.gpu, &current)
+            && Rc::ptr_eq(mine, current)
+        {
             return Ok(());
         }
-        if let Some(lost) = self.gpu.take() {
+        if let Some(old) = self.gpu.take() {
             for h in self.windows.values_mut() {
                 h.gfx = None;
             }
-            drop(lost);
+            drop(old);
         }
-        let result = match self.next_gpu_try {
-            Some(at) if Instant::now() < at => Err("the graphics device isn't ready".to_string()),
-            _ => Gpu::new(window, self.generations, self.proxy.clone(), self.options.label),
+        let result = match current {
+            Some(gpu) => Ok(gpu),
+            None => self.pool.make(window, self.options.label),
         };
         match result {
             Ok(gpu) => {
-                self.generations += 1;
                 self.gpu = Some(gpu);
-                self.next_gpu_try = Some(Instant::now() + GPU_RETRY);
                 for h in self.windows.values_mut() {
                     h.retry_at = None;
                     h.window.request_redraw();
                 }
                 Ok(())
             }
-            Err(e) => {
-                let at = match self.next_gpu_try {
-                    Some(at) if Instant::now() < at => at,
-                    _ => {
-                        eprintln!("{e}");
-                        Instant::now() + GPU_RETRY
-                    }
-                };
-                self.next_gpu_try = Some(at);
+            Err((e, at)) => {
                 for h in self.windows.values() {
                     h.repaint_by(at);
                 }
@@ -282,6 +367,20 @@ impl<A: HostApp> Host<A> {
         content: Box<dyn UiWindow<A>>,
         state: &mut A::State,
         events: &mut Vec<A::Event>,
+    ) -> Result<WindowId, String> {
+        self.open_with(el, spec, content, state, events, |_| {})
+    }
+
+    /// `open`, running `prepare` on the new window before anything is drawn or shown (for
+    /// example, to hide it from captures as a setting says).
+    pub fn open_with(
+        &mut self,
+        el: &ActiveEventLoop,
+        spec: WindowSpec,
+        content: Box<dyn UiWindow<A>>,
+        state: &mut A::State,
+        events: &mut Vec<A::Event>,
+        prepare: impl FnOnce(HWND),
     ) -> Result<WindowId, String> {
         let opened = Instant::now();
         let mut attrs = Window::default_attributes()
@@ -317,12 +416,13 @@ impl<A: HostApp> Host<A> {
         if tool_window {
             add_tool_window_style(hwnd);
         }
+        prepare(hwnd);
 
         self.ensure_gpu(Some(&window))?;
         let gfx = match Gfx::new(self.gpu.as_ref().expect("just made"), &window) {
             Ok(gfx) => gfx,
             // The device was lost while idle, and this was the first use since: try a new one.
-            Err(_) if self.gpu.as_ref().is_some_and(Gpu::is_lost) => {
+            Err(_) if self.gpu.as_ref().is_some_and(|g| g.is_lost()) => {
                 self.ensure_gpu(Some(&window))?;
                 Gfx::new(self.gpu.as_ref().expect("just made"), &window)?
             }
@@ -630,7 +730,7 @@ fn frame_failed<A: HostApp>(h: &mut Hosted<A>, gpu: &Gpu) {
 fn new_context<E: From<HostSignal> + Send + 'static>(
     window: &Arc<Window>,
     gpu: &Gpu,
-    proxy: &EventLoopProxy<E>,
+    proxy: &Proxy<E>,
     repaint_at: &Arc<Mutex<Option<Instant>>>,
     install_style: fn(&egui::Context),
 ) -> (egui::Context, egui_winit::State) {
@@ -694,14 +794,9 @@ impl Gfx {
 }
 
 impl Gpu {
-    /// Opens device number `generation`. When wgpu reports it lost, it's flagged and the tool
-    /// is told (`HostSignal::GpuLost`).
-    fn new<E: From<HostSignal> + Send + 'static>(
-        window: Option<&Arc<Window>>,
-        generation: u64,
-        proxy: EventLoopProxy<E>,
-        label: &'static str,
-    ) -> Result<Gpu, String> {
+    /// Opens device number `generation`. When wgpu reports it lost, it's flagged and every
+    /// listener is told (each host's tool gets `HostSignal::GpuLost`).
+    fn new(window: Option<&Arc<Window>>, generation: u64, listeners: LostListeners, label: &'static str) -> Result<Gpu, String> {
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
         desc.backends = wgpu::Backends::DX12;
         let instance = wgpu::Instance::new(desc);
@@ -728,7 +823,9 @@ impl Gpu {
         device.set_device_lost_callback(move |reason, message| {
             eprintln!("graphics device {generation} lost ({reason:?}): {message}");
             flag.store(true, Ordering::Release);
-            let _ = proxy.send_event(HostSignal::GpuLost(generation).into());
+            for tell in listeners.lock().expect("listener lock").iter() {
+                tell(generation);
+            }
         });
         // wgpu panics on an error nothing else handled. A device on its way out mustn't take
         // the app with it: log the error instead (losing the device is reported above).

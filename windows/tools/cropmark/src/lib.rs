@@ -21,28 +21,7 @@ pub mod ui;
 
 pub use screenshot::{PixelRect, Screenshot};
 
-/// Entry point shared by the binary and the debug harness.
-pub fn run(args: Vec<String>) -> i32 {
-    init_process();
-    if args.iter().any(|a| a == "--version") {
-        println!("Cropmark {}", env!("CARGO_PKG_VERSION"));
-        return 0;
-    }
-    if args.iter().any(|a| a.starts_with("--debug-")) {
-        return debug::run(&args);
-    }
-    app::run(&args)
-}
-
-/// Per-monitor DPI awareness (so every coordinate is a physical pixel), then a console
-/// for harness output when there isn't one.
-pub fn init_process() {
-    use windows::Win32::UI::HiDpi::{
-        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
-    };
-    // Fails harmlessly if a manifest already set it.
-    unsafe {
-        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    }
-    ui::console::attach();
+/// The harness: every `--debug-…` flag Cropmark knows (see `debug`). Drawer passes them on.
+pub fn run_debug(args: &[String]) -> i32 {
+    debug::run(args)
 }

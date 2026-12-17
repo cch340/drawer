@@ -80,10 +80,6 @@ pub fn run(args: &[String]) -> i32 {
                 }
             })
         }
-        "--debug-settings" => match arg(args, "--debug-settings").and_then(|s| s.parse::<usize>().ok()) {
-            Some(n @ 0..=3) => settings_window(n, options.quit_after),
-            _ => Err("--debug-settings needs a tab number 0-3 (General, Capture, Shortcuts, About)".into()),
-        },
         other => Err(format!("unknown flag {other}")),
     };
     match result {
@@ -294,36 +290,4 @@ pub fn render_sample(scale: f32) -> Vec<Annotation> {
         a(Shape::Text { text: "Label 你好".into(), at: pos2(230., 330.) }, PALETTE[1].1),
         a(Shape::Blur(r(410., 290., 360., 50.)), red),
     ]
-}
-
-/// `--debug-settings 0|1|2|3`: the Settings window on General, Capture, Shortcuts or About.
-/// It uses the debug settings file, a local "Open at login" flag instead of the registry, and
-/// no global shortcuts, and never takes focus. Grab it with `--debug-grab --hwnd`.
-fn settings_window(tab: usize, quit_after: Option<f32>) -> Result<(), String> {
-    use crate::app::host::{WindowKind, WindowSpec};
-    use crate::settings::window::{LoginStore, SettingsTab, SettingsWindow, WIDTH};
-    crate::debug_windows::run(
-        quit_after.or(Some(5.0)),
-        move |h, el| {
-            let monitors = crate::capture::screen::monitors();
-            let Some(m) = monitors.get(crate::capture::screen::monitor_under_cursor(&monitors)).cloned() else {
-                eprintln!("no monitors");
-                el.exit();
-                return;
-            };
-            let tab = SettingsTab::ALL[tab];
-            let w = (WIDTH * m.scale).round() as u32;
-            let hgt = (tab.initial_height() * m.scale).round() as u32;
-            let rect = crate::PixelRect { x: m.work.x + 40, y: m.work.y + 40, w, h: hgt };
-            let content = SettingsWindow::new(tab, Vec::new()).with_proxy(h.proxy.clone()).with_login_store(LoginStore::Local(false));
-            let spec = WindowSpec {
-                title: "Cropmark Settings".into(),
-                rect,
-                kind: WindowKind::Normal { min_size: (w, (100.0 * m.scale).round() as u32), resizable: false },
-                focus: false,
-            };
-            h.open(el, spec, Box::new(content));
-        },
-        None,
-    )
 }

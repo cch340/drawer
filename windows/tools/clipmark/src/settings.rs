@@ -1,62 +1,35 @@
-//! Clipmark's settings, kept as JSON in `%APPDATA%\Clipmark\settings.json`. There's no
-//! Settings window yet: the file can be edited by hand (Clipmark reads it when it starts), and
-//! the tray menu changes the common ones.
+//! Clipmark's settings, kept as JSON in `%APPDATA%\Clipmark\settings.json`. Drawer's Settings
+//! window changes them (Clipboard and Shortcuts pages).
 
-use drawer_win::hotkeys::Key;
+use drawer_win::shortcut::{MOD_ALT, MOD_CONTROL, MOD_WIN};
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// `RegisterHotKey` modifiers.
-pub const MOD_ALT: u32 = 1;
-pub const MOD_CONTROL: u32 = 2;
-pub const MOD_SHIFT: u32 = 4;
-pub const MOD_WIN: u32 = 8;
+pub use drawer_win::shortcut::Shortcut;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Shortcut {
-    /// Virtual-key code, for example 0x56 for V.
-    pub vk: u16,
-    /// `MOD_*` flags.
-    pub mods: u32,
-}
+/// Ctrl+Alt+V. Ctrl+Shift+V is left alone: many apps use it to paste plain text.
+pub const DEFAULT_SHORTCUT: Shortcut = Shortcut::new(0x56, MOD_CONTROL | MOD_ALT);
+/// Win+V, which Windows uses for its own clipboard history unless told to leave it alone.
+pub const WIN_V: Shortcut = Shortcut::new(0x56, MOD_WIN);
 
-impl Shortcut {
-    pub fn key(self) -> Key {
-        Key { vk: self.vk, mods: self.mods }
-    }
-
-    /// "Ctrl+Shift+V". Letters and digits by name, other keys as their code.
-    pub fn display(self) -> String {
-        let mut parts = Vec::new();
-        for (flag, name) in [(MOD_CONTROL, "Ctrl"), (MOD_ALT, "Alt"), (MOD_SHIFT, "Shift"), (MOD_WIN, "Win")] {
-            if self.mods & flag != 0 {
-                parts.push(name.to_string());
-            }
-        }
-        let key = match self.vk {
-            0x30..=0x39 | 0x41..=0x5A => (self.vk as u8 as char).to_string(),
-            0x20 => "Space".into(),
-            0xC0 => "`".into(),
-            0x70..=0x87 => format!("F{}", self.vk - 0x6F),
-            vk => format!("0x{vk:02X}"),
-        };
-        parts.push(key);
-        parts.join("+")
-    }
-}
+/// How many unpinned clips Settings offers to keep.
+pub const MAX_CLIPS_CHOICES: [usize; 6] = [100, 250, 500, 1000, 2000, 5000];
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
-    /// Opens the history. Ctrl+Shift+V is left alone: many apps use it to paste plain text.
-    pub shortcut: Shortcut,
+    /// Opens the history; `None` when removed in Settings.
+    pub shortcut: Option<Shortcut>,
+    /// Win+V opens the history too (Windows' own clipboard history then gives it up).
+    pub win_v: bool,
     /// Unpinned clips to keep; older ones are deleted. Pinned clips are always kept.
     pub max_clips: usize,
     /// Images bigger than this (in MB, as the app offered them) aren't kept.
     pub max_image_mb: u32,
     /// While paused, nothing new is kept.
     pub paused: bool,
+    /// Keep the history out of screenshots, recordings and screen sharing.
+    pub hide_from_capture: bool,
     /// Copies from these apps (file names, case doesn't matter) are never kept. Password
     /// managers mostly mark their copies as private anyway; this catches the ones that don't.
     pub ignored_apps: Vec<String>,
@@ -65,20 +38,40 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            shortcut: Shortcut { vk: 0x56, mods: MOD_CONTROL | MOD_ALT },
+            shortcut: Some(DEFAULT_SHORTCUT),
+            win_v: false,
             max_clips: 500,
             max_image_mb: 20,
             paused: false,
-            ignored_apps: ["KeePass.exe", "KeePassXC.exe", "1Password.exe", "Bitwarden.exe", "Dashlane.exe", "LastPass.exe"]
-                .map(String::from)
-                .to_vec(),
+            hide_from_capture: true,
+            ignored_apps: default_ignored_apps(),
         }
     }
+}
+
+pub fn default_ignored_apps() -> Vec<String> {
+    ["KeePass.exe", "KeePassXC.exe", "1Password.exe", "Bitwarden.exe", "Dashlane.exe", "LastPass.exe"].map(String::from).to_vec()
 }
 
 impl Settings {
     pub fn ignores_app(&self, app: &str) -> bool {
         !app.is_empty() && self.ignored_apps.iter().any(|a| a.eq_ignore_ascii_case(app))
+    }
+
+    /// The ignored apps as Settings edits them: one per line.
+    pub fn ignored_apps_text(&self) -> String {
+        self.ignored_apps.join("\n")
+    }
+
+    /// Takes the ignored apps from Settings' text: one per line, blank lines and repeats dropped.
+    pub fn set_ignored_apps_text(&mut self, text: &str) {
+        let mut apps: Vec<String> = Vec::new();
+        for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            if !apps.iter().any(|a| a.eq_ignore_ascii_case(line)) {
+                apps.push(line.to_string());
+            }
+        }
+        self.ignored_apps = apps;
     }
 
     /// Missing file: defaults. Unreadable file: renamed to `<name>.bad`, then defaults.
@@ -127,13 +120,22 @@ mod tests {
     fn round_trip_and_missing_fields() {
         let dir = tempdir();
         let path = dir.join("settings.json");
-        let s = Settings { paused: true, max_clips: 42, ..Settings::default() };
+        let s = Settings { paused: true, max_clips: 42, shortcut: None, ..Settings::default() };
         s.save(&path).unwrap();
-        assert_eq!(Settings::load(&path), s);
+        assert_eq!(Settings::load(&path), s, "a removed shortcut stays removed");
         std::fs::write(&path, r#"{ "maxClips": 7 }"#).unwrap();
         let partial = Settings::load(&path);
         assert_eq!(partial.max_clips, 7);
-        assert_eq!(partial.shortcut, Settings::default().shortcut, "missing fields take defaults");
+        assert_eq!(partial.shortcut, Some(DEFAULT_SHORTCUT), "missing fields take defaults");
+        assert!(partial.hide_from_capture && !partial.win_v);
+    }
+
+    #[test]
+    fn files_from_the_first_version_still_load() {
+        let dir = tempdir();
+        let path = dir.join("settings.json");
+        std::fs::write(&path, r#"{ "shortcut": { "vk": 86, "mods": 3 }, "maxClips": 500, "paused": false }"#).unwrap();
+        assert_eq!(Settings::load(&path).shortcut, Some(DEFAULT_SHORTCUT));
     }
 
     #[test]
@@ -147,9 +149,8 @@ mod tests {
 
     #[test]
     fn shortcut_names() {
-        assert_eq!(Settings::default().shortcut.display(), "Ctrl+Alt+V");
-        assert_eq!(Shortcut { vk: 0xC0, mods: MOD_CONTROL }.display(), "Ctrl+`");
-        assert_eq!(Shortcut { vk: 0x71, mods: MOD_WIN | MOD_SHIFT }.display(), "Shift+Win+F2");
+        assert_eq!(DEFAULT_SHORTCUT.display(), "Ctrl+Alt+V");
+        assert_eq!(WIN_V.display(), "Win+V");
     }
 
     #[test]
@@ -158,5 +159,13 @@ mod tests {
         assert!(s.ignores_app("keepass.exe"));
         assert!(!s.ignores_app("notepad.exe"));
         assert!(!s.ignores_app(""));
+    }
+
+    #[test]
+    fn ignored_apps_text_drops_blanks_and_repeats() {
+        let mut s = Settings::default();
+        s.set_ignored_apps_text("  KeePass.exe \n\nkeepass.exe\nSecret.exe\n");
+        assert_eq!(s.ignored_apps, ["KeePass.exe", "Secret.exe"]);
+        assert_eq!(s.ignored_apps_text(), "KeePass.exe\nSecret.exe");
     }
 }

@@ -8,10 +8,6 @@ publish.workspace = true
 [lib]
 path = "src/lib.rs"
 
-[[bin]]
-name = "Cropmark"
-path = "src/main.rs"
-
 [dependencies]
 drawer-win.workspace = true
 drawer-shell.workspace = true
@@ -68,6 +64,3 @@ features = [
 [dev-dependencies]
 qrcode = "0.14"
 image = { version = "0.25", default-features = false, features = ["png", "ico"] }
-
-[build-dependencies]
-embed-resource = "3"

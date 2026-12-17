@@ -380,7 +380,6 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
- "tiny-skia 0.12.0",
  "tray-icon",
  "windows",
  "winit",
@@ -484,7 +483,6 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "egui-winit",
- "embed-resource",
  "image",
  "png",
  "pollster 0.4.0",
@@ -607,6 +605,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "drawer"
+version = "1.1.0"
+dependencies = [
+ "clipmark",
+ "cropmark",
+ "drawer-shell",
+ "drawer-win",
+ "egui",
+ "embed-resource",
+ "image",
+ "pollster 0.4.0",
+ "rfd",
+ "serde",
+ "serde_json",
+ "tiny-skia 0.12.0",
+ "tray-icon",
+ "windows",
+ "winit",
+]
+
+[[package]]
 name = "drawer-shell"
 version = "1.1.0"
 dependencies = [
@@ -627,6 +646,8 @@ version = "1.1.0"
 dependencies = [
  "image",
  "png",
+ "serde",
+ "serde_json",
  "windows",
 ]
 

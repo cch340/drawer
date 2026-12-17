@@ -14,7 +14,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
-use winit::event_loop::EventLoopProxy;
+use drawer_shell::Proxy;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum LayeredInput {
@@ -31,7 +31,7 @@ pub enum LayeredInput {
 /// What the window procedure needs: who to tell, and as which id.
 struct Target {
     id: u32,
-    proxy: EventLoopProxy<AppEvent>,
+    proxy: Proxy<AppEvent>,
     tracking_leave: bool,
 }
 
@@ -46,7 +46,7 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 
 impl LayeredWindow {
     /// A hidden layered window at `rect`. Click-through windows never take the mouse or focus.
-    pub fn new(id: u32, rect: PixelRect, click_through: bool, proxy: EventLoopProxy<AppEvent>) -> LayeredWindow {
+    pub fn new(id: u32, rect: PixelRect, click_through: bool, proxy: Proxy<AppEvent>) -> LayeredWindow {
         static REGISTER: Once = Once::new();
         let instance = unsafe { GetModuleHandleW(None).unwrap_or_default() };
         REGISTER.call_once(|| unsafe {

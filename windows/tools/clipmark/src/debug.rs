@@ -86,7 +86,8 @@ fn popup(quit_after: f32, query: Option<String>, grab_to: Option<PathBuf>) -> i3
             return 1;
         }
     };
-    let mut app = App::new(event_loop.create_proxy(), sample_store(), Settings::path(true), false);
+    let proxy = drawer_shell::Proxy::new(event_loop.create_proxy());
+    let mut app = App::new(proxy, Default::default(), sample_store(), Settings::path(true), false);
     let (_, scale) = drawer_win::input::work_area_at(120, 120);
     let (w, h) = crate::popup::SIZE;
     app.open_at_start = Some(PixelRect { x: 120, y: 120, w: (w * scale).round() as u32, h: (h * scale).round() as u32 });

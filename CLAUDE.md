@@ -4,10 +4,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-This repo is **Drawer** (`github.com/cch340/drawer`, formerly `cropmark`): a suite of small utility apps for macOS and Windows. It holds Cropmark (both platforms) and Clipmark, a clipboard history (Windows only so far, first version: see `windows/tools/clipmark/README.md`). Layout:
+This repo is **Drawer** (`github.com/cch340/drawer`, formerly `cropmark`): a suite of small utility apps for macOS and Windows. It holds Cropmark (both platforms) and Clipmark, a clipboard history (Windows only so far, first version: see `windows/tools/clipmark/README.md`). On Windows both run inside one tray app, `Drawer.exe`. Layout:
 
 - `macos/`: the Mac app. Swift package (`macos/Package.swift`, `macos/Sources/`, `macos/Resources/`, `macos/scripts/`).
-- `windows/`: the Windows app. Rust (see "Windows port" below).
+- `windows/`: the Windows app, Drawer (Cropmark and Clipmark). Rust (see "Windows port" below).
 - `integrations/CropmarkPlugin/`: Logi Options+ plugin in C#, shared by both.
 - `docs/`: module write-ups and design notes. Release files from both platforms go to the repo-root `dist/`.
 
@@ -112,19 +112,37 @@ Keep magenta for the one primary or selected thing in each place.
 
 ## Windows port
 
-`windows/` is a separate all-Rust port (egui + the `windows` crate); it shares behaviour with the Mac app, not code. The Mac sources in `macos/` stay as they are. Details are in `windows/README.md`; the design is in `docs/superpowers/specs/2026-11-30-windows-port-design.md`. `windows/` is a Cargo workspace: Cropmark is `windows/tools/cropmark/`, shared code goes in `windows/crates/` (`drawer-win` for Win32 helpers, `drawer-shell` for the egui window host and theme), and the one version for all tools is `[workspace.package]` in `windows/Cargo.toml`. Shared crates take a tool's names (mutex, window class, link scheme, `Run` value, accent) as parameters; Cropmark keeps its old module paths as thin wrappers or re-exports (`app/host.rs`, `app/instance.rs`, `app/registry.rs`, `app/hotkeys.rs`, `ui/theme.rs`, `ui/mod.rs`). Run these from `windows/` (cargo is at `~/.cargo/bin/cargo`):
+`windows/` is a separate all-Rust port (egui + the `windows` crate); it shares behaviour with the Mac app, not code. The Mac sources in `macos/` stay as they are. Details are in `windows/README.md`; the original design is in `docs/superpowers/specs/2026-11-30-windows-port-design.md`.
+
+`windows/` is a Cargo workspace, and the Windows app is **Drawer**: one `Drawer.exe` (`windows/drawer/`) that runs every tool in one process, with one tray icon, one Settings window and one sign-in entry.
+- Tools are libraries: Cropmark `windows/tools/cropmark/`, Clipmark `windows/tools/clipmark/`. Each tool's `app::App` owns its windows and logic. Drawer owns the event loop and calls each tool: `start`, `window_event` (for windows the tool `owns`), `push` (the tool's events arrive wrapped in `DrawerEvent`), `update` (returns when it wants to run again), `append_menu`, `take_requests` (`ToolRequest::OpenSettings`/`MenuChanged`), `settings_mut`, `set_enabled`, `pause_shortcuts`, `shortcuts_changed`.
+- A tool posts events through `drawer_shell::Proxy<ItsEvent>` (not winit's `EventLoopProxy`), so they can travel inside `DrawerEvent`.
+- All hosts share one wgpu device through a `GpuPool`. After a GPU loss, a new device is made only once every host has let go of the old one.
+- Settings is Drawer's (`drawer/src/settings_window.rs`) and changes each tool's settings directly. Each tool keeps its own settings file (`%APPDATA%\Cropmark`, `%APPDATA%\Clipmark`); Drawer's own is `%APPDATA%\Drawer\settings.json` (which tools are on).
+- Shared code is in `windows/crates/`: `drawer-win` for Win32 helpers, `drawer-shell` for the egui window host, theme, Settings widgets and shortcut recorder.
+- Shared crates take a tool's names (mutex, window class, link scheme, accent) as parameters.
+- `drawer/src/migrate.rs` takes over from the old standalone exes: it holds their mutexes so an old `Cropmark.exe` hands over, and moves their `Run` values to `Drawer`.
+- The one version for everything is `[workspace.package]` in `windows/Cargo.toml`.
+
+Run these from `windows/` (cargo is at `~/.cargo/bin/cargo`):
 
 ```sh
 cargo test --workspace --lib                            # unit tests
 cargo clippy --workspace --all-targets -- -D warnings   # lint
-cargo build --release                                   # target/release/Cropmark.exe
-scripts/build.ps1 [-Run]                    # release build, install to %LOCALAPPDATA%\Programs\Cropmark
-scripts/release.ps1                         # ..\dist\Cropmark-Windows-<version>.zip + SHA256SUMS-Windows.txt
-cargo run -p cropmark --example make_icon   # redraw tools/cropmark/assets/cropmark.ico and app-icon-256.png
+cargo build --release -p drawer                         # target/release/Drawer.exe
+scripts/build.ps1 [-Run]                    # release build, install to %LOCALAPPDATA%\Programs\Drawer
+scripts/release.ps1                         # ..\dist\Drawer-Windows-<version>.zip + SHA256SUMS-Windows.txt
+cargo run -p drawer --example make_icon     # redraw drawer/assets/drawer.ico and app-icon-256.png (drawn in drawer/src/icon.rs)
 ```
 
-Clipmark (`windows/tools/clipmark/`): `cargo test -p clipmark`; `scripts/build.ps1 -Tool Clipmark [-Run]`; harness `Clipmark.exe --debug-popup --show-in-captures --grab-to out.png` (sample history, saves an image of its own popup) and `--debug-read` (reads the clipboard without changing it). Never run the real app or the ignored `clipboard_round_trip` test in an unattended session: they change or record the user's clipboard.
+`Drawer.exe --debug-…` is the harness for everything:
+- `--debug-settings 0-4 [--grab-to out.png] [--lose-gpu-after S]`: the Settings window over sample tools.
+- `--debug-popup`, `--debug-read`: Clipmark's.
+- Every other flag is Cropmark's (see `windows/README.md`).
 
-`Cropmark.exe --debug-…` is the Windows harness (see `windows/README.md`). It uses `settings-debug.json`, so don't touch `%APPDATA%\Cropmark\settings.json` or the clipboard while testing.
+Harness rules:
+- Flags use debug settings files or sample data, so don't touch the real `%APPDATA%` settings or the clipboard while testing.
+- Windows are hidden from captures, so add `--show-in-captures` when grabbing one.
+- Never run the real app, or the ignored `clipboard_round_trip` test, in an unattended session: they change or record the user's clipboard. Turning on Win+V, or "Restart File Explorer", changes the user's Explorer settings and closes their Explorer windows.
 
 Releases are built by GitHub Actions (`.github/workflows/release.yml`) when a `v*` tag is pushed: Mac on macos-latest, Windows on windows-latest, one release with both. Keep the version in `macos/Resources/Info.plist` and `windows/Cargo.toml` in step; the workflow checks both against the tag.

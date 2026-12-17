@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "tools/*"]
+members = ["crates/*", "tools/*", "drawer"]
 
 # One version for the whole Drawer suite on Windows. The release workflow checks it
 # against the tag, together with macos/Resources/Info.plist.
@@ -14,6 +14,8 @@ publish = false
 [workspace.dependencies]
 drawer-win = { path = "crates/win" }
 drawer-shell = { path = "crates/shell" }
+cropmark = { path = "tools/cropmark" }
+clipmark = { path = "tools/clipmark" }
 egui = "0.37"
 egui-winit = { version = "0.37", default-features = false, features = ["clipboard", "links"] }
 egui-wgpu = "0.37"

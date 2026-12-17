@@ -9,7 +9,8 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
+use drawer_shell::Proxy;
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::WindowId;
 
 type Setup = Box<dyn FnOnce(&mut Harness, &ActiveEventLoop)>;
@@ -19,7 +20,7 @@ pub struct Harness {
     pub host: Host,
     pub settings: Settings,
     pub events: Vec<AppEvent>,
-    pub proxy: EventLoopProxy<AppEvent>,
+    pub proxy: Proxy<AppEvent>,
     pub toasts: crate::ui::toast::Toasts,
     pub pins: Vec<crate::ui::pin::Pin>,
     setup: Option<Setup>,
@@ -167,9 +168,9 @@ pub fn run(
     tick: Option<Tick>,
 ) -> Result<(), String> {
     let event_loop = EventLoop::<AppEvent>::with_user_event().build().map_err(|e| e.to_string())?;
-    let proxy = event_loop.create_proxy();
+    let proxy = Proxy::new(event_loop.create_proxy());
     let mut harness = Harness {
-        host: crate::app::host::new_host(proxy.clone()),
+        host: crate::app::host::new_host(proxy.clone(), Default::default()),
         settings: Settings::load(&Settings::path(true)),
         events: Vec::new(),
         proxy,

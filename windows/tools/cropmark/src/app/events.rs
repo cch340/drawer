@@ -28,18 +28,15 @@ pub enum AppEvent {
     StartNow(Command),
     /// A `cropmark://` link, from the command line or a second launch.
     Link(String),
-    /// Cropmark was opened again while running.
+    /// An older standalone Cropmark.exe was started while Drawer runs.
     AlreadyRunning,
     /// A global shortcut was pressed (its registration id).
     HotKey(i32),
-    /// A tray menu item was chosen.
+    /// A menu item was chosen: one of Cropmark's in the tray menu, or a pin's.
     Menu(tray_icon::menu::MenuId),
     /// Windows switched between light and dark.
     ThemeChanged,
-    OpenSettings,
-    OpenAbout,
     CloseAllPins,
-    Quit,
     Toast(ToastContent),
     /// A finished capture, to handle as Settings › After capturing says.
     Deliver(Screenshot),
@@ -60,14 +57,6 @@ pub enum AppEvent {
     ScrollUpdate { outcome: crate::scrolling::stitcher::Outcome, height: u32, problem: Option<String> },
     /// The scrolling capture is over: keep the stitched image or drop it.
     ScrollFinish { keep: bool },
-    /// A shortcut is being recorded in Settings: true pauses the global shortcuts, false
-    /// registers them again.
-    RecordingShortcut(bool),
-    /// Settings changed shortcuts: save, register them again, and update the tray menu.
-    SettingsChanged,
-    /// Settings' folder picker closed: the folder, or `None` if cancelled. Goes to that
-    /// window if it's still open.
-    FolderChosen { window: WindowId, path: Option<PathBuf> },
     /// wgpu reported this graphics device lost (a driver update or a GPU reset): the host makes
     /// a new one if it's still the current one.
     GpuLost(u64),

@@ -1,19 +1,19 @@
 # Clipmark for Windows
 
-A clipboard history in the tray, part of Drawer next to Cropmark. It keeps what you copy (text, images, files), and a shortcut opens a searchable list that pastes back into the app you were using.
+A clipboard history, one of the tools in Drawer (next to Cropmark). It keeps what you copy (text, images, files), and a shortcut opens a searchable list that pastes back into the app you were using.
 
-This is the first version (an MVP): capture, history, search and paste work; there's no Settings window yet.
+This is the first version: capture, history, search and paste work, with settings in Drawer's Settings window.
 
 ## Build and install
 
-From PowerShell, in the repo:
+Clipmark is part of `Drawer.exe`; it isn't a program of its own any more. From PowerShell, in the repo:
 
 ```powershell
-windows\scripts\build.ps1 -Tool Clipmark        # release build, then copy to %LOCALAPPDATA%\Programs\Clipmark
-windows\scripts\build.ps1 -Tool Clipmark -Run   # the same, then start it
+windows\scripts\build.ps1        # release build, then copy to %LOCALAPPDATA%\Programs\Drawer
+windows\scripts\build.ps1 -Run   # the same, then start it
 ```
 
-From `windows\`: `cargo test -p clipmark`, and `cargo run -p clipmark` for a debug build.
+From `windows\`: `cargo test -p clipmark` for its tests, and `cargo run -p drawer` for a debug build of Drawer.
 
 ## Using it
 
@@ -34,62 +34,67 @@ Double-clicking a row pastes it. The history closes when you click elsewhere.
 
 **Search filters** (combine them with words): `is:pinned`, `type:text`, `type:image`, `type:file`, `type:link`, `type:email`, `type:color`, `type:path`, and `app:<name>` for the app it was copied from (`app:chrome`).
 
-**The tray menu** (left- or right-click the clipboard icon): Show Clipboard History, Pause Clipmark, Clear History (keeps pins), Start at Sign-in, Open Settings File, Quit.
+**The tray menu** (Drawer's icon) has Show Clipboard History, Pause Clipboard History and Clear Clipboard History (keeps pins).
+
+**Settings** (Drawer's Settings window):
+
+- **Clipboard:** keep clipboard history (off pauses it), hide from screenshots and screen sharing (on by default), clips to keep (100 to 5000), Clear History, and the apps whose copies are never kept.
+- **Shortcuts:** the history's shortcut (Ctrl+Alt+V by default; click it and press new keys), and **Win+V opens it too**. Win+V is Windows' own clipboard-history shortcut, so turning this on tells File Explorer to leave Win+V alone; that takes effect when Explorer restarts (Settings has a button) or you sign in again. Details in [windows/README.md](../../README.md#shortcuts).
+- **General:** switch Clipmark off. Off, it doesn't watch the clipboard and has no shortcut or menu items; the history is kept.
 
 ## What it keeps, and what it doesn't
 
 - Text, images (as PNG, up to 20 MB) and file lists. When an app offers several, files win over text, and text over a picture (Office and browsers add a picture of copied text).
 - Copying the same thing again moves it to the top instead of adding it twice.
-- The 500 most recent unpinned clips are kept; pinned clips are always kept.
-- **Never kept:** content an app marks as private (`ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore`, or `CanIncludeInClipboardHistory` = 0, which password managers set), copies from the ignored apps (KeePass, KeePassXC, 1Password, Bitwarden, Dashlane, LastPass by default), anything copied while paused, and Clipmark's own pastes.
-- The popup stays out of screenshots and screen sharing, because it can show anything you've copied.
+- The 500 most recent unpinned clips are kept (change it in Settings); pinned clips are always kept.
+- **Never kept:** content an app marks as private (`ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore`, or `CanIncludeInClipboardHistory` = 0, which password managers set), copies from the ignored apps (KeePass, KeePassXC, 1Password, Bitwarden, Dashlane, LastPass by default), anything copied while paused or while Clipmark is off, and Clipmark's own pastes.
+- The history stays out of screenshots, recordings and screen sharing unless you turn that off, because it can show anything you've copied. People watching see a blank area where it is; you see it as normal.
 
 ## Files
 
 - History: `%LOCALAPPDATA%\Clipmark\history.db` (SQLite; local to this PC because it can hold large images). It isn't encrypted yet.
-- Settings: `%APPDATA%\Clipmark\settings.json`. Edit it with the tray's **Open Settings File**, then quit and restart Clipmark. Fields: `shortcut` (`vk` virtual-key code and `mods`: 1 Alt, 2 Ctrl, 4 Shift, 8 Win), `maxClips`, `maxImageMb`, `paused`, `ignoredApps`.
-- Start at Sign-in is a `Clipmark` value under `HKCU\...\Run`.
+- Settings: `%APPDATA%\Clipmark\settings.json`, written by Drawer's Settings window. Fields: `shortcut` (`vk` virtual-key code and `mods`: 1 Alt, 2 Ctrl, 4 Shift, 8 Win; `null` for none), `winV`, `maxClips`, `maxImageMb`, `paused`, `hideFromCapture`, `ignoredApps`.
+- Start at sign-in is Drawer's (a `Drawer` value under `HKCU\...\Run`).
 
 ## Debug flags
 
 The harness never watches or changes the clipboard, and never touches the real history or settings.
 
-- `Clipmark.exe --debug-popup [--query text] [--grab-to file.png] [--show-in-captures] [--quit-after S]` opens the popup over a sample history at 120,120 and prints `WINDOW x,y,w,h "Clipmark" SHOWN_MS n HWND h`. `--grab-to` saves an image of the popup (only Clipmark's own window can be grabbed); it needs `--show-in-captures`, or the image is black.
-- `Clipmark.exe --debug-read` reads the clipboard as it is, without changing it, and prints what Clipmark would do with it (no content is printed).
+- `Drawer.exe --debug-popup [--query text] [--grab-to file.png] [--show-in-captures] [--quit-after S]` opens the popup over a sample history at 120,120 and prints `WINDOW x,y,w,h "Clipmark" SHOWN_MS n HWND h`. `--grab-to` saves an image of the popup (only Clipmark's own window can be grabbed). The sample settings hide the popup from captures, so add `--show-in-captures`, or the image is black.
+- `Drawer.exe --debug-read` reads the clipboard as it is, without changing it, and prints what Clipmark would do with it (no content is printed).
+- `Drawer.exe --debug-settings 2` shows the Clipboard page of Settings (see [windows/README.md](../../README.md#debug-flags)).
 
 ## How it's built
 
 | File | What's in it |
 |---|---|
-| `src/app.rs` | The event loop: watching the clipboard, the shortcut, showing the popup, pasting, the tray |
+| `src/app.rs` | `App`: watching the clipboard, the shortcuts (and Win+V), showing the popup, pasting, and what Drawer calls (`start`, `update`, `append_menu`, `settings_mut`, `set_enabled`, `set_win_v`, …) |
 | `src/capture.rs` | What to keep from a clipboard change (`decide`), image thumbnails |
 | `src/store.rs` | The SQLite history |
 | `src/search.rs` | Query parsing, filters and fuzzy scoring |
 | `src/popup.rs` | The history window (egui) |
 | `src/paste.rs` | Putting a clip back on the clipboard with Clipmark's marker |
 | `src/model.rs` | Clips, and what a piece of text looks like (link, email, color, path) |
-| `src/settings.rs`, `src/tray.rs`, `src/debug.rs` | Settings, tray icon and menu, the harness |
+| `src/settings.rs`, `src/tray.rs`, `src/debug.rs` | Settings, Clipmark's items in Drawer's tray menu, the harness |
 
-Shared code comes from `windows/crates`: the clipboard listener, reading and writing, focus and Ctrl+V (`drawer-win`), and the egui window host and look (`drawer-shell`), with cyan as Clipmark's accent.
+Drawer (`windows/drawer`) runs it: the event loop, the tray icon, Settings and single instance are Drawer's. Shared code comes from `windows/crates`: the clipboard listener, reading and writing, focus and Ctrl+V, Win+V (`drawer-win`), and the egui window host and look (`drawer-shell`), with cyan as Clipmark's accent.
 
 ## Known limits
 
-- No Settings window: change the shortcut and limits in the settings file.
 - Text is kept as plain text only (no formatting from HTML or RTF yet), so Enter and Shift+Enter paste the same for text.
-- Pasting into an app running as administrator doesn't work unless Clipmark runs as administrator too (Windows blocks typing into it). The clip is still on the clipboard: press Ctrl+V yourself.
+- Pasting into an app running as administrator doesn't work unless Drawer runs as administrator too (Windows blocks typing into it). The clip is still on the clipboard: press Ctrl+V yourself.
 - The history isn't encrypted on disk.
-- The shortcut can't be Win+V (Windows owns it).
 
 ## First-run checklist
 
-Not yet checked by hand, because it needs a person at the keyboard. Run `windows\scripts\build.ps1 -Tool Clipmark -Run`, then:
+Not yet checked by hand, because it needs a person at the keyboard. Run `windows\scripts\build.ps1 -Run`, then:
 
-- [ ] The clipboard icon appears in the tray and suits the taskbar theme.
 - [ ] Copy text in Notepad, a link in a browser, an image (Snipping Tool) and files in Explorer: each appears at the top of the history.
 - [ ] Ctrl+Alt+V opens the history below the text cursor in Notepad, and near the pointer in a browser.
 - [ ] Enter pastes into Notepad, Word, a browser text box and VS Code; Ctrl+3 pastes the third row.
 - [ ] Enter on a copied file list pastes the files in Explorer; Shift+Enter pastes their paths into Notepad.
 - [ ] A pasted image appears in Paint and in a chat app.
 - [ ] Copying in KeePassXC (or another password manager) adds nothing.
-- [ ] Pause stops new clips; Clear keeps pinned ones; Start at Sign-in survives a sign-out.
+- [ ] Pause (tray or Settings) stops new clips; Clear keeps pinned ones; a smaller Clips to keep deletes the oldest.
 - [ ] Clicking outside the history closes it, and Esc gives the focus back to the app.
+- [ ] Win+V and Hide from screenshots, as in the [Drawer checklist](../../README.md#first-run-checklist).

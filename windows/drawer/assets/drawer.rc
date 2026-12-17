@@ -1,6 +1,6 @@
 #include <winuser.h>
 
-1 ICON "cropmark.ico"
+1 ICON "drawer.ico"
 
 1 VERSIONINFO
 FILEVERSION 1,1,0,0
@@ -12,12 +12,12 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "CompanyName", "Cropmark"
-            VALUE "FileDescription", "Cropmark screenshot and markup"
+            VALUE "CompanyName", "Drawer"
+            VALUE "FileDescription", "Drawer: Cropmark and Clipmark"
             VALUE "FileVersion", "1.1.0.0"
-            VALUE "InternalName", "Cropmark"
-            VALUE "OriginalFilename", "Cropmark.exe"
-            VALUE "ProductName", "Cropmark"
+            VALUE "InternalName", "Drawer"
+            VALUE "OriginalFilename", "Drawer.exe"
+            VALUE "ProductName", "Drawer"
             VALUE "ProductVersion", "1.1.0.0"
         END
     END
@@ -27,4 +27,4 @@ BEGIN
     END
 END
 
-1 24 "cropmark.manifest"
+1 24 "drawer.manifest"
