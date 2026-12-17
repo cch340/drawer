@@ -46,6 +46,8 @@ pub fn new_host(proxy: EventLoopProxy<AppEvent>) -> Host {
             install_style: crate::ui::theme::install,
             icon_png: Some(include_bytes!("../../assets/app-icon-256.png")),
             label: "cropmark",
+            // Toasts, pins and editors must never appear in Cropmark's own captures.
+            exclude_from_capture: true,
         },
     )
 }

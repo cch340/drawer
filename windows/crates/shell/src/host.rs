@@ -67,6 +67,8 @@ pub struct HostOptions {
     pub icon_png: Option<&'static [u8]>,
     /// The wgpu label for the device and command encoders (shows up in graphics debuggers).
     pub label: &'static str,
+    /// Keep the windows out of screenshots and screen sharing (`drawer_win::exclude`).
+    pub exclude_from_capture: bool,
 }
 
 /// The content of one hosted window.
@@ -309,7 +311,9 @@ impl<A: HostApp> Host<A> {
         };
         let window = Arc::new(el.create_window(attrs).map_err(|e| format!("couldn't create a window: {e}"))?);
         let hwnd = hwnd_of(&window).ok_or("no window handle")?;
-        drawer_win::exclude::exclude_from_capture(hwnd);
+        if self.options.exclude_from_capture {
+            drawer_win::exclude::exclude_from_capture(hwnd);
+        }
         if tool_window {
             add_tool_window_style(hwnd);
         }

@@ -25,11 +25,14 @@ pub fn forward_to_primary(link: Option<&str>) -> bool {
 
 pub fn create_message_window(proxy: EventLoopProxy<AppEvent>) -> MessageWindow {
     shared::create_message_window(WINDOW_CLASS, "Cropmark", move |message| {
-        let _ = proxy.send_event(match message {
+        let event = match message {
             ShellMessage::HotKey(id) => AppEvent::HotKey(id),
             ShellMessage::Link(link) => AppEvent::Link(link),
             ShellMessage::AlreadyRunning => AppEvent::AlreadyRunning,
             ShellMessage::ThemeChanged => AppEvent::ThemeChanged,
-        });
+            // Cropmark doesn't watch the clipboard.
+            ShellMessage::ClipboardChanged => return,
+        };
+        let _ = proxy.send_event(event);
     })
 }

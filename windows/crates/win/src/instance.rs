@@ -2,8 +2,9 @@
 //! tool's links) hands its link to the running instance and exits.
 //!
 //! The running instance owns a hidden top-level window of a class the tool names. It receives
-//! global shortcut presses (`WM_HOTKEY`), links from second launches (`WM_COPYDATA`) and theme
-//! changes (`WM_SETTINGCHANGE`), and passes them on as [`ShellMessage`]s.
+//! global shortcut presses (`WM_HOTKEY`), links from second launches (`WM_COPYDATA`), theme
+//! changes (`WM_SETTINGCHANGE`) and, if asked, clipboard changes (`WM_CLIPBOARDUPDATE`), and
+//! passes them on as [`ShellMessage`]s.
 
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -28,6 +29,8 @@ pub enum ShellMessage {
     AlreadyRunning,
     /// Windows switched between light and dark.
     ThemeChanged,
+    /// The clipboard changed (only after `crate::clipboard::add_listener` for this window).
+    ClipboardChanged,
 }
 
 pub struct OwnedMutex(HANDLE);
@@ -173,6 +176,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
                 };
                 handler(message);
                 LRESULT(1)
+            }
+            WM_CLIPBOARDUPDATE => {
+                handler(ShellMessage::ClipboardChanged);
+                LRESULT(0)
             }
             WM_SETTINGCHANGE => {
                 let area = lparam.0 as *const u16;
