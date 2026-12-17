@@ -2,7 +2,7 @@
 
 How each part of Cropmark works, for people changing the code. The [README](../../README.md) covers using the app.
 
-All Swift code is one target, `Sources/Cropmark`. The "modules" here are groups of files that work together.
+All Swift code is one target, `macos/Sources/Cropmark`. The "modules" here are groups of files that work together.
 
 | Module | Files | Read it before changing… |
 |---|---|---|

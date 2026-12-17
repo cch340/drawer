@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds the Swift package and wraps it into build/Cropmark.app.
-# Usage: scripts/build.sh [run]
+# Builds the Swift package and wraps it into macos/build/Cropmark.app.
+# Usage: macos/scripts/build.sh [run]   (works from any folder)
 #   CONFIG=debug      faster-compiling debug build
 #   OUT_DIR=<folder>  put the app somewhere other than build/
 #   SIGN_IDENTITY=-   ad-hoc signature instead of your Apple Development certificate

@@ -1,7 +1,7 @@
 # Makes the Windows files for a GitHub release in dist\ (at the repo root):
 #   Cropmark-Windows-<version>.zip   Cropmark.exe
 #   SHA256SUMS-Windows.txt           its checksum
-# The version comes from windows\Cargo.toml. Mac counterpart: scripts/release.sh.
+# The version comes from windows\Cargo.toml. Mac counterpart: macos/scripts/release.sh.
 # Usage: powershell -ExecutionPolicy Bypass -File windows\scripts\release.ps1
 $ErrorActionPreference = 'Stop'
 $windows = Split-Path -Parent $PSScriptRoot

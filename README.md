@@ -1,4 +1,4 @@
-<img src="Resources/AppIcon-preview.png" width="112" alt="Cropmark icon">
+<img src="macos/Resources/AppIcon-preview.png" width="112" alt="Cropmark icon">
 
 # Cropmark
 
@@ -93,20 +93,20 @@ Without the plugin, a button set to **Keystroke assignment → ⌃⇧2** does th
 Needs Xcode 16 or later (Swift 6).
 
 ```sh
-git clone https://github.com/cch340/cropmark.git
-cd cropmark
-scripts/build.sh run
+git clone https://github.com/cch340/drawer.git
+cd drawer
+macos/scripts/build.sh run
 ```
 
-`scripts/build.sh` builds `build/Cropmark.app` and signs it with your first Apple Development certificate, so macOS keeps the Screen Recording permission from one build to the next. Without a certificate it signs ad hoc, and you may need to grant the permission again after each build. Set `SIGN_IDENTITY` to choose a certificate.
+`macos/scripts/build.sh` builds `macos/build/Cropmark.app` and signs it with your first Apple Development certificate, so macOS keeps the Screen Recording permission from one build to the next. Without a certificate it signs ad hoc, and you may need to grant the permission again after each build. Set `SIGN_IDENTITY` to choose a certificate.
 
 Other scripts:
 
 | Script | Does |
 |---|---|
-| `scripts/release.sh` | Builds the Mac release downloads into `dist/` |
+| `macos/scripts/release.sh` | Builds the Mac release downloads into `dist/` |
 | `windows\scripts\release.ps1` | Builds the Windows release download into `dist\` |
-| `swift scripts/make-icon.swift` | Redraws the app icon |
+| `swift scripts/make-icon.swift` (from `macos/`) | Redraws the app icon |
 | `integrations/CropmarkPlugin/install.sh` | Builds and installs the Logi Options+ plugin |
 
 ### Where things are
@@ -115,14 +115,14 @@ How each part works is written up in [docs/modules](docs/modules/README.md). The
 
 | Path | What's in it |
 |---|---|
-| `Sources/Cropmark/CaptureController.swift` | Capture flow: permission, grabbing screens, what happens after |
-| `Sources/Cropmark/SelectionOverlay.swift` | The frozen-screen selection with magnifier and window picking |
-| `Sources/Cropmark/EditorWindowController.swift`, `EditorCanvasView.swift` | The editor: toolbar, tool palette, drawing, zoom, undo |
-| `Sources/Cropmark/Annotations.swift` | Annotation types and how they're drawn and exported |
-| `Sources/Cropmark/ScrollStitcher.swift`, `ScrollingCapture.swift` | Scrolling capture |
-| `Sources/Cropmark/TextRecognizer.swift` | Text and QR code reading |
-| `Sources/Cropmark/Preferences.swift`, `SettingsWindow.swift` | Settings and shortcuts |
-| `Sources/Cropmark/DebugHarness.swift` | Opens single parts of the app for testing (see the comment at the top) |
+| `macos/Sources/Cropmark/CaptureController.swift` | Capture flow: permission, grabbing screens, what happens after |
+| `macos/Sources/Cropmark/SelectionOverlay.swift` | The frozen-screen selection with magnifier and window picking |
+| `macos/Sources/Cropmark/EditorWindowController.swift`, `EditorCanvasView.swift` | The editor: toolbar, tool palette, drawing, zoom, undo |
+| `macos/Sources/Cropmark/Annotations.swift` | Annotation types and how they're drawn and exported |
+| `macos/Sources/Cropmark/ScrollStitcher.swift`, `ScrollingCapture.swift` | Scrolling capture |
+| `macos/Sources/Cropmark/TextRecognizer.swift` | Text and QR code reading |
+| `macos/Sources/Cropmark/Preferences.swift`, `SettingsWindow.swift` | Settings and shortcuts |
+| `macos/Sources/Cropmark/DebugHarness.swift` | Opens single parts of the app for testing (see the comment at the top) |
 | `integrations/CropmarkPlugin/` | The Logi Options+ plugin (C#, Logi Actions SDK) |
 
 ## Known limitations
@@ -140,9 +140,9 @@ There's also a Windows 11 version, written in Rust, in [windows/](windows/README
 
 One tag releases both apps. GitHub Actions (`.github/workflows/release.yml`) builds the Mac app on a Mac and the Windows app on Windows, then creates the GitHub Release.
 
-1. Set the same version in `Resources/Info.plist` (`CFBundleShortVersionString`, and bump `CFBundleVersion`), `windows/Cargo.toml`, `windows/assets/cropmark.rc` (`FILEVERSION`, `PRODUCTVERSION` and the two version strings) and `integrations/CropmarkPlugin/src/package/metadata/LoupedeckPackage.yaml`.
+1. Set the same version in `macos/Resources/Info.plist` (`CFBundleShortVersionString`, and bump `CFBundleVersion`), `windows/Cargo.toml`, `windows/assets/cropmark.rc` (`FILEVERSION`, `PRODUCTVERSION` and the two version strings) and `integrations/CropmarkPlugin/src/package/metadata/LoupedeckPackage.yaml`.
 2. Commit, then `git tag -a vX.Y.Z -m "Cropmark X.Y.Z"` and `git push --follow-tags`.
 3. The workflow refuses to build if a version doesn't match the tag. When it finishes, the release has both zips and `SHA256SUMS.txt`.
-4. The Logi plugin can't be built on GitHub's machines. Build it on a Mac with `scripts/release.sh` and attach the `.lplug4` to the release by hand.
+4. The Logi plugin can't be built on GitHub's machines. Build it on a Mac with `macos/scripts/release.sh` and attach the `.lplug4` to the release by hand.
 
 To try the builds without releasing, run the workflow from the **Actions** tab (**Release → Run workflow**). The builds are kept as downloadable files, and no release is made.

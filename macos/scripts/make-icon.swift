@@ -1,5 +1,5 @@
 // Draws the Cropmark app icon and writes Resources/AppIcon.icns.
-// Usage: swift scripts/make-icon.swift            (run from the project folder)
+// Usage: swift scripts/make-icon.swift            (run from the macos/ folder)
 //
 // Design: a sheet of cool paper-white with a magenta print on it, and printer's
 // crop marks (the thin lines that show where to cut) at the print's corners.

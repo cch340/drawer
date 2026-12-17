@@ -20,7 +20,7 @@ Other commands, from `windows\`:
 ```powershell
 cargo test                                  # unit tests
 cargo clippy --all-targets -- -D warnings   # lint
-cargo run --example make_icon               # redraws assets\cropmark.ico and app-icon-256.png from ..\Resources\AppIcon-preview.png
+cargo run --example make_icon               # redraws assets\cropmark.ico and app-icon-256.png from ..\macos\Resources\AppIcon-preview.png
 Cropmark.exe --version
 ```
 

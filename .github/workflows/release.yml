@@ -21,10 +21,10 @@ jobs:
       - name: Check the version matches the tag
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          v="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
+          v="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' macos/Resources/Info.plist)"
           [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "Info.plist says $v, tag is $GITHUB_REF_NAME"; exit 1; }
       - name: Build
-        run: scripts/release.sh
+        run: macos/scripts/release.sh
       - uses: actions/upload-artifact@v4
         with:
           name: mac

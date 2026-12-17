@@ -20,7 +20,7 @@ fn make_ico(source: &RgbaImage) -> Result<Vec<u8>, image::ImageError> {
 }
 
 fn main() {
-    let source = image::open("../Resources/AppIcon-preview.png").expect("read ../Resources/AppIcon-preview.png").to_rgba8();
+    let source = image::open("../macos/Resources/AppIcon-preview.png").expect("read ../macos/Resources/AppIcon-preview.png").to_rgba8();
     std::fs::create_dir_all("assets").expect("create assets");
     let ico = make_ico(&source).expect("encode ico");
     std::fs::write("assets/cropmark.ico", ico).expect("write cropmark.ico");
