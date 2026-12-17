@@ -23,6 +23,9 @@ pub const CF_UNICODETEXT: u32 = 13;
 pub const CF_HDROP: u32 = 15;
 pub const CF_DIB: u32 = 8;
 pub const CF_DIBV5: u32 = 17;
+/// Formatted text, as browsers and Office put it on (registered format names).
+pub const HTML_FORMAT: &str = "HTML Format";
+pub const RTF_FORMAT: &str = "Rich Text Format";
 
 /// Formats apps add to say "don't keep this": a history skips content that has any of them
 /// (or `CanIncludeInClipboardHistory` set to 0).
@@ -64,6 +67,8 @@ pub enum Data<'a> {
     /// An empty value of a named format, for example a marker a tool uses to recognize its
     /// own writes.
     Marker(&'a str),
+    /// Bytes of a named format, as they were read (for example [`HTML_FORMAT`]).
+    Named(&'a str, &'a [u8]),
 }
 
 /// Replaces the clipboard's content with `items`.
@@ -79,6 +84,7 @@ pub fn write(items: &[Data]) -> Result<(), String> {
             Data::Files(paths) => prepared.push((CF_HDROP, dropfiles(paths))),
             // SetClipboardData needs some memory; one byte says nothing.
             Data::Marker(name) => prepared.push((format_id(name), vec![0])),
+            Data::Named(name, bytes) => prepared.push((format_id(name), bytes.to_vec())),
         }
     }
     with_clipboard(|| prepared.iter().try_for_each(|(format, bytes)| put(*format, bytes)))
@@ -205,6 +211,9 @@ pub struct Snapshot {
     pub png: Option<Vec<u8>>,
     /// The `CF_DIBV5` or `CF_DIB` bytes, when there was no PNG.
     pub dib: Option<Vec<u8>>,
+    /// The formatted versions of the text, as the app offered them (read only with text).
+    pub html: Option<Vec<u8>>,
+    pub rtf: Option<Vec<u8>>,
 }
 
 impl Snapshot {
@@ -245,6 +254,12 @@ pub fn read(marker: Option<&str>, max_image_bytes: usize) -> Result<Snapshot, St
     if !snap.private {
         if has(CF_UNICODETEXT) {
             snap.text = global_bytes(CF_UNICODETEXT, usize::MAX).map(|b| text_from_utf16(&b));
+            for (name, slot) in [(HTML_FORMAT, &mut snap.html), (RTF_FORMAT, &mut snap.rtf)] {
+                let id = format_id(name);
+                if snap.formats.contains(&id) {
+                    *slot = global_bytes(id, max_image_bytes).map(trim_nul);
+                }
+            }
         }
         if has(CF_HDROP) {
             snap.files = global_bytes(CF_HDROP, usize::MAX).map(|b| files_from_dropfiles(&b)).unwrap_or_default();
@@ -283,6 +298,14 @@ fn global_bytes(format: u32, max: usize) -> Option<Vec<u8>> {
 }
 
 /// UTF-16LE up to the first null.
+/// Text formats such as HTML and RTF end at a NUL (and the memory may be longer).
+fn trim_nul(mut bytes: Vec<u8>) -> Vec<u8> {
+    if let Some(end) = bytes.iter().position(|b| *b == 0) {
+        bytes.truncate(end);
+    }
+    bytes
+}
+
 fn text_from_utf16(bytes: &[u8]) -> String {
     let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).take_while(|u| *u != 0).collect();
     String::from_utf16_lossy(&units)
@@ -440,6 +463,12 @@ mod tests {
     #[test]
     fn utf16_stops_at_the_null() {
         assert_eq!(text_from_utf16(&utf16_z("héllo 你好")), "héllo 你好");
+    }
+
+    #[test]
+    fn formatted_text_ends_at_its_nul() {
+        assert_eq!(trim_nul(b"{\\rtf1 x}\0\0\0".to_vec()), b"{\\rtf1 x}");
+        assert_eq!(trim_nul(b"no nul".to_vec()), b"no nul");
     }
 
     #[test]

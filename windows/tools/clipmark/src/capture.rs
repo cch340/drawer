@@ -40,7 +40,7 @@ pub fn decide(snap: &Snapshot, source: &str, settings: &Settings) -> Decision {
         && !text.trim().is_empty()
     {
         let text = if text.chars().count() > MAX_TEXT_CHARS { text.chars().take(MAX_TEXT_CHARS).collect() } else { text.clone() };
-        return Decision::Keep(NewClip::text(text, source));
+        return Decision::Keep(NewClip::text(text, source).with_formatting(snap.html.clone(), snap.rtf.clone()));
     }
     if let Some(image) = snap.image() {
         return Decision::Keep(image_clip(&image, source));
@@ -62,7 +62,7 @@ pub fn image_clip(image: &image::RgbaImage, source: &str) -> NewClip {
     } else {
         png.clone()
     };
-    NewClip { kind: Kind::Image, text: String::new(), image_png: Some(png), thumb_png: Some(thumb), width: w, height: h, source: source.into() }
+    NewClip { kind: Kind::Image, text: String::new(), image_png: Some(png), thumb_png: Some(thumb), width: w, height: h, source: source.into(), html: None, rtf: None }
 }
 
 #[cfg(test)]

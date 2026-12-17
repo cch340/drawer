@@ -39,7 +39,15 @@ fn read() -> i32 {
             let source = drawer_win::clipboard::owner_app().unwrap_or_default();
             println!("FORMATS {} PRIVATE {} MARKED {} SOURCE {source:?}", snap.formats.len(), snap.private, snap.marked);
             match decide(&snap, &source, &settings) {
-                Decision::Keep(c) => println!("KEEP {:?} {} chars {}x{}", c.kind, c.text.chars().count(), c.width, c.height),
+                Decision::Keep(c) => println!(
+                    "KEEP {:?} {} chars {}x{} html {} rtf {}",
+                    c.kind,
+                    c.text.chars().count(),
+                    c.width,
+                    c.height,
+                    c.html.as_ref().map_or(0, Vec::len),
+                    c.rtf.as_ref().map_or(0, Vec::len)
+                ),
                 Decision::Skip(why) => println!("SKIP {why}"),
             }
             0
@@ -58,6 +66,8 @@ pub fn sample_store() -> Store {
     let clips = [
         NewClip::text("Meeting notes:\n- ship Clipmark MVP\n- review Drawer layout\n- plan the Mac version", "ONENOTE.EXE"),
         NewClip::text("#0098DA", "Figma.exe"),
+        NewClip::text("Quarterly report: revenue up 12%", "WINWORD.EXE")
+            .with_formatting(Some(b"Version:0.9\r\n<html><body><b>Quarterly report</b></body></html>".to_vec()), Some(b"{\\rtf1 \\b Quarterly report\\b0}".to_vec())),
         image_clip(&gradient, "SnippingTool.exe"),
         NewClip::text("git commit -m \"Add Clipmark\"", "WindowsTerminal.exe"),
         NewClip::files(&[PathBuf::from(r"C:\Users\me\Documents\report.pdf"), PathBuf::from(r"C:\Users\me\Pictures\chart.png")], "explorer.exe"),
@@ -111,7 +121,8 @@ mod tests {
     #[test]
     fn the_sample_history_has_every_kind_and_a_pin() {
         let clips = sample_store().list(100);
-        assert_eq!(clips.len(), 9);
+        assert_eq!(clips.len(), 10);
+        assert!(clips.iter().any(|c| c.formatted), "a formatted clip");
         assert!(clips[0].pinned && clips[0].text.starts_with("Meeting"));
         for kind in [crate::model::Kind::Text, crate::model::Kind::Image, crate::model::Kind::Files] {
             assert!(clips.iter().any(|c| c.kind == kind), "{kind:?}");

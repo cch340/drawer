@@ -12,6 +12,7 @@ pub mod hotkeys;
 pub mod input;
 pub mod instance;
 pub mod png;
+pub mod protect;
 pub mod registry;
 pub mod scheduler;
 pub mod shortcut;

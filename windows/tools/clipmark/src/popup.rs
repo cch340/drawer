@@ -2,7 +2,7 @@
 //!
 //! The search box always has the focus, so typing searches at once. Keys:
 //! - Up/Down, Page Up/Page Down: move the selection
-//! - Enter: paste; Shift+Enter: paste as plain text
+//! - Enter: paste (with formatting, if it was copied with some); Shift+Enter: paste as plain text
 //! - Ctrl+1 to Ctrl+9: paste that row
 //! - Ctrl+P: pin or unpin; Shift+Delete: delete
 //! - Esc: close
@@ -211,6 +211,9 @@ fn info_line(clip: &Clip, now: i64) -> String {
         parts.push(clip.source.trim_end_matches(".exe").trim_end_matches(".EXE").to_string());
     }
     parts.push(age(now, clip.used));
+    if clip.formatted {
+        parts.push("formatted".into());
+    }
     if clip.uses > 0 {
         parts.push(format!("pasted {}×", clip.uses));
     }
@@ -443,7 +446,7 @@ mod tests {
     use super::*;
 
     fn clip(id: i64, text: &str, pinned: bool) -> Clip {
-        Clip { id, kind: Kind::Text, text: text.into(), width: 0, height: 0, source: String::new(), created: 0, used: 0, uses: 0, pinned }
+        Clip { id, kind: Kind::Text, text: text.into(), width: 0, height: 0, source: String::new(), created: 0, used: 0, uses: 0, pinned, formatted: false }
     }
 
     #[test]
@@ -485,6 +488,8 @@ mod tests {
         c.source = "chrome.exe".into();
         c.uses = 3;
         assert_eq!(info_line(&c, 5 * 60_000), "chrome · 5 min · pasted 3×");
+        c.formatted = true;
+        assert_eq!(info_line(&c, 5 * 60_000), "chrome · 5 min · formatted · pasted 3×");
     }
 
     #[test]

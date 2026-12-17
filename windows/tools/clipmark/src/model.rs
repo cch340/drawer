@@ -45,6 +45,8 @@ pub struct Clip {
     pub used: i64,
     pub uses: i64,
     pub pinned: bool,
+    /// The text came with formatting (HTML or RTF), which Enter pastes and Shift+Enter leaves out.
+    pub formatted: bool,
 }
 
 impl Clip {
@@ -100,40 +102,46 @@ pub struct NewClip {
     pub width: u32,
     pub height: u32,
     pub source: String,
+    /// The text's formatted versions, as the app offered them (`HTML Format`, RTF).
+    pub html: Option<Vec<u8>>,
+    pub rtf: Option<Vec<u8>>,
 }
 
 impl NewClip {
     pub fn text(text: impl Into<String>, source: impl Into<String>) -> NewClip {
-        NewClip { kind: Kind::Text, text: text.into(), image_png: None, thumb_png: None, width: 0, height: 0, source: source.into() }
+        NewClip { kind: Kind::Text, text: text.into(), image_png: None, thumb_png: None, width: 0, height: 0, source: source.into(), html: None, rtf: None }
     }
 
     pub fn files(files: &[PathBuf], source: impl Into<String>) -> NewClip {
         let text = files.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n");
-        NewClip { kind: Kind::Files, text, image_png: None, thumb_png: None, width: 0, height: 0, source: source.into() }
+        NewClip { kind: Kind::Files, text, image_png: None, thumb_png: None, width: 0, height: 0, source: source.into(), html: None, rtf: None }
+    }
+
+    /// The same text with its formatted versions.
+    pub fn with_formatting(mut self, html: Option<Vec<u8>>, rtf: Option<Vec<u8>>) -> NewClip {
+        self.html = html.filter(|b| !b.is_empty());
+        self.rtf = rtf.filter(|b| !b.is_empty());
+        self
     }
 
     /// The same content copied again has the same hash, so it moves to the top instead of
-    /// being added twice. 64-bit FNV-1a over the kind and the content: stable across runs and
-    /// versions, and with a history of thousands of clips a collision is vanishingly unlikely.
-    pub fn content_hash(&self) -> i64 {
-        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-        let mut feed = |bytes: &[u8]| {
-            for b in bytes {
-                h ^= *b as u64;
-                h = h.wrapping_mul(0x0000_0100_0000_01b3);
-            }
-        };
-        feed(&[self.kind.code() as u8]);
+    /// being added twice. Keyed SipHash-2-4 over the kind and the content (formatting aside):
+    /// without the history's own `key`, the hashes in the file say nothing about what was
+    /// copied. With thousands of clips a collision is vanishingly unlikely.
+    #[expect(deprecated, reason = "std's SipHasher is the keyed SipHash-2-4 we want; nothing replaces it in std")]
+    pub fn content_hash(&self, key: (u64, u64)) -> i64 {
+        use std::hash::Hasher;
+        let mut h = std::hash::SipHasher::new_with_keys(key.0, key.1);
+        h.write(&[self.kind.code() as u8]);
         match self.kind {
             // Image files differ byte for byte between apps for the same pixels; the PNG is
             // good enough (the same app copying the same image gives the same bytes).
-            Kind::Image => feed(self.image_png.as_deref().unwrap_or_default()),
-            _ => feed(self.text.as_bytes()),
+            Kind::Image => h.write(self.image_png.as_deref().unwrap_or_default()),
+            _ => h.write(self.text.as_bytes()),
         }
-        h as i64
+        h.finish() as i64
     }
 }
-
 /// What a piece of text looks like, for its icon and `type:` filters.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum TextKind {
@@ -228,7 +236,7 @@ mod tests {
     use super::*;
 
     fn clip(kind: Kind, text: &str) -> Clip {
-        Clip { id: 1, kind, text: text.into(), width: 0, height: 0, source: String::new(), created: 0, used: 0, uses: 0, pinned: false }
+        Clip { id: 1, kind, text: text.into(), width: 0, height: 0, source: String::new(), created: 0, used: 0, uses: 0, pinned: false, formatted: false }
     }
 
     #[test]
@@ -261,10 +269,14 @@ mod tests {
     #[test]
     fn hashes_follow_content_and_kind() {
         let a = NewClip::text("hello", "a.exe");
-        assert_eq!(a.content_hash(), NewClip::text("hello", "b.exe").content_hash(), "the source doesn't matter");
-        assert_ne!(a.content_hash(), NewClip::text("hello!", "a.exe").content_hash());
+        const K: (u64, u64) = (1, 2);
+        assert_eq!(a.content_hash(K), NewClip::text("hello", "b.exe").content_hash(K), "the source doesn't matter");
+        assert_ne!(a.content_hash(K), a.content_hash((3, 4)), "another history's key gives another hash");
+        let formatted = NewClip::text("hello", "a.exe").with_formatting(Some(b"<b>hello</b>".to_vec()), None);
+        assert_eq!(a.content_hash(K), formatted.content_hash(K), "formatting doesn't make it a new clip");
+        assert_ne!(a.content_hash(K), NewClip::text("hello!", "a.exe").content_hash(K));
         let files = NewClip::files(&[PathBuf::from("hello")], "");
-        assert_ne!(a.content_hash(), files.content_hash(), "same text, different kind");
+        assert_ne!(a.content_hash(K), files.content_hash(K), "same text, different kind");
     }
 
     #[test]

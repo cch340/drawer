@@ -1,28 +1,53 @@
 //! The history, in SQLite at `%LOCALAPPDATA%\Clipmark\history.db` (local to this PC; it can
 //! hold large images, so it doesn't roam).
 //!
-//! Each clip is one row; images are stored as PNG with a small thumbnail beside them. Copying
-//! the same content again updates its row instead of adding one (`hash` is unique).
+//! Each clip is one row; images are stored as PNG with a small thumbnail beside them, and text
+//! with its formatted versions (HTML, RTF) when the app offered them. Copying the same content
+//! again updates its row instead of adding one (`hash` is unique).
+//!
+//! **Everything copied is encrypted** for the signed-in Windows user (DPAPI,
+//! `drawer_win::protect`): the text and the app it came from (together, as `body`), images,
+//! thumbnails and formatting. The file alone, or a copy of it, shows nothing that was copied.
+//! What stays readable is when, how big an image, how often used, and whether pinned. `hash`
+//! is keyed with the history's own random key, itself encrypted in `meta`, so equal hashes
+//! can't be matched against guesses. Deleted rows are overwritten (`secure_delete`).
+//!
+//! Version 1 (Clipmark's first version) kept everything in plain text; opening it converts it
+//! in place, then rewrites the file (`VACUUM`) so the plain text is gone from it.
 
 use crate::model::{Clip, Kind, NewClip, now_ms};
+use drawer_win::protect::{protect, unprotect};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::{Path, PathBuf};
 
 pub struct Store {
     db: Connection,
+    /// The keyed hash's key (see the module docs).
+    key: (u64, u64),
+    /// Each clip's app and text, decrypted once (a decryption takes ~0.1 ms, and the list is
+    /// read again after every copy). Clipmark shows them anyway, so they're in memory regardless.
+    bodies: std::cell::RefCell<std::collections::HashMap<i64, (String, String)>>,
 }
 
+/// The schema this code writes (`PRAGMA user_version`).
+const VERSION: i64 = 2;
+
 const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS meta (
+    name    TEXT PRIMARY KEY,
+    value   BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS clips (
     id      INTEGER PRIMARY KEY,
     kind    INTEGER NOT NULL,
-    text    TEXT    NOT NULL,
+    body    BLOB    NOT NULL,
     image   BLOB,
     thumb   BLOB,
+    html    BLOB,
+    rtf     BLOB,
     width   INTEGER NOT NULL DEFAULT 0,
     height  INTEGER NOT NULL DEFAULT 0,
     hash    INTEGER NOT NULL UNIQUE,
-    source  TEXT    NOT NULL DEFAULT '',
     created INTEGER NOT NULL,
     used    INTEGER NOT NULL,
     uses    INTEGER NOT NULL DEFAULT 0,
@@ -31,21 +56,54 @@ CREATE TABLE IF NOT EXISTS clips (
 CREATE INDEX IF NOT EXISTS clips_by_use ON clips (pinned, used);
 ";
 
-const COLUMNS: &str = "id, kind, text, width, height, source, created, used, uses, pinned";
+const COLUMNS: &str = "id, kind, body, width, height, created, used, uses, pinned, (html IS NOT NULL OR rtf IS NOT NULL)";
 
-fn row_to_clip(r: &rusqlite::Row) -> rusqlite::Result<Clip> {
-    Ok(Clip {
-        id: r.get(0)?,
+/// The app and the text, sealed together: one decryption per clip when listing.
+fn seal_body(source: &str, text: &str) -> Result<Vec<u8>, String> {
+    let mut plain = Vec::with_capacity(source.len() + 1 + text.len());
+    plain.extend_from_slice(source.as_bytes());
+    plain.push(0);
+    plain.extend_from_slice(text.as_bytes());
+    protect(&plain)
+}
+
+fn open_body(sealed: &[u8]) -> Option<(String, String)> {
+    let plain = unprotect(sealed).ok()?;
+    let split = plain.iter().position(|b| *b == 0)?;
+    Some((String::from_utf8_lossy(&plain[..split]).into_owned(), String::from_utf8_lossy(&plain[split + 1..]).into_owned()))
+}
+
+fn seal(bytes: Option<&[u8]>) -> Result<Option<Vec<u8>>, String> {
+    bytes.map(protect).transpose()
+}
+
+/// A clip from a row of `COLUMNS`, its body decrypted (or taken from `bodies`). A row this user
+/// can't decrypt (a file from another account or PC) is left out.
+fn row_to_clip(r: &rusqlite::Row, bodies: &std::cell::RefCell<std::collections::HashMap<i64, (String, String)>>) -> rusqlite::Result<Option<Clip>> {
+    let id: i64 = r.get(0)?;
+    let cached = bodies.borrow().get(&id).cloned();
+    let (source, text) = match cached {
+        Some(body) => body,
+        None => {
+            let sealed: Vec<u8> = r.get(2)?;
+            let Some(body) = open_body(&sealed) else { return Ok(None) };
+            bodies.borrow_mut().insert(id, body.clone());
+            body
+        }
+    };
+    Ok(Some(Clip {
+        id,
         kind: Kind::from_code(r.get(1)?),
-        text: r.get(2)?,
+        text,
         width: r.get::<_, i64>(3)? as u32,
         height: r.get::<_, i64>(4)? as u32,
-        source: r.get(5)?,
-        created: r.get(6)?,
-        used: r.get(7)?,
-        uses: r.get(8)?,
-        pinned: r.get::<_, i64>(9)? != 0,
-    })
+        source,
+        created: r.get(5)?,
+        used: r.get(6)?,
+        uses: r.get(7)?,
+        pinned: r.get::<_, i64>(8)? != 0,
+        formatted: r.get::<_, i64>(9)? != 0,
+    }))
 }
 
 /// What adding a clip did.
@@ -62,6 +120,14 @@ impl Added {
             Added::New(id) | Added::Again(id) => id,
         }
     }
+}
+
+/// 128 random bits, from the OS (std seeds its hash keys from the system's random source).
+fn random_key() -> (u64, u64) {
+    use std::hash::BuildHasher;
+    let a = std::collections::hash_map::RandomState::new().hash_one(0x5EED_u64);
+    let b = std::collections::hash_map::RandomState::new().hash_one(0x00C0_FFEE_u64);
+    (a, b)
 }
 
 impl Store {
@@ -83,29 +149,128 @@ impl Store {
     }
 
     fn setup(db: Connection) -> Result<Store, String> {
-        // WAL keeps the popup's reads from waiting on a write.
+        let fail = |e: rusqlite::Error| format!("couldn't set up the history: {e}");
+        // WAL keeps the popup's reads from waiting on a write; secure_delete overwrites
+        // deleted clips instead of leaving them in free pages.
         let _ = db.pragma_update(None, "journal_mode", "WAL");
-        db.execute_batch(SCHEMA).map_err(|e| format!("couldn't set up the history: {e}"))?;
-        Ok(Store { db })
+        db.pragma_update(None, "secure_delete", "ON").map_err(fail)?;
+        let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(fail)?;
+        let has_v1 = version < VERSION
+            && db.query_row("SELECT COUNT(*) FROM pragma_table_info('clips') WHERE name = 'text'", [], |r| r.get::<_, i64>(0)).map_err(fail)? > 0;
+        if has_v1 {
+            db.execute_batch("ALTER TABLE clips RENAME TO clips_v1; DROP INDEX IF EXISTS clips_by_use;").map_err(fail)?;
+        }
+        db.execute_batch(SCHEMA).map_err(fail)?;
+        let key = Store::load_key(&db)?;
+        let mut store = Store { db, key, bodies: Default::default() };
+        if has_v1 {
+            store.upgrade_v1()?;
+        }
+        if version < VERSION {
+            store.db.pragma_update(None, "user_version", VERSION).map_err(fail)?;
+        }
+        Ok(store)
     }
 
-    /// Adds `clip`, or moves the same content to the top (with the new source).
+    /// The hash key, made (and stored, encrypted) the first time.
+    fn load_key(db: &Connection) -> Result<(u64, u64), String> {
+        let sealed: Option<Vec<u8>> =
+            db.query_row("SELECT value FROM meta WHERE name = 'hashKey'", [], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
+        if let Some(sealed) = sealed {
+            let plain = unprotect(&sealed).map_err(|e| format!("the history belongs to another Windows user or PC ({e})"))?;
+            let bytes: [u8; 16] = plain.try_into().map_err(|_| "the history's key is damaged".to_string())?;
+            let (a, b) = bytes.split_at(8);
+            return Ok((u64::from_le_bytes(a.try_into().expect("8 bytes")), u64::from_le_bytes(b.try_into().expect("8 bytes"))));
+        }
+        let key = random_key();
+        let mut bytes = key.0.to_le_bytes().to_vec();
+        bytes.extend_from_slice(&key.1.to_le_bytes());
+        db.execute("INSERT INTO meta (name, value) VALUES ('hashKey', ?1)", [protect(&bytes)?]).map_err(|e| e.to_string())?;
+        Ok(key)
+    }
+
+    /// Encrypts a version 1 history (`clips_v1`, plain text) into the current table, then
+    /// rewrites the file so no plain text is left in it.
+    fn upgrade_v1(&mut self) -> Result<(), String> {
+        let fail = |e: rusqlite::Error| format!("couldn't encrypt the history: {e}");
+        let tx = self.db.transaction().map_err(fail)?;
+        {
+            let mut read = tx
+                .prepare("SELECT kind, text, image, thumb, width, height, source, created, used, uses, pinned FROM clips_v1")
+                .map_err(fail)?;
+            let mut write = tx
+                .prepare(
+                    "INSERT OR IGNORE INTO clips (kind, body, image, thumb, width, height, hash, created, used, uses, pinned)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                )
+                .map_err(fail)?;
+            let mut rows = read.query([]).map_err(fail)?;
+            while let Some(r) = rows.next().map_err(fail)? {
+                let kind = Kind::from_code(r.get(0).map_err(fail)?);
+                let text: String = r.get(1).map_err(fail)?;
+                let image: Option<Vec<u8>> = r.get(2).map_err(fail)?;
+                let thumb: Option<Vec<u8>> = r.get(3).map_err(fail)?;
+                let source: String = r.get(6).map_err(fail)?;
+                let clip = NewClip { kind, text, image_png: image, thumb_png: thumb, width: 0, height: 0, source, html: None, rtf: None };
+                write
+                    .execute(params![
+                        kind.code(),
+                        seal_body(&clip.source, &clip.text)?,
+                        seal(clip.image_png.as_deref())?,
+                        seal(clip.thumb_png.as_deref())?,
+                        r.get::<_, i64>(4).map_err(fail)?,
+                        r.get::<_, i64>(5).map_err(fail)?,
+                        clip.content_hash(self.key),
+                        r.get::<_, i64>(7).map_err(fail)?,
+                        r.get::<_, i64>(8).map_err(fail)?,
+                        r.get::<_, i64>(9).map_err(fail)?,
+                        r.get::<_, i64>(10).map_err(fail)?,
+                    ])
+                    .map_err(fail)?;
+            }
+        }
+        tx.execute_batch("DROP TABLE clips_v1;").map_err(fail)?;
+        tx.commit().map_err(fail)?;
+        // The plain text is still in the WAL and in free pages: fold the WAL in, then rewrite.
+        self.db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);").map_err(fail)?;
+        Ok(())
+    }
+
+    /// Adds `clip`, or moves the same content to the top (with the new source and formatting).
     pub fn add(&self, clip: &NewClip) -> Result<Added, String> {
         let now = now_ms();
-        let hash = clip.content_hash();
+        let hash = clip.content_hash(self.key);
         let existing: Option<i64> =
             self.db.query_row("SELECT id FROM clips WHERE hash = ?1", [hash], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
         if let Some(id) = existing {
-            self.db
-                .execute("UPDATE clips SET used = ?1, source = CASE WHEN ?2 = '' THEN source ELSE ?2 END WHERE id = ?3", params![now, clip.source, id])
-                .map_err(|e| e.to_string())?;
+            self.db.execute("UPDATE clips SET used = ?1 WHERE id = ?2", params![now, id]).map_err(|e| e.to_string())?;
+            if !clip.source.is_empty() {
+                self.db.execute("UPDATE clips SET body = ?1 WHERE id = ?2", params![seal_body(&clip.source, &clip.text)?, id]).map_err(|e| e.to_string())?;
+                self.bodies.borrow_mut().remove(&id);
+            }
+            if clip.kind == Kind::Text {
+                self.db
+                    .execute("UPDATE clips SET html = ?1, rtf = ?2 WHERE id = ?3", params![seal(clip.html.as_deref())?, seal(clip.rtf.as_deref())?, id])
+                    .map_err(|e| e.to_string())?;
+            }
             return Ok(Added::Again(id));
         }
         self.db
             .execute(
-                "INSERT INTO clips (kind, text, image, thumb, width, height, hash, source, created, used)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
-                params![clip.kind.code(), clip.text, clip.image_png, clip.thumb_png, clip.width, clip.height, hash, clip.source, now],
+                "INSERT INTO clips (kind, body, image, thumb, html, rtf, width, height, hash, created, used)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+                params![
+                    clip.kind.code(),
+                    seal_body(&clip.source, &clip.text)?,
+                    seal(clip.image_png.as_deref())?,
+                    seal(clip.thumb_png.as_deref())?,
+                    seal(clip.html.as_deref())?,
+                    seal(clip.rtf.as_deref())?,
+                    clip.width,
+                    clip.height,
+                    hash,
+                    now
+                ],
             )
             .map_err(|e| e.to_string())?;
         Ok(Added::New(self.db.last_insert_rowid()))
@@ -115,19 +280,31 @@ impl Store {
     pub fn list(&self, limit: usize) -> Vec<Clip> {
         let sql = format!("SELECT {COLUMNS} FROM clips ORDER BY pinned DESC, used DESC, id DESC LIMIT ?1");
         let Ok(mut stmt) = self.db.prepare(&sql) else { return Vec::new() };
-        stmt.query_map([limit as i64], row_to_clip).map(|rows| rows.flatten().collect()).unwrap_or_default()
+        stmt.query_map([limit as i64], |r| row_to_clip(r, &self.bodies)).map(|rows| rows.flatten().flatten().collect()).unwrap_or_default()
     }
 
     pub fn get(&self, id: i64) -> Option<Clip> {
-        self.db.query_row(&format!("SELECT {COLUMNS} FROM clips WHERE id = ?1"), [id], row_to_clip).optional().ok().flatten()
+        self.db.query_row(&format!("SELECT {COLUMNS} FROM clips WHERE id = ?1"), [id], |r| row_to_clip(r, &self.bodies)).optional().ok().flatten().flatten()
+    }
+
+    /// A sealed column of one clip, decrypted.
+    fn column(&self, column: &str, id: i64) -> Option<Vec<u8>> {
+        let sealed: Option<Vec<u8>> =
+            self.db.query_row(&format!("SELECT {column} FROM clips WHERE id = ?1"), [id], |r| r.get(0)).optional().ok().flatten().flatten();
+        sealed.and_then(|s| unprotect(&s).ok())
     }
 
     pub fn image_png(&self, id: i64) -> Option<Vec<u8>> {
-        self.db.query_row("SELECT image FROM clips WHERE id = ?1", [id], |r| r.get(0)).optional().ok().flatten().flatten()
+        self.column("image", id)
     }
 
     pub fn thumb_png(&self, id: i64) -> Option<Vec<u8>> {
-        self.db.query_row("SELECT thumb FROM clips WHERE id = ?1", [id], |r| r.get(0)).optional().ok().flatten().flatten()
+        self.column("thumb", id)
+    }
+
+    /// The clip's formatted versions: HTML (``HTML Format``) and RTF, as copied.
+    pub fn formatting(&self, id: i64) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+        (self.column("html", id), self.column("rtf", id))
     }
 
     /// The clip was pasted: it moves to the top and counts one more use.
@@ -141,25 +318,39 @@ impl Store {
 
     pub fn delete(&self, id: i64) {
         let _ = self.db.execute("DELETE FROM clips WHERE id = ?1", [id]);
+        self.bodies.borrow_mut().remove(&id);
     }
 
     /// Deletes everything that isn't pinned.
     pub fn clear_unpinned(&self) -> usize {
-        self.db.execute("DELETE FROM clips WHERE pinned = 0", []).unwrap_or(0)
+        let deleted = self.db.execute("DELETE FROM clips WHERE pinned = 0", []).unwrap_or(0);
+        self.forget_deleted();
+        deleted
     }
 
     /// Keeps the `keep` most recently used unpinned clips and deletes the rest. Pinned clips
     /// are never deleted.
     pub fn prune(&self, keep: usize) -> usize {
-        self.db
+        let deleted = self
+            .db
             .execute(
                 "DELETE FROM clips WHERE pinned = 0 AND id NOT IN
                  (SELECT id FROM clips WHERE pinned = 0 ORDER BY used DESC, id DESC LIMIT ?1)",
                 [keep as i64],
             )
-            .unwrap_or(0)
+            .unwrap_or(0);
+        if deleted > 0 {
+            self.forget_deleted();
+        }
+        deleted
     }
 
+    /// Drops the cached text of clips no longer in the history.
+    fn forget_deleted(&self) {
+        let Ok(mut stmt) = self.db.prepare("SELECT id FROM clips") else { return };
+        let ids: std::collections::HashSet<i64> = stmt.query_map([], |r| r.get(0)).map(|rows| rows.flatten().collect()).unwrap_or_default();
+        self.bodies.borrow_mut().retain(|id, _| ids.contains(id));
+    }
     pub fn count(&self) -> usize {
         self.db.query_row("SELECT COUNT(*) FROM clips", [], |r| r.get::<_, i64>(0)).unwrap_or(0) as usize
     }
@@ -172,6 +363,12 @@ mod tests {
     fn wait() {
         // `used` has millisecond resolution; keep orders unambiguous.
         std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+
+    fn tempdir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join("clipmark-tests").join(format!("{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
     }
 
     #[test]
@@ -231,6 +428,8 @@ mod tests {
             width: 30,
             height: 20,
             source: "mspaint.exe".into(),
+            html: None,
+            rtf: None,
         };
         let id = s.add(&clip).unwrap().id();
         assert_eq!(s.image_png(id), Some(vec![1, 2, 3]));
@@ -243,9 +442,92 @@ mod tests {
     }
 
     #[test]
-    fn a_file_database_reopens_with_its_clips() {
-        let dir = std::env::temp_dir().join("clipmark-tests").join(format!("{}", std::process::id()));
+    fn formatting_is_kept_and_follows_the_latest_copy() {
+        let s = Store::open_in_memory();
+        let html = b"Version:0.9\r\n<b>bold</b>".to_vec();
+        let id = s.add(&NewClip::text("bold", "WINWORD.EXE").with_formatting(Some(html.clone()), Some(b"{\\rtf1 x}".to_vec()))).unwrap().id();
+        assert!(s.get(id).unwrap().formatted);
+        assert_eq!(s.formatting(id), (Some(html), Some(b"{\\rtf1 x}".to_vec())));
+        // The same text copied again as plain text: same clip, now without formatting.
+        assert_eq!(s.add(&NewClip::text("bold", "notepad.exe")).unwrap(), Added::Again(id));
+        assert!(!s.get(id).unwrap().formatted);
+        assert_eq!(s.formatting(id), (None, None));
+    }
+
+    #[test]
+    fn nothing_copied_is_readable_in_the_file() {
+        let dir = tempdir("sealed");
+        let path = dir.join("history.db");
+        {
+            let s = Store::open(&path).unwrap();
+            s.add(&NewClip::text("TopSecretPhrase", "SecretApp.exe").with_formatting(Some(b"<i>TopSecretPhrase</i>".to_vec()), None))
+                .unwrap();
+        }
+        let bytes = [std::fs::read(&path).unwrap(), std::fs::read(path.with_extension("db-wal")).unwrap_or_default()].concat();
+        for needle in [&b"TopSecretPhrase"[..], b"SecretApp"] {
+            assert!(!bytes.windows(needle.len()).any(|w| w == needle), "{} is in the file", String::from_utf8_lossy(needle));
+        }
+        let s = Store::open(&path).unwrap();
+        assert_eq!(s.list(5)[0].text, "TopSecretPhrase", "and it reads back");
+        assert_eq!(s.add(&NewClip::text("TopSecretPhrase", "")).unwrap(), Added::Again(s.list(5)[0].id), "the key survives reopening");
+        drop(s);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_first_version_history_is_encrypted_in_place() {
+        let dir = tempdir("upgrade");
+        let path = dir.join("history.db");
+        std::fs::create_dir_all(&dir).unwrap();
+        {
+            // Clipmark's first schema, with a pinned text clip and an image.
+            let db = Connection::open(&path).unwrap();
+            db.execute_batch(
+                "CREATE TABLE clips (id INTEGER PRIMARY KEY, kind INTEGER NOT NULL, text TEXT NOT NULL, image BLOB, thumb BLOB,
+                 width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0, hash INTEGER NOT NULL UNIQUE,
+                 source TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, used INTEGER NOT NULL,
+                 uses INTEGER NOT NULL DEFAULT 0, pinned INTEGER NOT NULL DEFAULT 0);
+                 CREATE INDEX clips_by_use ON clips (pinned, used);
+                 INSERT INTO clips (kind, text, hash, source, created, used, uses, pinned)
+                     VALUES (0, 'OldPlainSecret', 11, 'OldApp.exe', 1, 5, 2, 1);
+                 INSERT INTO clips (kind, text, image, thumb, width, height, hash, created, used)
+                     VALUES (1, '', x'0102', x'03', 30, 20, 12, 2, 4);",
+            )
+            .unwrap();
+        }
+        let s = Store::open(&path).unwrap();
+        let list = s.list(10);
+        assert_eq!(list.len(), 2);
+        assert_eq!((list[0].text.as_str(), list[0].source.as_str(), list[0].pinned, list[0].uses), ("OldPlainSecret", "OldApp.exe", true, 2));
+        assert_eq!((list[1].kind, list[1].width, list[1].height), (Kind::Image, 30, 20));
+        assert_eq!(s.image_png(list[1].id), Some(vec![1, 2]));
+        assert_eq!(s.add(&NewClip::text("OldPlainSecret", "")).unwrap(), Added::Again(list[0].id), "rehashed with the new key");
+        drop(s);
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(!bytes.windows(14).any(|w| w == b"OldPlainSecret"), "no plain text left after the rewrite");
+        assert_eq!(Store::open(&path).unwrap().list(10).len(), 2, "opening again changes nothing");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// How long listing a full history takes (each clip is one decryption). Run by hand:
+    /// `cargo test -p clipmark --release -- --ignored listing_a_full_history`.
+    #[test]
+    #[ignore = "a timing, not a check"]
+    fn listing_a_full_history() {
+        let s = Store::open_in_memory();
+        for i in 0..1500 {
+            s.add(&NewClip::text(format!("clip number {i} with a line of ordinary text in it"), "notepad.exe")).unwrap();
+        }
+        let start = std::time::Instant::now();
+        let n = s.list(2000).len();
+        println!("LIST {n} clips in {} ms", start.elapsed().as_millis());
+        let again = std::time::Instant::now();
+        s.list(2000);
+        println!("AGAIN in {} ms", again.elapsed().as_millis());
+    }
+    #[test]
+    fn a_file_database_reopens_with_its_clips() {
+        let dir = tempdir("reopen");
         let path = dir.join("nested").join("history.db");
         Store::open(&path).unwrap().add(&NewClip::text("kept", "")).unwrap();
         assert_eq!(Store::open(&path).unwrap().list(5)[0].text, "kept");

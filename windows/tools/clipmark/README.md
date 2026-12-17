@@ -23,8 +23,8 @@ Press **Ctrl+Alt+V** in any app. The history opens in the middle of the screen t
 |---|---|
 | Type | Search. Words match anywhere; letters in order match too (`gcm` finds "git commit -m") |
 | Up, Down, Page Up, Page Down | Move the selection |
-| Enter | Paste into the app you were in |
-| Shift+Enter | Paste as plain text (files paste as their paths) |
+| Enter | Paste into the app you were in, with its formatting (bold, links, tables) if it was copied with some |
+| Shift+Enter | Paste as plain text: no formatting, and files paste as their paths |
 | Ctrl+1 to Ctrl+9 | Paste that row |
 | Ctrl+P | Pin or unpin. Pinned clips stay at the top and are never deleted |
 | Shift+Delete | Delete the clip |
@@ -44,7 +44,7 @@ Double-clicking a row pastes it. The history closes when you click elsewhere.
 
 ## What it keeps, and what it doesn't
 
-- Text, images (as PNG, up to 20 MB) and file lists. When an app offers several, files win over text, and text over a picture (Office and browsers add a picture of copied text).
+- Text (with its formatting, HTML and RTF, when the app offered it: the row says **formatted**), images (as PNG, up to 20 MB) and file lists. When an app offers several, files win over text, and text over a picture (Office and browsers add a picture of copied text).
 - Copying the same thing again moves it to the top instead of adding it twice.
 - The 500 most recent unpinned clips are kept (change it in Settings); pinned clips are always kept.
 - **Never kept:** content an app marks as private (`ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore`, or `CanIncludeInClipboardHistory` = 0, which password managers set), copies from the ignored apps (KeePass, KeePassXC, 1Password, Bitwarden, Dashlane, LastPass by default), anything copied while paused or while Clipmark is off, and Clipmark's own pastes.
@@ -52,7 +52,7 @@ Double-clicking a row pastes it. The history closes when you click elsewhere.
 
 ## Files
 
-- History: `%LOCALAPPDATA%\Clipmark\history.db` (SQLite; local to this PC because it can hold large images). It isn't encrypted yet.
+- History: `%LOCALAPPDATA%\Clipmark\history.db` (SQLite; local to this PC because it can hold large images). **Encrypted** for your Windows account (DPAPI): the text, the app it came from, images and formatting can only be read by you, signed in on this PC. A copy of the file on its own shows nothing that was copied; readable are only when clips were made, image sizes, use counts and pins. Deleted clips are overwritten. A history from Clipmark's first version (plain text) is encrypted the first time Drawer opens it, and the file is rewritten so no plain text is left.
 - Settings: `%APPDATA%\Clipmark\settings.json`, written by Drawer's Settings window. Fields: `shortcut` (`vk` virtual-key code and `mods`: 1 Alt, 2 Ctrl, 4 Shift, 8 Win; `null` for none), `winV`, `maxClips`, `maxImageMb`, `paused`, `hideFromCapture`, `ignoredApps`.
 - Start at sign-in is Drawer's (a `Drawer` value under `HKCU\...\Run`).
 
@@ -81,9 +81,8 @@ Drawer (`windows/drawer`) runs it: the event loop, the tray icon, Settings and s
 
 ## Known limits
 
-- Text is kept as plain text only (no formatting from HTML or RTF yet), so Enter and Shift+Enter paste the same for text.
 - Pasting into an app running as administrator doesn't work unless Drawer runs as administrator too (Windows blocks typing into it). The clip is still on the clipboard: press Ctrl+V yourself.
-- The history isn't encrypted on disk.
+- If you reset your Windows password from outside (not by changing it while signed in), Windows may no longer decrypt the history; it then shows as empty. A Microsoft account or a normal password change keeps it.
 
 ## First-run checklist
 
@@ -93,6 +92,8 @@ Not yet checked by hand, because it needs a person at the keyboard. Run `windows
 - [ ] Ctrl+Alt+V opens the history in the middle of the screen, on the monitor the pointer is on.
 - [ ] Enter pastes into Notepad, Word, a browser text box and VS Code; Ctrl+3 pastes the third row.
 - [ ] Enter on a copied file list pastes the files in Explorer; Shift+Enter pastes their paths into Notepad.
+- [ ] Copy bold text with a link from Word or a web page: the row says formatted; Enter into Word or Outlook keeps the bold and the link; Shift+Enter pastes it plain.
+- [ ] The existing history from before still shows after the update (it's encrypted on first open), and searching `history.db` in a hex viewer or Notepad for a word you copied finds nothing.
 - [ ] A pasted image appears in Paint and in a chat app.
 - [ ] Copying in KeePassXC (or another password manager) adds nothing.
 - [ ] Pause (tray or Settings) stops new clips; Clear keeps pinned ones; a smaller Clips to keep deletes the oldest.

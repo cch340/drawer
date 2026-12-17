@@ -4,13 +4,26 @@
 use crate::capture::OWN_MARKER;
 use crate::model::{Clip, Kind};
 use crate::store::Store;
-use drawer_win::clipboard::{self, Data};
+use drawer_win::clipboard::{self, Data, HTML_FORMAT, RTF_FORMAT};
 
-/// Puts `clip` on the clipboard. `plain` keeps only text: files become their paths, and an
-/// image can't be pasted as text.
+/// Puts `clip` on the clipboard. Text goes on with its formatting (HTML, RTF) when it was
+/// copied with some, so Word or an email keeps the bold and the links. `plain` keeps only
+/// text: no formatting, files become their paths, and an image can't be pasted as text.
 pub fn put_on_clipboard(store: &Store, clip: &Clip, plain: bool) -> Result<(), String> {
     match clip.kind {
-        Kind::Text => clipboard::write(&[Data::Text(&clip.text), Data::Marker(OWN_MARKER)]),
+        Kind::Text if plain || !clip.formatted => clipboard::write(&[Data::Text(&clip.text), Data::Marker(OWN_MARKER)]),
+        Kind::Text => {
+            let (html, rtf) = store.formatting(clip.id);
+            let mut items = vec![Data::Text(&clip.text)];
+            if let Some(html) = &html {
+                items.push(Data::Named(HTML_FORMAT, html));
+            }
+            if let Some(rtf) = &rtf {
+                items.push(Data::Named(RTF_FORMAT, rtf));
+            }
+            items.push(Data::Marker(OWN_MARKER));
+            clipboard::write(&items)
+        }
         Kind::Files if plain => clipboard::write(&[Data::Text(&clip.text), Data::Marker(OWN_MARKER)]),
         Kind::Files => {
             let files = clip.files();
