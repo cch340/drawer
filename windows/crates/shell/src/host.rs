@@ -492,6 +492,15 @@ impl<A: HostApp> Host<A> {
         content.downcast_mut::<T>()
     }
 
+    /// Styles every open window again (after the appearance changed: theme or accent) and
+    /// redraws it.
+    pub fn restyle(&self) {
+        for h in self.windows.values() {
+            crate::theme::apply_style(&h.ctx);
+            h.window.request_redraw();
+        }
+    }
+
     pub fn request_repaint(&self, id: WindowId) {
         if let Some(h) = self.windows.get(&id) {
             h.window.request_redraw();

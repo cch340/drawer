@@ -1,10 +1,17 @@
-//! Cropmark's look: process-ink magenta as the one accent, and printer's crop marks wherever
-//! something is being framed. Port of the Mac `Brand.swift`.
+//! Cropmark's look: one accent color (Drawer's, magenta unless changed in Settings ›
+//! Appearance), and printer's crop marks wherever something is being framed. Port of the Mac
+//! `Brand.swift`.
 
 use egui::{Color32, Pos2, Rect};
 
-/// Process-ink magenta, #E0218A. Keep it for the one primary or selected thing in each place.
+/// Process-ink magenta, #E0218A: Cropmark's own color (the default accent, and the harness's
+/// test color).
 pub const MAGENTA: Color32 = Color32::from_rgb(0xE0, 0x21, 0x8A);
+
+/// The accent, for the one primary or selected thing in each place.
+pub fn accent() -> Color32 {
+    drawer_shell::theme::accent()
+}
 
 /// Printer's crop marks: short lines just outside each corner, continuing the edges.
 pub fn crop_marks_segments(rect: Rect, length: f32, gap: f32) -> [(Pos2, Pos2); 8] {

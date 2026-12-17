@@ -10,7 +10,8 @@
 //! Clicking a row selects it; double-clicking pastes it. The popup hides when it loses focus.
 
 use crate::events::ClipEvent;
-use crate::host::{CYAN, ClipCtx, Clipmark, UiWindow};
+use crate::host::{ClipCtx, Clipmark, UiWindow};
+use drawer_shell::theme::accent;
 use crate::model::{Clip, Kind, TextKind, age, now_ms};
 use crate::search::{Query, search};
 use drawer_shell::theme::ICON_FAMILY;
@@ -350,7 +351,7 @@ impl Popup {
         let selected = row == self.selected;
         let inner = rect.shrink2(vec2(2.0, 2.0));
         if selected {
-            p.rect(inner, 6.0, CYAN.linear_multiply(if dark { 0.35 } else { 0.18 }), Stroke::new(1.0, CYAN), egui::StrokeKind::Inside);
+            p.rect(inner, 6.0, accent().linear_multiply(if dark { 0.35 } else { 0.18 }), Stroke::new(1.0, accent()), egui::StrokeKind::Inside);
         } else if hovered {
             p.rect_filled(inner, 6.0, visuals.widgets.hovered.weak_bg_fill);
         }
@@ -375,7 +376,7 @@ impl Popup {
                 p.rect(swatch, 6.0, Color32::from_rgb(r, g, b), Stroke::new(1.0, weak), egui::StrokeKind::Inside);
             }
             _ => {
-                p.text(lead.center(), Align2::CENTER_CENTER, glyph_for(clip).to_string(), icon_font(18.0), if selected { CYAN } else { weak });
+                p.text(lead.center(), Align2::CENTER_CENTER, glyph_for(clip).to_string(), icon_font(18.0), if selected { accent() } else { weak });
             }
         }
         x = lead.right() + 10.0;
@@ -386,7 +387,7 @@ impl Popup {
         let info = one_line(&p, &info_line(clip, now), FontId::proportional(11.5), weak, width);
         p.galley(pos2(x, inner.top() + 27.0), info, weak);
         if clip.pinned {
-            p.text(pos2(inner.right() - 16.0, inner.center().y), Align2::CENTER_CENTER, glyph::PIN.to_string(), icon_font(14.0), CYAN);
+            p.text(pos2(inner.right() - 16.0, inner.center().y), Align2::CENTER_CENTER, glyph::PIN.to_string(), icon_font(14.0), accent());
         }
     }
 

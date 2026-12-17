@@ -5,7 +5,7 @@
 
 use super::canvas::Canvas;
 use crate::annotations::model::{PALETTE, StrokeSize, Tool};
-use crate::ui::brand::MAGENTA;
+use crate::ui::brand::accent;
 use crate::ui::theme::ICON_FAMILY;
 use egui::color_picker::{Alpha, color_picker_color32};
 use egui::{Align2, Color32, FontFamily, FontId, Id, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
@@ -108,7 +108,7 @@ fn tool_button(ui: &mut egui::Ui, canvas: &mut Canvas, tool: Tool, hint: &mut Op
     let selected = canvas.tool == tool;
     let visuals = ui.visuals().clone();
     if selected {
-        ui.painter().rect_filled(rect, 8.0, MAGENTA);
+        ui.painter().rect_filled(rect, 8.0, accent());
     } else if response.hovered() {
         ui.painter().rect_filled(rect, 8.0, visuals.widgets.hovered.weak_bg_fill);
     }
@@ -123,7 +123,7 @@ fn tool_button(ui: &mut egui::Ui, canvas: &mut Canvas, tool: Tool, hint: &mut Op
     }
 }
 
-/// A ring around the chosen color, in the text color (magenta is for the tool).
+/// A ring around the chosen color, in the text color (the accent is for the tool).
 fn chosen_ring(ui: &egui::Ui, center: Pos2) {
     ui.painter().circle_stroke(center, 8.75, Stroke::new(1.5, ui.visuals().text_color()));
 }

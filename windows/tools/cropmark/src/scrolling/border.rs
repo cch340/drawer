@@ -1,5 +1,5 @@
 //! The border drawn around a scrolling capture's area: a dashed edge exactly on the area's
-//! boundary and magenta crop marks just outside its corners. Everything else is transparent,
+//! boundary and accent-colored crop marks just outside its corners. Everything else is transparent,
 //! so it sits in a click-through layered window. Port of the Mac `CaptureAreaView`.
 
 use tiny_skia::{Color, LineCap, Paint, PathBuilder, Pixmap, Rect, Stroke, StrokeDash, Transform};
@@ -24,7 +24,8 @@ pub fn render_border(area: (u32, u32), scale: f32) -> Pixmap {
     };
     let halo = paint(Color::from_rgba8(0, 0, 0, 115));
     let white = paint(Color::from_rgba8(255, 255, 255, 235));
-    let magenta = paint(Color::from_rgba8(0xE0, 0x21, 0x8A, 255));
+    let a = crate::ui::brand::accent();
+    let ink = paint(Color::from_rgba8(a.r(), a.g(), a.b(), 255));
     let Some(rect) = Rect::from_xywh(m as f32, m as f32, area.0 as f32, area.1 as f32) else { return pm };
 
     // The edge, centred on the area's boundary: a dark line under a dashed white one.
@@ -40,7 +41,7 @@ pub fn render_border(area: (u32, u32), scale: f32) -> Pixmap {
         let width = 2.5 * scale;
         let round = |w: f32| Stroke { width: w, line_cap: LineCap::Round, ..Default::default() };
         pm.stroke_path(&marks, &halo, &round(width + 2.0), Transform::identity(), None);
-        pm.stroke_path(&marks, &magenta, &round(width), Transform::identity(), None);
+        pm.stroke_path(&marks, &ink, &round(width), Transform::identity(), None);
     }
     pm
 }

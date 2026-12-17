@@ -94,7 +94,7 @@ impl HostApp for DrawerUi {
 }
 
 fn install_style(ctx: &egui::Context) {
-    drawer_shell::theme::install(ctx, crate::icon::ACCENT);
+    drawer_shell::theme::install(ctx);
 }
 
 pub fn new_host(proxy: Proxy<ShellEvent>, pool: GpuPool) -> Host {

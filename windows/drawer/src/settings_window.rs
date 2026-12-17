@@ -1,21 +1,22 @@
-//! Drawer's Settings window: General (sign-in, which tools are on), Capture (Cropmark),
-//! Clipboard (Clipmark), Shortcuts (every tool's, with the recorder), About.
+//! Drawer's Settings window: General (sign-in, which tools are on), Appearance (theme and
+//! accent, for every tool), Cropmark, Clipmark, Shortcuts (every tool's, with the recorder),
+//! About.
 //!
-//! Layout follows Cropmark's Mac Settings: grouped cards on a plain background. Each page's
-//! switches use its tool's color (Cropmark magenta, Clipmark cyan, Drawer indigo). The width
-//! is fixed; the height follows the page.
+//! Layout follows Cropmark's Mac Settings: grouped cards on a plain background, the accent
+//! only on switches, radio buttons and the shortcut being recorded. The width is fixed; the
+//! height follows the page.
 
 use crate::events::ShellEvent;
 use crate::host::{DrawerCtx, DrawerUi, UiWindow};
 use clipmark::app::HistoryKey;
-use clipmark::host::CYAN;
 use clipmark::settings::{DEFAULT_SHORTCUT, MAX_CLIPS_CHOICES, WIN_V};
 use cropmark::app::commands::Command;
 use cropmark::settings::AfterCapture;
 use cropmark::settings::shortcuts::{PRINT_SCREEN_WARNING, Shortcut, shortcut_warning};
-use cropmark::ui::brand::MAGENTA;
 use drawer_shell::Proxy;
+use crate::settings::AccentChoice;
 use drawer_shell::recorder::{Recorded, Recorder, RecorderResult};
+use drawer_shell::theme::{ThemeChoice, accent};
 use drawer_shell::widgets::{card, heading, note, radio_row, switch, switch_row};
 use egui::{Align, Color32, Layout, RichText, Stroke, Ui, vec2};
 use std::path::PathBuf;
@@ -29,20 +30,22 @@ const ORANGE: Color32 = Color32::from_rgb(0xE6, 0x7E, 0x22);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
     General,
-    Capture,
-    Clipboard,
+    Appearance,
+    Cropmark,
+    Clipmark,
     Shortcuts,
     About,
 }
 
 impl Page {
-    pub const ALL: [Page; 5] = [Page::General, Page::Capture, Page::Clipboard, Page::Shortcuts, Page::About];
+    pub const ALL: [Page; 6] = [Page::General, Page::Appearance, Page::Cropmark, Page::Clipmark, Page::Shortcuts, Page::About];
 
     pub fn title(self) -> &'static str {
         match self {
             Page::General => "General",
-            Page::Capture => "Capture",
-            Page::Clipboard => "Clipboard",
+            Page::Appearance => "Appearance",
+            Page::Cropmark => "Cropmark",
+            Page::Clipmark => "Clipmark",
             Page::Shortcuts => "Shortcuts",
             Page::About => "About",
         }
@@ -53,8 +56,9 @@ impl Page {
     pub fn initial_height(self) -> f32 {
         match self {
             Page::General => 300.0,
-            Page::Capture => 500.0,
-            Page::Clipboard => 600.0,
+            Page::Appearance => 330.0,
+            Page::Cropmark => 500.0,
+            Page::Clipmark => 600.0,
             Page::Shortcuts => 520.0,
             Page::About => 330.0,
         }
@@ -63,8 +67,8 @@ impl Page {
     /// Whether the page is shown: a tool's page only while that tool is on.
     pub fn shown(self, cropmark: bool, clipmark: bool) -> bool {
         match self {
-            Page::Capture => cropmark,
-            Page::Clipboard => clipmark,
+            Page::Cropmark => cropmark,
+            Page::Clipmark => clipmark,
             _ => true,
         }
     }
@@ -78,14 +82,6 @@ pub enum Row {
     Clipmark,
 }
 
-impl Row {
-    fn accent(self) -> Color32 {
-        match self {
-            Row::Cropmark(_) => MAGENTA,
-            Row::Clipmark => CYAN,
-        }
-    }
-}
 
 /// Records `s` for `row`, taking the same combination away from any other row (in either
 /// tool), as Cropmark always did between its own commands.
@@ -228,7 +224,7 @@ impl SettingsWindow {
                 let fill = if selected { ui.visuals().widgets.hovered.weak_bg_fill } else { Color32::TRANSPARENT };
                 let text = RichText::new(page.title()).size(14.0);
                 let text = if selected { text.strong() } else { text };
-                let button = egui::Button::new(text).fill(fill).stroke(Stroke::NONE).min_size(vec2(84.0, 28.0));
+                let button = egui::Button::new(text).fill(fill).stroke(Stroke::NONE).min_size(vec2(72.0, 28.0));
                 if ui.add(button).clicked() {
                     self.set_page(page);
                 }
@@ -243,10 +239,9 @@ impl SettingsWindow {
     }
 
     fn general(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
-        let accent = crate::icon::ACCENT;
         card(ui, |ui| {
             let mut login = app.tools.login.get();
-            if switch_row(ui, "Open at login", &mut login, accent)
+            if switch_row(ui, "Open at login", &mut login, accent())
                 && let Err(e) = app.tools.login.set(login)
             {
                 self.problem = Some(format!("Couldn't change Open at login: {e}"));
@@ -256,12 +251,12 @@ impl SettingsWindow {
         heading(ui, "Tools");
         card(ui, |ui| {
             let mut crop = app.tools.settings.cropmark;
-            if tool_row(ui, "Cropmark", "Screenshots and markup", &mut crop, MAGENTA) {
+            if tool_row(ui, "Cropmark", "Screenshots and markup", &mut crop, accent()) {
                 app.tools.set_cropmark_enabled(crop);
             }
             ui.separator();
             let mut clip = app.tools.settings.clipmark;
-            if tool_row(ui, "Clipmark", "Clipboard history", &mut clip, CYAN) {
+            if tool_row(ui, "Clipmark", "Clipboard history", &mut clip, accent()) {
                 app.tools.set_clipmark_enabled(clip);
             }
         });
@@ -269,12 +264,41 @@ impl SettingsWindow {
         self.problem_line(ui);
     }
 
+    fn appearance(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
+        let settings = &mut app.tools.settings;
+        heading(ui, "Theme");
+        card(ui, |ui| {
+            for (choice, title) in [(ThemeChoice::System, "Use Windows' setting"), (ThemeChoice::Light, "Light"), (ThemeChoice::Dark, "Dark")] {
+                if radio_row(ui, title, settings.theme == choice, accent()) {
+                    settings.theme = choice;
+                }
+            }
+        });
+        ui.add_space(10.0);
+        heading(ui, "Accent color");
+        card(ui, |ui| {
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
+                for choice in AccentChoice::ALL {
+                    if swatch(ui, choice, settings.accent == choice) {
+                        settings.accent = choice;
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            ui.label(RichText::new(settings.accent.title()).size(12.0).weak());
+            ui.add_space(2.0);
+        });
+        note(ui, "Every tool uses this color for switches, selections and the shortcut being recorded. Annotation colors in the editor don't change.");
+    }
+
     fn capture(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
         let settings = app.tools.cropmark.settings_mut();
         heading(ui, "After capturing");
         card(ui, |ui| {
             for option in AfterCapture::ALL {
-                if radio_row(ui, option.title(), settings.after_capture == option, MAGENTA) {
+                if radio_row(ui, option.title(), settings.after_capture == option, accent()) {
                     settings.after_capture = option;
                 }
             }
@@ -283,9 +307,9 @@ impl SettingsWindow {
         ui.add_space(10.0);
         heading(ui, "Options");
         card(ui, |ui| {
-            switch_row(ui, "Play shutter sound", &mut settings.play_sound, MAGENTA);
+            switch_row(ui, "Play shutter sound", &mut settings.play_sound, accent());
             ui.separator();
-            switch_row(ui, "Close the editor after copying", &mut settings.close_editor_after_copy, MAGENTA);
+            switch_row(ui, "Close the editor after copying", &mut settings.close_editor_after_copy, accent());
         });
         ui.add_space(10.0);
         heading(ui, "Save folder");
@@ -311,11 +335,11 @@ impl SettingsWindow {
         let clipmark = &mut app.tools.clipmark;
         card(ui, |ui| {
             let mut keep = !clipmark.settings().paused;
-            if switch_row(ui, "Keep clipboard history", &mut keep, CYAN) {
+            if switch_row(ui, "Keep clipboard history", &mut keep, accent()) {
                 clipmark.settings_mut().paused = !keep;
             }
             ui.separator();
-            switch_row(ui, "Hide from screenshots and screen sharing", &mut clipmark.settings_mut().hide_from_capture, CYAN);
+            switch_row(ui, "Hide from screenshots and screen sharing", &mut clipmark.settings_mut().hide_from_capture, accent());
         });
         note(ui, "Hidden, the history shows as a blank area in screenshots, recordings and shared screens (Teams, Zoom, Meet, Discord). You still see it.");
         ui.add_space(10.0);
@@ -410,7 +434,7 @@ impl SettingsWindow {
                 }
                 ui.separator();
                 let mut win_v = clipmark.settings().win_v;
-                if switch_row(ui, "Win+V opens it too", &mut win_v, CYAN) {
+                if switch_row(ui, "Win+V opens it too", &mut win_v, accent()) {
                     match app.tools.clipmark.set_win_v(win_v) {
                         Ok(()) => self.win_v_turned_off = !win_v,
                         Err(e) => self.problem = Some(format!("Couldn't change Win+V: {e}")),
@@ -481,7 +505,7 @@ impl SettingsWindow {
                 let text = if recording { "Type shortcut…".to_string() } else { shortcut.map_or("None".to_string(), |s| s.display()) };
                 let mut button = egui::Button::new(text).min_size(vec2(button_width, 26.0));
                 if recording {
-                    button = button.stroke(Stroke::new(1.5, row.accent()));
+                    button = button.stroke(Stroke::new(1.5, accent()));
                 }
                 clicked = ui.add(button).clicked();
             });
@@ -506,8 +530,8 @@ impl SettingsWindow {
             ui.label(RichText::new("Drawer").size(24.0).strong());
             ui.label(RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).weak());
             ui.add_space(8.0);
-            ui.label(RichText::new("Cropmark: screenshots and markup").color(MAGENTA));
-            ui.label(RichText::new("Clipmark: clipboard history").color(CYAN));
+            ui.label("Cropmark: screenshots and markup");
+            ui.label("Clipmark: clipboard history");
             ui.add_space(12.0);
         });
     }
@@ -527,8 +551,9 @@ impl UiWindow<DrawerUi> for SettingsWindow {
                 ui.add_space(10.0);
                 match self.page {
                     Page::General => self.general(ui, app),
-                    Page::Capture => self.capture(ui, app),
-                    Page::Clipboard => self.clipboard(ui, app),
+                    Page::Appearance => self.appearance(ui, app),
+                    Page::Cropmark => self.capture(ui, app),
+                    Page::Clipmark => self.clipboard(ui, app),
                     Page::Shortcuts => self.shortcuts(ui, app),
                     Page::About => self.about(ui),
                 }
@@ -581,6 +606,30 @@ impl UiWindow<DrawerUi> for SettingsWindow {
     fn gpu_reset(&mut self) {
         self.icon = None;
     }
+}
+
+/// One accent color to choose: a filled circle, ringed when chosen. Windows' accent has a
+/// small Windows-logo-like square in it. True when clicked.
+fn swatch(ui: &mut Ui, choice: AccentChoice, selected: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(30.0, 30.0), egui::Sense::click());
+    let center = rect.center();
+    let color = choice.color();
+    let p = ui.painter();
+    p.circle_filled(center, 11.0, color);
+    if selected {
+        p.circle_stroke(center, 14.0, Stroke::new(2.0, ui.visuals().text_color()));
+    }
+    if choice == AccentChoice::Windows {
+        let s = 3.2;
+        for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            let c = center + vec2(dx * (s / 2.0 + 0.6), dy * (s / 2.0 + 0.6));
+            p.rect_filled(egui::Rect::from_center_size(c, vec2(s, s)), 0.0, Color32::WHITE);
+        }
+    }
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response.on_hover_text(choice.title()).clicked()
 }
 
 /// A tool's name and what it does on the left, its switch on the right. True when clicked.
@@ -642,8 +691,8 @@ mod tests {
             assert!(!page.title().is_empty());
             assert!(page.initial_height() > 100.0);
         }
-        assert!(!Page::Capture.shown(false, true) && Page::Capture.shown(true, false));
-        assert!(!Page::Clipboard.shown(true, false) && Page::Clipboard.shown(false, true));
+        assert!(!Page::Cropmark.shown(false, true) && Page::Cropmark.shown(true, false));
+        assert!(!Page::Clipmark.shown(true, false) && Page::Clipmark.shown(false, true));
         assert!(Page::Shortcuts.shown(false, false) && Page::General.shown(false, false));
     }
 

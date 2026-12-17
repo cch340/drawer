@@ -191,6 +191,11 @@ impl App {
         self.menu_actions = tray::append_menu(menu, &shortcut);
     }
 
+    /// Styles open windows again after the appearance changed (Drawer's Settings).
+    pub fn restyle(&self) {
+        self.host.restyle();
+    }
+
     /// What Cropmark asked of Drawer since the last call.
     pub fn take_requests(&mut self) -> Vec<ToolRequest> {
         std::mem::take(&mut self.requests)

@@ -4,7 +4,7 @@
 use crate::PixelRect;
 use crate::app::events::AppEvent;
 use crate::app::host::{AppCtx, Cropmark, UiWindow};
-use crate::ui::brand::MAGENTA;
+use crate::ui::brand::accent;
 use crate::ui::theme::icon;
 use egui::{Align, Color32, Layout, RichText, Vec2};
 
@@ -123,7 +123,7 @@ impl UiWindow<Cropmark> for ScrollPanel {
         egui::CentralPanel::default().frame(frame).show(ui, |ui| {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 ui.add_space(12.0);
-                let accent = if self.status.failing() { Color32::from_rgb(0xFF, 0x95, 0x00) } else { MAGENTA };
+                let accent = if self.status.failing() { Color32::from_rgb(0xFF, 0x95, 0x00) } else { accent() };
                 let glyph = if self.status.failing() { '\u{E7BA}' } else { '\u{E74B}' };
                 ui.label(icon(glyph, 22.0).color(accent));
                 ui.add_space(4.0);
@@ -138,7 +138,7 @@ impl UiWindow<Cropmark> for ScrollPanel {
                     self.finish(false, app);
                 }
                 let done = egui::Button::new(RichText::new("Done").color(Color32::WHITE).strong())
-                    .fill(MAGENTA)
+                    .fill(crate::ui::brand::accent())
                     .min_size(Vec2::new(72.0, 32.0));
                 if ui.add(done).clicked() {
                     self.finish(true, app);

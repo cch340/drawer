@@ -15,7 +15,7 @@ use crate::app::events::AppEvent;
 use crate::app::host::{AppCtx, Cropmark, UiWindow};
 use crate::capture::screen::MonitorInfo;
 use crate::settings::Settings;
-use crate::ui::brand::{MAGENTA, paint_crop_marks, paint_hud_label};
+use crate::ui::brand::{accent, paint_crop_marks, paint_hud_label};
 use crate::ui::files::{LocalTime, screenshot_file_name};
 use crate::ui::theme::icon;
 use crate::ui::toast::{ToastContent, glyphs};
@@ -195,7 +195,7 @@ impl EditorWindow {
             canvas: Canvas::new(shot, settings.annotation_size),
             tiles: Tiles::new(size),
             proxy,
-            dark: crate::ui::theme::system_dark_mode(),
+            dark: crate::ui::theme::dark_mode(),
             hint: None,
             clean: 0,
             confirming: false,
@@ -465,7 +465,7 @@ impl EditorWindow {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let label = if copied { "Copied" } else { "Copy" };
                     let copy = Button::new((icon(glyph::COPY, 15.0).color(Color32::WHITE), RichText::new(label).color(Color32::WHITE).strong()))
-                        .fill(MAGENTA)
+                        .fill(accent())
                         .min_size(vec2(84.0, 30.0));
                     if ui.add(copy).on_hover_text("Copy to the clipboard (Ctrl+C)").clicked() {
                         actions.push(Action::Copy);
@@ -680,18 +680,18 @@ impl EditorWindow {
         painter.rect_filled(screen, 0.0, Color32::WHITE);
         self.tiles.paint(painter, view);
 
-        // The selection: a magenta outline 4 points outside its bounds, with corner handles.
+        // The selection: an accent-colored outline 4 points outside its bounds, with corner handles.
         if let Some(i) = self.canvas.selected
             && Some(i) != self.canvas.editing()
             && let Some(a) = self.canvas.state.annotations.get(i)
         {
             let r = view.image_rect_to_screen(a.bounds(app.fonts)).expand(4.0);
             let clipped = painter.with_clip_rect(screen.intersect(painter.clip_rect()));
-            clipped.rect_stroke(r, 0.0, Stroke::new(1.0, MAGENTA), StrokeKind::Middle);
+            clipped.rect_stroke(r, 0.0, Stroke::new(1.0, accent()), StrokeKind::Middle);
             for corner in [r.left_top(), r.right_top(), r.left_bottom(), r.right_bottom()] {
                 let handle = Rect::from_center_size(corner, Vec2::splat(6.0));
                 clipped.rect_filled(handle, 1.0, Color32::WHITE);
-                clipped.rect_stroke(handle, 1.0, Stroke::new(1.0, MAGENTA), StrokeKind::Inside);
+                clipped.rect_stroke(handle, 1.0, Stroke::new(1.0, accent()), StrokeKind::Inside);
             }
         }
         let keep_inside = painter.clip_rect();
@@ -704,9 +704,9 @@ impl EditorWindow {
     }
 
     /// Mac `drawMeasurements`: a dragged box with its size, or the distances from the pixel
-    /// under the pointer to where its color ends, in magenta with end ticks and labels.
+    /// under the pointer to where its color ends, in the accent color with end ticks and labels.
     fn paint_ruler(&self, painter: &Painter, view: &ViewTransform, keep_inside: Rect) {
-        let stroke = Stroke::new(1.0, MAGENTA);
+        let stroke = Stroke::new(1.0, accent());
         if let Some(m) = self.canvas.measure {
             let v = view.image_rect_to_screen(m);
             painter.rect_stroke(v, 0.0, stroke, StrokeKind::Middle);

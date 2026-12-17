@@ -204,7 +204,7 @@ impl UiWindow<Cropmark> for Hello {
             });
             ui.horizontal(|ui| {
                 let _ = ui.button("Save");
-                let copy = egui::Button::new(egui::RichText::new("Copy").color(egui::Color32::WHITE)).fill(crate::ui::brand::MAGENTA);
+                let copy = egui::Button::new(egui::RichText::new("Copy").color(egui::Color32::WHITE)).fill(crate::ui::brand::accent());
                 let _ = ui.add(copy);
             });
         });

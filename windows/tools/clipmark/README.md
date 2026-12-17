@@ -17,7 +17,7 @@ From `windows\`: `cargo test -p clipmark` for its tests, and `cargo run -p drawe
 
 ## Using it
 
-Press **Ctrl+Alt+V** in any app. The history opens below the text cursor (or the mouse pointer, in apps that don't report their cursor), with the search box ready.
+Press **Ctrl+Alt+V** in any app. The history opens in the middle of the screen the mouse pointer is on (always the same place, like Cropmark's editor), with the search box ready.
 
 | Key | Does |
 |---|---|
@@ -38,7 +38,7 @@ Double-clicking a row pastes it. The history closes when you click elsewhere.
 
 **Settings** (Drawer's Settings window):
 
-- **Clipboard:** keep clipboard history (off pauses it), hide from screenshots and screen sharing (on by default), clips to keep (100 to 5000), Clear History, and the apps whose copies are never kept.
+- **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing (on by default), clips to keep (100 to 5000), Clear History, and the apps whose copies are never kept.
 - **Shortcuts:** the history's shortcut (Ctrl+Alt+V by default; click it and press new keys), and **Win+V opens it too**. Win+V is Windows' own clipboard-history shortcut, so turning this on tells File Explorer to leave Win+V alone; that takes effect when Explorer restarts (Settings has a button) or you sign in again. Details in [windows/README.md](../../README.md#shortcuts).
 - **General:** switch Clipmark off. Off, it doesn't watch the clipboard and has no shortcut or menu items; the history is kept.
 
@@ -62,7 +62,7 @@ The harness never watches or changes the clipboard, and never touches the real h
 
 - `Drawer.exe --debug-popup [--query text] [--grab-to file.png] [--show-in-captures] [--quit-after S]` opens the popup over a sample history at 120,120 and prints `WINDOW x,y,w,h "Clipmark" SHOWN_MS n HWND h`. `--grab-to` saves an image of the popup (only Clipmark's own window can be grabbed). The sample settings hide the popup from captures, so add `--show-in-captures`, or the image is black.
 - `Drawer.exe --debug-read` reads the clipboard as it is, without changing it, and prints what Clipmark would do with it (no content is printed).
-- `Drawer.exe --debug-settings 2` shows the Clipboard page of Settings (see [windows/README.md](../../README.md#debug-flags)).
+- `Drawer.exe --debug-settings 3` shows the Clipmark page of Settings (see [windows/README.md](../../README.md#debug-flags)).
 
 ## How it's built
 
@@ -77,7 +77,7 @@ The harness never watches or changes the clipboard, and never touches the real h
 | `src/model.rs` | Clips, and what a piece of text looks like (link, email, color, path) |
 | `src/settings.rs`, `src/tray.rs`, `src/debug.rs` | Settings, Clipmark's items in Drawer's tray menu, the harness |
 
-Drawer (`windows/drawer`) runs it: the event loop, the tray icon, Settings and single instance are Drawer's. Shared code comes from `windows/crates`: the clipboard listener, reading and writing, focus and Ctrl+V, Win+V (`drawer-win`), and the egui window host and look (`drawer-shell`), with cyan as Clipmark's accent.
+Drawer (`windows/drawer`) runs it: the event loop, the tray icon, Settings and single instance are Drawer's. Shared code comes from `windows/crates`: the clipboard listener, reading and writing, focus and Ctrl+V, Win+V (`drawer-win`), and the egui window host and look (`drawer-shell`), with the accent chosen in Settings › Appearance.
 
 ## Known limits
 
@@ -90,7 +90,7 @@ Drawer (`windows/drawer`) runs it: the event loop, the tray icon, Settings and s
 Not yet checked by hand, because it needs a person at the keyboard. Run `windows\scripts\build.ps1 -Run`, then:
 
 - [ ] Copy text in Notepad, a link in a browser, an image (Snipping Tool) and files in Explorer: each appears at the top of the history.
-- [ ] Ctrl+Alt+V opens the history below the text cursor in Notepad, and near the pointer in a browser.
+- [ ] Ctrl+Alt+V opens the history in the middle of the screen, on the monitor the pointer is on.
 - [ ] Enter pastes into Notepad, Word, a browser text box and VS Code; Ctrl+3 pastes the third row.
 - [ ] Enter on a copied file list pastes the files in Explorer; Shift+Enter pastes their paths into Notepad.
 - [ ] A pasted image appears in Paint and in a chat app.

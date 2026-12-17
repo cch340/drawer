@@ -108,7 +108,7 @@ pub(crate) fn harness_tools(settings: DrawerSettings, dir: &Path) -> Tools {
 
 pub struct Drawer {
     host: Host,
-    tools: Tools,
+    pub(crate) tools: Tools,
     events: Vec<ShellEvent>,
     shell_proxy: Proxy<ShellEvent>,
     /// Receives links and launches from second copies, and theme changes.
@@ -153,6 +153,8 @@ impl Drawer {
             let _ = std::fs::remove_dir_all(&dir);
             (harness_tools_with(crop, clip, pool.clone(), DrawerSettings::default(), &dir), None)
         };
+        // Before any window is styled.
+        drawer_shell::theme::set_appearance(tools.settings.appearance());
         let message_window = live.then(|| {
             let proxy = shell_proxy.clone();
             instance::create_message_window(WINDOW_CLASS, "Drawer", move |message| {
@@ -253,6 +255,8 @@ impl Drawer {
                 if let Some(tray) = &mut self.tray {
                     tray.set_light_taskbar(registry::taskbar_is_light());
                 }
+                // Windows' light or dark mode, or its accent color, may be what windows follow.
+                self.apply_appearance();
             }
             ShellEvent::FolderChosen { window, path } => {
                 if self.host.is_open(window)
@@ -319,9 +323,21 @@ impl Drawer {
         }
     }
 
+    /// Sets the look from the settings and restyles every open window, in every tool.
+    fn apply_appearance(&mut self) {
+        let appearance = self.tools.settings.appearance();
+        if appearance == drawer_shell::theme::appearance() && self.tools.settings.theme != drawer_shell::theme::ThemeChoice::System {
+            return;
+        }
+        drawer_shell::theme::set_appearance(appearance);
+        self.host.restyle();
+        self.tools.cropmark.restyle();
+        self.tools.clipmark.restyle();
+    }
+
     fn take_requests(&mut self, el: &ActiveEventLoop) {
-        let crop = self.tools.cropmark.take_requests().into_iter().map(|r| (r, Page::Capture));
-        let clip: Vec<_> = self.tools.clipmark.take_requests().into_iter().map(|r| (r, Page::Clipboard)).collect();
+        let crop = self.tools.cropmark.take_requests().into_iter().map(|r| (r, Page::Cropmark));
+        let clip: Vec<_> = self.tools.clipmark.take_requests().into_iter().map(|r| (r, Page::Clipmark)).collect();
         for (request, page) in crop.collect::<Vec<_>>().into_iter().chain(clip) {
             match request {
                 ToolRequest::OpenSettings => self.open_settings(page, None, el),
@@ -346,6 +362,9 @@ impl Drawer {
             }
         }
         if self.tools.settings != self.saved_settings {
+            if self.tools.settings.appearance() != self.saved_settings.appearance() {
+                self.apply_appearance();
+            }
             self.saved_settings = self.tools.settings.clone();
             self.menu_dirty = true;
             if self.live

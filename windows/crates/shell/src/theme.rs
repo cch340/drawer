@@ -1,6 +1,6 @@
 //! The egui look shared by Drawer's tools: Windows 11 fonts (Segoe UI Variable, Microsoft
-//! YaHei for Chinese), Segoe Fluent Icons, light or dark following Windows, and one accent
-//! color that each tool picks (Cropmark's is magenta).
+//! YaHei for Chinese), Segoe Fluent Icons, light or dark (following Windows unless the user
+//! picks one), and one accent color for every tool, chosen in Drawer's Settings.
 
 use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, RichText, TextStyle};
 use std::sync::{Arc, OnceLock};
@@ -74,10 +74,15 @@ pub fn font_definitions() -> FontDefinitions {
     fonts
 }
 
-/// Light or dark (following Windows), rounded corners, text sizes and spacing, with `accent`
-/// for selections and links.
-pub fn apply_style(ctx: &egui::Context, accent: Color32) {
-    let mut v = if system_dark_mode() { egui::Visuals::dark() } else { egui::Visuals::light() };
+/// Light or dark as the appearance says (Windows' choice by default), rounded corners, text
+/// sizes and spacing, with the appearance's accent for selections and links. Calling it again
+/// on a context restyles it (after the appearance changes).
+pub fn apply_style(ctx: &egui::Context) {
+    let accent = accent();
+    let dark = dark_mode();
+    // Pinned to one theme, so egui doesn't switch to an unstyled one when Windows changes.
+    ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+    let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
     v.selection.bg_fill = accent;
     v.selection.stroke.color = Color32::WHITE;
     v.hyperlink_color = accent;
@@ -98,11 +103,55 @@ pub fn apply_style(ctx: &egui::Context, accent: Color32) {
 }
 
 /// Fonts, text sizes and colors for one window's egui context.
-pub fn install(ctx: &egui::Context, accent: Color32) {
+pub fn install(ctx: &egui::Context) {
     ctx.set_fonts(font_definitions());
-    apply_style(ctx, accent);
+    apply_style(ctx);
 }
 
+/// Light, dark, or whatever Windows uses for apps.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ThemeChoice {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// Every tool's look: one theme and one accent color, set by Drawer from its settings.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Appearance {
+    pub theme: ThemeChoice,
+    pub accent: Color32,
+}
+
+/// Magenta, Cropmark's color, until Drawer says otherwise.
+pub const DEFAULT_ACCENT: Color32 = Color32::from_rgb(0xE0, 0x21, 0x8A);
+
+static APPEARANCE: std::sync::RwLock<Appearance> = std::sync::RwLock::new(Appearance { theme: ThemeChoice::System, accent: DEFAULT_ACCENT });
+
+/// Sets the look for windows styled from now on. Hosts restyle open ones (`Host::restyle`).
+pub fn set_appearance(appearance: Appearance) {
+    *APPEARANCE.write().expect("appearance lock") = appearance;
+}
+
+pub fn appearance() -> Appearance {
+    *APPEARANCE.read().expect("appearance lock")
+}
+
+/// The accent color every tool uses for the one primary or selected thing in each place.
+pub fn accent() -> Color32 {
+    appearance().accent
+}
+
+/// Whether windows are dark: the theme setting, or Windows' app mode when it's System.
+pub fn dark_mode() -> bool {
+    match appearance().theme {
+        ThemeChoice::System => system_dark_mode(),
+        ThemeChoice::Light => false,
+        ThemeChoice::Dark => true,
+    }
+}
 /// A Segoe Fluent Icons glyph as text.
 pub fn icon(glyph: char, size: f32) -> RichText {
     RichText::new(glyph.to_string()).family(FontFamily::Name(ICON_FAMILY.into())).size(size)

@@ -120,7 +120,7 @@ Keep magenta for the one primary or selected thing in each place.
 - All hosts share one wgpu device through a `GpuPool`. After a GPU loss, a new device is made only once every host has let go of the old one.
 - Settings is Drawer's (`drawer/src/settings_window.rs`) and changes each tool's settings directly. Each tool keeps its own settings file (`%APPDATA%\Cropmark`, `%APPDATA%\Clipmark`); Drawer's own is `%APPDATA%\Drawer\settings.json` (which tools are on).
 - Shared code is in `windows/crates/`: `drawer-win` for Win32 helpers, `drawer-shell` for the egui window host, theme, Settings widgets and shortcut recorder.
-- Shared crates take a tool's names (mutex, window class, link scheme, accent) as parameters.
+- Shared crates take a tool's names (mutex, window class, link scheme) as parameters. The look is global: `drawer_shell::theme::set_appearance` (theme and one accent for every tool, from Drawer's settings); use `theme::accent()`, not a fixed color, for UI chrome, and `Host::restyle` after it changes.
 - `drawer/src/migrate.rs` takes over from the old standalone exes: it holds their mutexes so an old `Cropmark.exe` hands over, and moves their `Run` values to `Drawer`.
 - The one version for everything is `[workspace.package]` in `windows/Cargo.toml`.
 
@@ -136,7 +136,7 @@ cargo run -p drawer --example make_icon     # redraw drawer/assets/drawer.ico an
 ```
 
 `Drawer.exe --debug-…` is the harness for everything:
-- `--debug-settings 0-4 [--grab-to out.png] [--lose-gpu-after S]`: the Settings window over sample tools.
+- `--debug-settings 0-5 [--grab-to out.png] [--theme dark] [--accent teal] [--lose-gpu-after S]`: the Settings window over sample tools.
 - `--debug-popup`, `--debug-read`: Clipmark's.
 - Every other flag is Cropmark's (see `windows/README.md`).
 

@@ -10,7 +10,8 @@ use egui::Color32;
 use drawer_shell::Proxy;
 use winit::window::WindowId;
 
-/// Clipmark's accent: process cyan, next to Cropmark's process magenta.
+/// Process cyan, Clipmark's own color (its half of Drawer's icon). Windows use the shared
+/// accent (`drawer_shell::theme::accent`) instead.
 pub const CYAN: Color32 = Color32::from_rgb(0x00, 0x98, 0xDA);
 
 /// Clipmark, as the shared host sees it.
@@ -62,7 +63,7 @@ impl HostApp for Clipmark {
 }
 
 fn install_style(ctx: &egui::Context) {
-    drawer_shell::theme::install(ctx, CYAN);
+    drawer_shell::theme::install(ctx);
 }
 
 /// The host for Clipmark's windows, drawing with `pool`'s device. Whether the history shows in

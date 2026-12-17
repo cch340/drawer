@@ -4,10 +4,6 @@
 
 use tiny_skia::{Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Paint, PathBuilder, Pixmap, Point, Rect, Shader, Stroke, Transform};
 
-/// Drawer's own accent, for its Settings pages: indigo, between Cropmark's magenta and
-/// Clipmark's cyan.
-pub const ACCENT: egui::Color32 = egui::Color32::from_rgb(0x4F, 0x5B, 0xD5);
-
 /// The tray icon's RGBA pixels (straight alpha) at `size` × `size`.
 pub fn tray_rgba(size: u32, light_taskbar: bool) -> Vec<u8> {
     let mut pm = Pixmap::new(size, size).expect("icon size");

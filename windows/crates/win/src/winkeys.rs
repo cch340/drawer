@@ -84,7 +84,7 @@ mod tests {
 
     #[test]
     fn registry_round_trip_keeps_other_letters() {
-        let root = r"Software\DrawerWinTest\WinKeys";
+        let root = r"Software\DrawerWinTest.WinKeys";
         let _ = crate::registry::delete_value(root, VALUE);
         assert!(!is_released_in(root, 'V'));
         crate::registry::write_string(root, Some(VALUE), "E").unwrap();
@@ -98,7 +98,7 @@ mod tests {
         assert_eq!(crate::registry::read_string(root, Some(VALUE)), None, "an empty list is removed");
         unsafe {
             use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteTreeW};
-            let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &windows::core::HSTRING::from(r"Software\DrawerWinTest"));
+            let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &windows::core::HSTRING::from(root));
         }
     }
 }

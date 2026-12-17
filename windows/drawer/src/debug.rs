@@ -1,10 +1,11 @@
 //! The debug harness. `Drawer.exe --debug-…` runs one part of Drawer or of a tool, without the
 //! tray, shortcuts, links or real settings:
 //!
-//! - `--debug-settings 0-4 [--grab-to file.png] [--show-in-captures] [--quit-after S]`: the
-//!   Settings window on General, Capture, Clipboard, Shortcuts or About, over sample tools
+//! - `--debug-settings 0-5 [--grab-to file.png] [--show-in-captures] [--quit-after S]`: the
+//!   Settings window on General, Appearance, Cropmark, Clipmark, Shortcuts or About, over sample tools
 //!   (default settings, a sample history in memory, a local "Open at login"). Prints
 //!   `WINDOW x,y,w,h "Drawer Settings" … HWND n`; `--grab-to` saves an image of it.
+//!   `--theme light|dark` and `--accent teal` (any of Settings' names) set the appearance.
 //!   `--lose-gpu-after S` destroys the shared graphics device then, as a driver reset would.
 //!   Prints `GPU generation N` as Settings' device changes: 0 means it shares the device the
 //!   tools made, and a new number after a loss means it recovered.
@@ -33,7 +34,7 @@ fn value(args: &[String], flag: &str) -> Option<String> {
 
 fn settings(args: &[String]) -> i32 {
     let Some(page) = value(args, "--debug-settings").and_then(|s| s.parse::<usize>().ok()).and_then(|n| Page::ALL.get(n).copied()) else {
-        eprintln!("--debug-settings needs a page number 0-4 (General, Capture, Clipboard, Shortcuts, About)");
+        eprintln!("--debug-settings needs a page number 0-5 (General, Appearance, Cropmark, Clipmark, Shortcuts, About)");
         return 2;
     };
     drawer_win::exclude::set_show_in_captures(args.iter().any(|a| a == "--show-in-captures"));
@@ -46,6 +47,14 @@ fn settings(args: &[String]) -> i32 {
         }
     };
     let mut drawer = Drawer::new(event_loop.create_proxy(), false);
+    // `--theme system|light|dark`, `--accent magenta|teal|windows|…` (the settings' names).
+    if let Some(theme) = value(args, "--theme").and_then(|s| serde_json::from_str(&format!("\"{s}\"")).ok()) {
+        drawer.tools.settings.theme = theme;
+    }
+    if let Some(accent) = value(args, "--accent").and_then(|s| serde_json::from_str(&format!("\"{s}\"")).ok()) {
+        drawer.tools.settings.accent = accent;
+    }
+    drawer_shell::theme::set_appearance(drawer.tools.settings.appearance());
     let (area, _) = drawer_win::input::work_area_at(0, 0);
     drawer.open_at_start = Some((page, (area.left + 40, area.top + 40)));
     drawer.report_window = true;

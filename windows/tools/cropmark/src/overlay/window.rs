@@ -7,7 +7,7 @@ use crate::PixelRect;
 use crate::annotations::pixels::color_at;
 use crate::app::events::AppEvent;
 use crate::app::host::{AppCtx, Cropmark, UiWindow};
-use crate::ui::brand::{MAGENTA, paint_crop_marks, paint_hud_label};
+use crate::ui::brand::{accent, paint_crop_marks, paint_hud_label};
 use egui::{Color32, FontId, Pos2, Rect, Stroke, Vec2, pos2, vec2};
 use image::RgbaImage;
 use std::sync::Arc;
@@ -126,10 +126,10 @@ impl UiWindow<Cropmark> for OverlayWindow {
                     painter.rect_filled(r, 0.0, dim);
                 }
                 if !dragging {
-                    painter.rect_filled(h, 0.0, MAGENTA.gamma_multiply(0.07));
+                    painter.rect_filled(h, 0.0, accent().gamma_multiply(0.07));
                 }
                 painter.rect_stroke(h.expand(0.5), 0.0, Stroke::new(1.0, Color32::from_white_alpha(191)), egui::StrokeKind::Middle);
-                paint_crop_marks(&painter, h, if dragging { Color32::WHITE } else { MAGENTA }, 2.0, 16.0, 5.0);
+                paint_crop_marks(&painter, h, if dragging { Color32::WHITE } else { accent() }, 2.0, 16.0, 5.0);
                 let px = PixelRect::from_rect_rounded(self.model.highlight().expect("hole has a rect"));
                 let below = h.max.y + 30.0;
                 let y = if below + 12.0 < screen.max.y { below } else { h.max.y - 24.0 };

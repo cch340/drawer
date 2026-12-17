@@ -192,6 +192,11 @@ impl App {
         self.menu_actions = crate::tray::append_menu(menu, &state);
     }
 
+    /// Styles open windows again after the appearance changed (Drawer's Settings).
+    pub fn restyle(&self) {
+        self.host.restyle();
+    }
+
     /// What Clipmark asked of Drawer since the last call.
     pub fn take_requests(&mut self) -> Vec<ToolRequest> {
         std::mem::take(&mut self.requests)
@@ -431,19 +436,16 @@ impl App {
         }
     }
 
-    /// Opens the popup over the app in front: below its text cursor if it has one, else
-    /// below the mouse pointer. `at` places it exactly (the harness).
+    /// Opens the popup over the app in front, centered on the screen under the mouse pointer
+    /// (always in the same place, like Cropmark's editor). `at` places it exactly (the harness).
     pub(crate) fn show_popup(&mut self, el: &ActiveEventLoop, at: Option<PixelRect>) {
         let popup_hwnd = self.popup.and_then(|id| self.host.winit(id)).and_then(hwnd_of);
         self.target = input::foreground_window().filter(|fg| Some(*fg) != popup_hwnd);
         let rect = at.unwrap_or_else(|| {
-            let (x, y, below) = input::caret_position().unwrap_or_else(|| {
-                let (x, y) = input::cursor_position();
-                (x, y, y + 16)
-            });
+            let (x, y) = input::cursor_position();
             let (area, scale) = input::work_area_at(x, y);
             let (w, h) = ((POPUP_SIZE.0 * scale).round() as i32, (POPUP_SIZE.1 * scale).round() as i32);
-            let (left, top) = input::place_popup(x, y, below, w, h, area);
+            let (left, top) = centered(w, h, (area.left, area.top, area.right, area.bottom));
             PixelRect { x: left, y: top, w: w as u32, h: h as u32 }
         });
         match self.popup.filter(|id| self.host.is_open(*id)) {
@@ -589,6 +591,15 @@ impl App {
     }
 }
 
+/// The top-left of a `w` × `h` window centered in `area` (left, top, right, bottom), a little
+/// above the middle as Settings sits, and never above or left of the area.
+pub fn centered(w: i32, h: i32, area: (i32, i32, i32, i32)) -> (i32, i32) {
+    let (left, top, right, bottom) = area;
+    let x = left + ((right - left - w) / 2).max(0);
+    let y = top + ((bottom - top - h) / 2 - (bottom - top) / 20).max(0);
+    (x, y)
+}
+
 impl Drop for App {
     fn drop(&mut self) {
         if self.listening {
@@ -627,5 +638,20 @@ impl ApplicationHandler<ClipEvent> for App {
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         self.after(el);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_popup_is_centered_a_little_high() {
+        // A 1920 × 1040 work area (taskbar below), a 600 × 700 popup.
+        assert_eq!(centered(600, 700, (0, 0, 1920, 1040)), (660, 118));
+        // On a second monitor to the left.
+        assert_eq!(centered(600, 700, (-1920, 0, 0, 1040)), (-1260, 118));
+        // Bigger than the area: pinned to its top-left.
+        assert_eq!(centered(600, 700, (0, 0, 500, 600)), (0, 0));
     }
 }
