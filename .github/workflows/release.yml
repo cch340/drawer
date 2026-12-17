@@ -46,10 +46,10 @@ jobs:
         working-directory: windows
         # OCR tests need Windows' English and Chinese OCR language packs, which GitHub's
         # machines may not have; they're run locally instead.
-        run: cargo test --lib -- --skip capture::ocr::tests
+        run: cargo test --workspace --lib -- --skip capture::ocr::tests
       - name: Lint
         working-directory: windows
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Build
         run: windows/scripts/release.ps1
       - uses: actions/upload-artifact@v4

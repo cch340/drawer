@@ -15,14 +15,25 @@ windows\scripts\build.ps1 -Run   # the same, then start the installed copy
 
 The script stops a running Cropmark before replacing the exe. The app writes the `cropmark://` link registration on every start, so links point at the installed copy after the first run.
 
-Other commands, from `windows\`:
+Other commands, from `windows\` (a Cargo workspace; builds land in `windows\target\`):
 
 ```powershell
-cargo test                                  # unit tests
-cargo clippy --all-targets -- -D warnings   # lint
-cargo run --example make_icon               # redraws assets\cropmark.ico and app-icon-256.png from ..\macos\Resources\AppIcon-preview.png
+cargo test --workspace                                  # unit tests
+cargo clippy --workspace --all-targets -- -D warnings   # lint
+cargo run -p cropmark --example make_icon               # redraws tools\cropmark\assets\cropmark.ico and app-icon-256.png from macos\Resources\AppIcon-preview.png
 Cropmark.exe --version
 ```
+
+### Where things are
+
+`windows\` is a Cargo workspace for Drawer's Windows tools:
+
+| Path | What's in it |
+|---|---|
+| `Cargo.toml` | The workspace. The shared version for every tool is `[workspace.package] version` |
+| `tools\cropmark\` | Cropmark: `src\`, `assets\` (icon, manifest, version resource), `examples\make_icon.rs`, `tests\scripts\` |
+| `crates\` | Code shared by the tools (see each crate's top comment) |
+| `scripts\` | `build.ps1` (build and install), `release.ps1` (release zip) |
 
 ## Shortcuts
 
@@ -115,4 +126,4 @@ Not yet checked on the installed copy, because it needs a person at the keyboard
 - [ ] Toasts, pins and the editor never show up in a new capture.
 - [ ] Open at login: turn it on, sign out, sign in, and check Cropmark is in the tray.
 - [ ] Typing Chinese (Microsoft Pinyin) into a text annotation.
-- [ ] Explorer shows the icon on `Cropmark.exe`, and Properties → Details shows the version from `Cargo.toml` (for example 1.1.0.0).
+- [ ] Explorer shows the icon on `Cropmark.exe`, and Properties → Details shows the version from `tools\cropmark\assets\cropmark.rc` (for example 1.1.0.0).

@@ -1,5 +1,5 @@
-//! Regenerates `assets/cropmark.ico` and `assets/app-icon-256.png` from the Mac app icon.
-//! Run from `windows/`: `cargo run --example make_icon`.
+//! Regenerates `assets/cropmark.ico` and `assets/app-icon-256.png` (in this crate) from the
+//! Mac app icon. Run from anywhere in `windows/`: `cargo run -p cropmark --example make_icon`.
 
 use image::codecs::ico::{IcoEncoder, IcoFrame};
 use image::imageops::{FilterType, resize};
@@ -20,12 +20,18 @@ fn make_ico(source: &RgbaImage) -> Result<Vec<u8>, image::ImageError> {
 }
 
 fn main() {
-    let source = image::open("../macos/Resources/AppIcon-preview.png").expect("read ../macos/Resources/AppIcon-preview.png").to_rgba8();
-    std::fs::create_dir_all("assets").expect("create assets");
+    // This crate is windows/tools/cropmark; the Mac icon is in macos/Resources at the repo root.
+    let crate_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let source_path = crate_dir.join("../../../macos/Resources/AppIcon-preview.png");
+    let source = image::open(&source_path)
+        .unwrap_or_else(|e| panic!("read {}: {e}", source_path.display()))
+        .to_rgba8();
+    let assets = crate_dir.join("assets");
+    std::fs::create_dir_all(&assets).expect("create assets");
     let ico = make_ico(&source).expect("encode ico");
-    std::fs::write("assets/cropmark.ico", ico).expect("write cropmark.ico");
-    resize(&source, 256, 256, FilterType::Lanczos3).save("assets/app-icon-256.png").expect("write app-icon-256.png");
-    println!("wrote assets/cropmark.ico ({} sizes) and assets/app-icon-256.png", SIZES.len());
+    std::fs::write(assets.join("cropmark.ico"), ico).expect("write cropmark.ico");
+    resize(&source, 256, 256, FilterType::Lanczos3).save(assets.join("app-icon-256.png")).expect("write app-icon-256.png");
+    println!("wrote {} ({} sizes) and app-icon-256.png", assets.join("cropmark.ico").display(), SIZES.len());
 }
 
 #[cfg(test)]

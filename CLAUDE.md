@@ -112,15 +112,15 @@ Keep magenta for the one primary or selected thing in each place.
 
 ## Windows port
 
-`windows/` is a separate all-Rust port (egui + the `windows` crate); it shares behaviour with the Mac app, not code. The Mac sources in `macos/` stay as they are. Details are in `windows/README.md`; the design is in `docs/superpowers/specs/2026-11-30-windows-port-design.md`. Run these from `windows/` (cargo is at `~/.cargo/bin/cargo`):
+`windows/` is a separate all-Rust port (egui + the `windows` crate); it shares behaviour with the Mac app, not code. The Mac sources in `macos/` stay as they are. Details are in `windows/README.md`; the design is in `docs/superpowers/specs/2026-11-30-windows-port-design.md`. `windows/` is a Cargo workspace: Cropmark is `windows/tools/cropmark/`, shared code goes in `windows/crates/`, and the one version for all tools is `[workspace.package]` in `windows/Cargo.toml`. Run these from `windows/` (cargo is at `~/.cargo/bin/cargo`):
 
 ```sh
-cargo test --lib                            # unit tests
-cargo clippy --all-targets -- -D warnings   # lint
-cargo build --release                       # target/release/Cropmark.exe
+cargo test --workspace --lib                            # unit tests
+cargo clippy --workspace --all-targets -- -D warnings   # lint
+cargo build --release                                   # target/release/Cropmark.exe
 scripts/build.ps1 [-Run]                    # release build, install to %LOCALAPPDATA%\Programs\Cropmark
 scripts/release.ps1                         # ..\dist\Cropmark-Windows-<version>.zip + SHA256SUMS-Windows.txt
-cargo run --example make_icon               # redraw assets/cropmark.ico and app-icon-256.png
+cargo run -p cropmark --example make_icon   # redraw tools/cropmark/assets/cropmark.ico and app-icon-256.png
 ```
 
 `Cropmark.exe --debug-…` is the Windows harness (see `windows/README.md`). It uses `settings-debug.json`, so don't touch `%APPDATA%\Cropmark\settings.json` or the clipboard while testing.

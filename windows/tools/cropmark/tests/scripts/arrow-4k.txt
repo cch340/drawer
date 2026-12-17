@@ -3,7 +3,7 @@
 # the worst case for redrawing a draft. Run from windows\:
 #
 #   Cropmark.exe --debug-make-tall 4k.png --width 3840 --height 2160
-#   Cropmark.exe --debug-editor 4k.png --script tests\scripts\arrow-4k.txt --show-in-captures --quit-after 6
+#   Cropmark.exe --debug-editor 4k.png --script tools\cropmark\tests\scripts\arrow-4k.txt --show-in-captures --quit-after 6
 #
 # It prints the export, FRAME_MS avg max for the drag frames, and OK. The 60 fps target is avg ≤ 16.
 

@@ -49,7 +49,7 @@ The app isn't notarized, so first-time users need System Settings → Privacy & 
 `swift scripts/make-icon.swift` (run from `macos/`):
 - Draws the icon at every size: a superellipse paper sheet, a magenta print, and crop marks that get thicker at small sizes.
 - Builds `Resources/AppIcon.icns` with `iconutil`.
-- Writes `Resources/AppIcon-preview.png` (1024 px). The README uses it, and the Windows icon is made from it (`windows/examples/make_icon.rs`).
+- Writes `Resources/AppIcon-preview.png` (1024 px). The README uses it, and the Windows icon is made from it (`windows/tools/cropmark/examples/make_icon.rs`).
 
 ## Checking changes without key presses (`DebugHarness`)
 
