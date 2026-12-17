@@ -8,7 +8,7 @@ pub mod hotkeys;
 pub mod instance;
 pub mod links;
 pub mod registry;
-pub mod scheduler;
+pub use drawer_win::scheduler;
 pub mod tray;
 
 use crate::Screenshot;

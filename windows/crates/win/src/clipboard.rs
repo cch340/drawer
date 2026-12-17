@@ -13,7 +13,7 @@ const CF_UNICODETEXT: u32 = 13;
 const CF_DIBV5: u32 = 17;
 
 pub fn copy_image(image: &RgbaImage, scale: f32) -> Result<(), String> {
-    let png = crate::ui::png::encode_png(image, scale);
+    let png = crate::png::encode_png(image, scale);
     let dib = dib_v5(image, scale);
     let png_format = unsafe { RegisterClipboardFormatW(windows::core::w!("PNG")) };
     with_clipboard(|| {

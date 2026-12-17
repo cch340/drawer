@@ -1,60 +1,36 @@
-//! Global shortcuts with `RegisterHotKey`, which needs no special permission. Presses arrive
-//! as `WM_HOTKEY` at the message window, then as `AppEvent::HotKey(id)`.
+//! Cropmark's global shortcuts, one per `Command`, from Settings. Registration is shared
+//! (`drawer_win::hotkeys`); presses arrive as `AppEvent::HotKey(id)`.
 
 use super::commands::Command;
 use crate::settings::Settings;
+use drawer_win::hotkeys::Key;
 use windows::Win32::Foundation::HWND;
 
-pub struct HotKeys {
-    hwnd: HWND,
-    registered: Vec<(i32, Command)>,
-}
+pub struct HotKeys(drawer_win::hotkeys::HotKeys<Command>);
 
 impl HotKeys {
     pub fn new(hwnd: HWND) -> Self {
-        HotKeys { hwnd, registered: Vec::new() }
+        HotKeys(drawer_win::hotkeys::HotKeys::new(hwnd))
     }
 
     /// Registers every command's shortcut; returns the commands whose shortcut another app
     /// or Windows already owns.
     pub fn register_all(&mut self, settings: &Settings) -> Vec<Command> {
-        use windows::Win32::UI::Input::KeyboardAndMouse::{HOT_KEY_MODIFIERS, MOD_NOREPEAT, RegisterHotKey};
-        self.unregister_all();
-        let mut unavailable = Vec::new();
-        for (i, command) in Command::ALL.into_iter().enumerate() {
-            let Some(s) = settings.shortcut(command) else { continue };
-            let id = i as i32 + 1;
-            let mods = HOT_KEY_MODIFIERS(s.mods) | MOD_NOREPEAT;
-            if unsafe { RegisterHotKey(Some(self.hwnd), id, mods, s.vk as u32) }.is_ok() {
-                self.registered.push((id, command));
-            } else {
-                unavailable.push(command);
-            }
-        }
-        unavailable
+        self.0.register_all(
+            Command::ALL.into_iter().map(|c| (c, settings.shortcut(c).map(|s| Key { vk: s.vk, mods: s.mods }))),
+        )
     }
 
     pub fn unregister_all(&mut self) {
-        use windows::Win32::UI::Input::KeyboardAndMouse::UnregisterHotKey;
-        for (id, _) in self.registered.drain(..) {
-            unsafe {
-                let _ = UnregisterHotKey(Some(self.hwnd), id);
-            }
-        }
+        self.0.unregister_all();
     }
 
     pub fn command_for(&self, id: i32) -> Option<Command> {
-        self.registered.iter().find(|(i, _)| *i == id).map(|(_, c)| *c)
+        self.0.action_for(id)
     }
 
     pub fn registered(&self, c: Command) -> bool {
-        self.registered.iter().any(|(_, r)| *r == c)
-    }
-}
-
-impl Drop for HotKeys {
-    fn drop(&mut self) {
-        self.unregister_all();
+        self.0.registered(c)
     }
 }
 

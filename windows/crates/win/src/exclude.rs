@@ -1,6 +1,6 @@
-//! Keeps Cropmark's own windows out of every screen capture (`WDA_EXCLUDEFROMCAPTURE`), so
-//! toasts, pins and editors never appear in screenshots. The debug harness can turn this
-//! off (`--show-in-captures`) so its windows can be screenshotted for checking.
+//! Keeps a tool's own windows out of every screen capture (`WDA_EXCLUDEFROMCAPTURE`), so
+//! Cropmark's toasts, pins and editors never appear in screenshots. A debug harness can turn
+//! this off (Cropmark's `--show-in-captures`) so its windows can be screenshotted for checking.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::Foundation::HWND;

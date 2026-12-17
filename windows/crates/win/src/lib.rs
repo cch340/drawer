@@ -1,0 +1,31 @@
+//! Win32 helpers shared by Drawer's Windows tools. Nothing here knows about a particular tool
+//! or UI framework: names a tool owns (its single-instance mutex, its link scheme, its
+//! sign-in value) are passed in.
+
+pub mod clipboard;
+pub mod console;
+pub mod drag;
+pub mod exclude;
+pub mod files;
+pub mod hotkeys;
+pub mod instance;
+pub mod png;
+pub mod registry;
+pub mod scheduler;
+
+#[cfg(test)]
+pub(crate) mod test_util {
+    use std::path::PathBuf;
+
+    /// A fresh, empty folder under `%TEMP%\drawer-win-tests`.
+    pub fn tempdir() -> PathBuf {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static N: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir()
+            .join("drawer-win-tests")
+            .join(format!("{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+}

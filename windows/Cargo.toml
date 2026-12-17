@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["tools/*"]
+members = ["crates/*", "tools/*"]
 
 # One version for the whole Drawer suite on Windows. The release workflow checks it
 # against the tag, together with macos/Resources/Info.plist.
@@ -8,6 +8,20 @@ members = ["tools/*"]
 version = "1.1.0"
 edition = "2024"
 publish = false
+
+# Versions shared by every crate. Each crate still lists what it uses (and, for `windows`,
+# which API features).
+[workspace.dependencies]
+drawer-win = { path = "crates/win" }
+drawer-shell = { path = "crates/shell" }
+egui = "0.37"
+egui-winit = { version = "0.37", default-features = false, features = ["clipboard", "links"] }
+egui-wgpu = "0.37"
+winit = "0.30"
+image = { version = "0.25", default-features = false, features = ["png"] }
+png = "0.18"
+pollster = "0.4"
+windows = "0.62"
 
 [profile.dev]
 opt-level = 1

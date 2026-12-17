@@ -1,5 +1,5 @@
-//! Dragging a file out of Cropmark into Explorer, chat apps or browsers: an OLE drag of the
-//! file as a shell item (`CF_HDROP`), with the shell's own drag image (Mac `DragSourceView`).
+//! Dragging a file out of a Drawer tool into Explorer, chat apps or browsers: an OLE drag of
+//! the file as a shell item (`CF_HDROP`), with the shell's own drag image (Mac `DragSourceView`).
 
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
@@ -52,7 +52,7 @@ mod tests {
 
     #[test]
     fn a_file_becomes_a_data_object_offering_a_file_drop() {
-        let path = crate::settings::tests::tempdir().join("drag me.png");
+        let path = crate::test_util::tempdir().join("drag me.png");
         std::fs::write(&path, b"not really a png").unwrap();
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
