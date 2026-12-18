@@ -1,4 +1,5 @@
-//! Toasts: a short message in a dark capsule near the top of the monitor under the pointer.
+//! Toasts: a short message on a card near the top of the monitor under the pointer, in Drawer's
+//! light or dark theme.
 //! It fades in over 0.15 s, stays for its duration (1.8 s by default), fades out over 0.3 s,
 //! and never takes focus or clicks. A new toast replaces the current one.
 //! Port of the Mac `Toast`.
@@ -47,71 +48,73 @@ pub mod glyphs {
     pub const TEXT: char = '\u{F683}';
 }
 
-/// The toast's pixels: the capsule plus a soft shadow margin all round.
+/// The toast's pixels: a rounded card in Drawer's theme (light or dark, `dark_mode`), the
+/// icon in a tinted circle (the accent, or the warning color for warnings), the title and an
+/// optional detail line, plus a soft shadow margin all round.
 pub fn render_toast(c: &ToastContent, scale: f32, fonts: &Fonts) -> Pixmap {
+    render_toast_in(c, scale, fonts, crate::ui::theme::dark_mode(), crate::ui::brand::accent())
+}
+
+/// [`render_toast`] for a given theme and accent.
+pub fn render_toast_in(c: &ToastContent, scale: f32, fonts: &Fonts, dark: bool, accent: egui::Color32) -> Pixmap {
     use tiny_skia::{FillRule, Paint, Stroke, Transform};
+    let pal = drawer_shell::style::palette_for(dark);
     let s = scale;
-    let (pad_h, pad_v, glyph, gap, margin) = (18.0 * s, 10.0 * s, 18.0 * s, 10.0 * s, (14.0 * s).ceil());
+    let (pad_h, pad_v, circle, gap, margin) = (14.0 * s, 12.0 * s, 30.0 * s, 12.0 * s, (16.0 * s).ceil());
     let (title_size, detail_size) = (14.0 * s, 12.0 * s);
     let title = fonts.measure(&c.title, title_size, Weight::Semibold);
     let detail = c.detail.as_deref().map(|d| fonts.measure(d, detail_size, Weight::Regular));
     let text_w = title.x.max(detail.map_or(0.0, |d| d.x));
-    let text_h = title.y + detail.map_or(0.0, |d| d.y);
-    let capsule_h = text_h.max(glyph) + pad_v * 2.0;
-    let capsule_w = pad_h + glyph + gap + text_w + pad_h + capsule_h * 0.15;
-    let (w, h) = ((capsule_w + margin * 2.0).ceil() as u32, (capsule_h + margin * 2.0).ceil() as u32);
+    let text_h = title.y + detail.map_or(0.0, |d| d.y + 2.0 * s);
+    let card_h = text_h.max(circle) + pad_v * 2.0;
+    let card_w = (pad_h + circle + gap + text_w + pad_h * 1.4).max(200.0 * s);
+    let (w, h) = ((card_w + margin * 2.0).ceil() as u32, (card_h + margin * 2.0).ceil() as u32);
     let mut pm = Pixmap::new(w, h).expect("toast has a size");
-    let capsule = tiny_skia::Rect::from_xywh(margin, margin, capsule_w, capsule_h).expect("valid rect");
-    let radius = capsule_h / 2.0;
+    let card = tiny_skia::Rect::from_xywh(margin, margin, card_w, card_h).expect("valid rect");
+    let radius = 12.0 * s;
+    let paint = |c: egui::Color32, a: u8| {
+        let mut p = Paint::default();
+        p.set_color_rgba8(c.r(), c.g(), c.b(), a);
+        p.anti_alias = true;
+        p
+    };
 
-    // Soft shadow: a few widening, faint capsules below.
+    // Soft shadow: a few widening, faint cards below.
     for i in 1..=6 {
         let grow = i as f32 * margin / 8.0;
-        let r = tiny_skia::Rect::from_xywh(capsule.x() - grow, capsule.y() - grow + 3.0 * s, capsule.width() + grow * 2.0, capsule.height() + grow * 2.0);
+        let r = tiny_skia::Rect::from_xywh(card.x() - grow, card.y() - grow + 4.0 * s, card.width() + grow * 2.0, card.height() + grow * 2.0);
         if let Some(path) = r.and_then(|r| capsule_path(r, radius + grow)) {
-            let mut p = Paint::default();
-            p.set_color_rgba8(0, 0, 0, 10);
-            p.anti_alias = true;
-            pm.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
+            pm.fill_path(&path, &paint(egui::Color32::BLACK, if dark { 18 } else { 8 }), FillRule::Winding, Transform::identity(), None);
         }
     }
-    if let Some(path) = capsule_path(capsule, radius) {
-        let mut fill = Paint::default();
-        fill.set_color_rgba8(32, 32, 32, 235);
-        fill.anti_alias = true;
-        pm.fill_path(&path, &fill, FillRule::Winding, Transform::identity(), None);
-        let mut edge = Paint::default();
-        edge.set_color_rgba8(255, 255, 255, 31);
-        edge.anti_alias = true;
-        pm.stroke_path(&path, &edge, &Stroke { width: 1.0, ..Stroke::default() }, Transform::identity(), None);
+    if let Some(path) = capsule_path(card, radius) {
+        pm.fill_path(&path, &paint(pal.popup, 250), FillRule::Winding, Transform::identity(), None);
+        pm.stroke_path(&path, &paint(pal.popup_border, 255), &Stroke { width: 1.0, ..Stroke::default() }, Transform::identity(), None);
     }
 
-    let center_y = margin + capsule_h / 2.0;
-    let glyph_center = egui::pos2(margin + pad_h + glyph / 2.0, center_y);
-    if let Some(path) = fonts.icon_outline(c.glyph, glyph, glyph_center) {
-        let mut p = Paint::default();
-        p.set_color_rgba8(0xE0, 0x21, 0x8A, 255);
-        p.anti_alias = true;
-        pm.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
+    // The icon in a tinted circle.
+    let center_y = margin + card_h / 2.0;
+    let circle_center = egui::pos2(margin + pad_h + circle / 2.0, center_y);
+    let tint = if c.glyph == glyphs::WARNING { pal.warning } else { accent };
+    if let Some(path) = tiny_skia::PathBuilder::from_circle(circle_center.x, circle_center.y, circle / 2.0) {
+        pm.fill_path(&path, &paint(tint, if dark { 64 } else { 36 }), FillRule::Winding, Transform::identity(), None);
     }
-    let text_x = margin + pad_h + glyph + gap;
+    let glyph_color = if dark && c.glyph != glyphs::WARNING { egui::Color32::WHITE } else { tint };
+    if let Some(path) = fonts.icon_outline(c.glyph, 16.0 * s, circle_center) {
+        pm.fill_path(&path, &paint(glyph_color, 255), FillRule::Winding, Transform::identity(), None);
+    }
+    let text_x = margin + pad_h + circle + gap;
     let text_top = center_y - text_h / 2.0;
-    let mut white = Paint::default();
-    white.set_color_rgba8(255, 255, 255, 255);
-    white.anti_alias = true;
     if let Some(path) = fonts.outline(&c.title, title_size, Weight::Semibold, egui::pos2(text_x, text_top)) {
-        pm.fill_path(&path, &white, FillRule::Winding, Transform::identity(), None);
+        pm.fill_path(&path, &paint(pal.text, 255), FillRule::Winding, Transform::identity(), None);
     }
-    if let Some(d) = &c.detail {
-        let mut dim = white.clone();
-        dim.set_color_rgba8(255, 255, 255, 178);
-        if let Some(path) = fonts.outline(d, detail_size, Weight::Regular, egui::pos2(text_x, text_top + title.y)) {
-            pm.fill_path(&path, &dim, FillRule::Winding, Transform::identity(), None);
-        }
+    if let Some(d) = &c.detail
+        && let Some(path) = fonts.outline(d, detail_size, Weight::Regular, egui::pos2(text_x, text_top + title.y + 2.0 * s))
+    {
+        pm.fill_path(&path, &paint(pal.text_secondary, 255), FillRule::Winding, Transform::identity(), None);
     }
     pm
 }
-
 /// A rounded rectangle whose corner radius is at most half its height.
 pub(crate) fn capsule_path(r: tiny_skia::Rect, radius: f32) -> Option<tiny_skia::Path> {
     let radius = radius.min(r.height() / 2.0).min(r.width() / 2.0);
@@ -203,7 +206,7 @@ impl Toasts {
 
     pub fn show(&mut self, c: ToastContent, monitor: &MonitorInfo, proxy: &Proxy<AppEvent>) {
         let pixmap = render_toast(&c, monitor.scale, Fonts::shared());
-        let margin = (14.0 * monitor.scale).ceil() as i32;
+        let margin = (16.0 * monitor.scale).ceil() as i32;
         let x = monitor.work.x + (monitor.work.w as i32 - pixmap.width() as i32) / 2;
         let y = monitor.work.y + (36.0 * monitor.scale) as i32 - margin;
         let rect = crate::PixelRect { x, y, w: pixmap.width(), h: pixmap.height() };

@@ -5,7 +5,6 @@ use crate::PixelRect;
 use crate::app::events::AppEvent;
 use crate::app::host::{AppCtx, Cropmark, UiWindow};
 use crate::ui::brand::accent;
-use crate::ui::theme::icon;
 use egui::{Align, Color32, Layout, RichText, Vec2};
 
 /// The panel's size in points.
@@ -79,11 +78,13 @@ pub fn with_thousands(n: u32) -> String {
 pub struct ScrollPanel {
     status: ScrollStatus,
     sent: bool,
+    /// The last frame's theme, for the color behind the first frame.
+    dark: bool,
 }
 
 impl ScrollPanel {
     pub fn new() -> ScrollPanel {
-        ScrollPanel { status: ScrollStatus::default(), sent: false }
+        ScrollPanel { status: ScrollStatus::default(), sent: false, dark: crate::ui::theme::dark_mode() }
     }
 
     pub fn set_status(&mut self, status: ScrollStatus) {
@@ -117,43 +118,51 @@ impl UiWindow<Cropmark> for ScrollPanel {
         } else if escape {
             self.finish(false, app);
         }
-        let dark = ui.visuals().dark_mode;
-        let fill = if dark { Color32::from_rgb(0x2B, 0x2B, 0x2E) } else { Color32::from_rgb(0xF6, 0xF6, 0xF8) };
-        let frame = egui::Frame::new().fill(fill).stroke(egui::Stroke::new(1.0, Color32::from_gray(if dark { 80 } else { 200 })));
+        let p = drawer_shell::style::palette(ui);
+        self.dark = ui.visuals().dark_mode;
+        // Windows 11 rounds the panel's corners and draws its edge (a Panel window).
+        let frame = egui::Frame::new().fill(p.popup);
         egui::CentralPanel::default().frame(frame).show(ui, |ui| {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.add_space(12.0);
-                let accent = if self.status.failing() { Color32::from_rgb(0xFF, 0x95, 0x00) } else { accent() };
-                let glyph = if self.status.failing() { '\u{E7BA}' } else { '\u{E74B}' };
-                ui.label(icon(glyph, 22.0).color(accent));
-                ui.add_space(4.0);
-                ui.allocate_ui_with_layout(Vec2::new(220.0, 40.0), Layout::top_down(Align::Min), |ui| {
-                    ui.add_space(2.0);
-                    ui.label(RichText::new(self.status.title()).size(14.0).strong());
-                    let detail = RichText::new(self.status.detail()).size(12.0).color(ui.visuals().weak_text_color());
+                ui.add_space(14.0);
+                let failing = self.status.failing();
+                let (tint, tile) = if failing {
+                    (p.warning, Color32::from_rgba_unmultiplied(0xFF, 0x95, 0x00, 46))
+                } else {
+                    (accent(), drawer_shell::style::accent_soft(accent(), self.dark))
+                };
+                let glyph = if failing { '\u{E7BA}' } else { '\u{E74B}' };
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), egui::Sense::hover());
+                ui.painter().rect_filled(rect, 8.0, tile);
+                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, glyph, drawer_shell::widgets::icon_font(18.0), tint);
+                ui.add_space(6.0);
+                ui.allocate_ui_with_layout(Vec2::new(214.0, 40.0), Layout::top_down(Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.add_space(1.0);
+                    ui.label(drawer_shell::theme::semibold(self.status.title(), 14.0).color(p.text));
+                    let detail = RichText::new(self.status.detail()).size(12.0).color(p.text_secondary);
                     ui.add(egui::Label::new(detail).truncate());
                 });
-                ui.add_space(6.0);
-                if ui.add(egui::Button::new("Cancel").min_size(Vec2::new(72.0, 32.0))).clicked() {
-                    self.finish(false, app);
-                }
-                let done = egui::Button::new(RichText::new("Done").color(Color32::WHITE).strong())
-                    .fill(crate::ui::brand::accent())
-                    .min_size(Vec2::new(72.0, 32.0));
-                if ui.add(done).clicked() {
-                    self.finish(true, app);
-                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_space(12.0);
+                    if drawer_shell::widgets::accent_button(ui, None, "  Done  ").clicked() {
+                        self.finish(true, app);
+                    }
+                    if drawer_shell::widgets::button(ui, None, "Cancel").clicked() {
+                        self.finish(false, app);
+                    }
+                });
             });
         });
     }
-
     fn close_requested(&mut self, app: &mut AppCtx) -> bool {
         self.finish(false, app);
         false
     }
 
     fn clear_color(&self) -> [f32; 4] {
-        [0.17, 0.17, 0.18, 1.0]
+        let c = drawer_shell::style::palette_for(self.dark).popup;
+        [c.r() as f32 / 255.0, c.g() as f32 / 255.0, c.b() as f32 / 255.0, 1.0]
     }
 }
 

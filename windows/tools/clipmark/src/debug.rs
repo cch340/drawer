@@ -31,7 +31,9 @@ pub fn run(args: &[String]) -> i32 {
         let accent = value("--accent").and_then(|s| u32::from_str_radix(s.trim_start_matches('#'), 16).ok());
         let accent = accent.map_or(drawer_shell::theme::DEFAULT_ACCENT, |v| egui::Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8));
         let theme = if args.iter().any(|a| a == "--dark") { drawer_shell::theme::ThemeChoice::Dark } else { drawer_shell::theme::ThemeChoice::Light };
-        drawer_shell::theme::set_appearance(drawer_shell::theme::Appearance { theme, accent });
+        if args.iter().any(|a| a == "--dark" || a == "--accent") {
+            drawer_shell::theme::set_appearance(drawer_shell::theme::Appearance { theme, accent });
+        }
         let filter = value("--filter").and_then(|f| crate::popup::Filter::ALL.into_iter().find(|x| x.title().eq_ignore_ascii_case(&f)));
         return popup(quit_after.unwrap_or(5.0), value("--query"), filter, value("--grab-to").map(PathBuf::from));
     }

@@ -26,17 +26,18 @@ use std::time::{Duration, Instant};
 use drawer_shell::Proxy;
 
 /// The toolbar's height in points.
-pub const TOOLBAR_HEIGHT: f32 = 44.0;
+pub const TOOLBAR_HEIGHT: f32 = 52.0;
 /// Kept clear under the image for the palette (Mac `reservedBottom`).
 pub const RESERVED_BOTTOM: f32 = palette::HEIGHT + 32.0;
 /// The smallest window, in points.
-pub const MIN_SIZE: (f32, f32) = (640.0, 420.0);
+pub const MIN_SIZE: (f32, f32) = (740.0, 440.0);
 /// How long the Copy button says "Copied".
 const COPIED_FOR: Duration = Duration::from_secs(1);
 
 /// Segoe Fluent Icons glyphs for the toolbar.
 mod glyph {
     pub const UNDO: char = '\u{E7A7}';
+    pub const REDO: char = '\u{E7A6}';
     pub const ZOOM_OUT: char = '\u{E71F}';
     pub const ZOOM_IN: char = '\u{E8A3}';
     pub const CHEVRON_DOWN: char = '\u{E70D}';
@@ -446,43 +447,54 @@ impl EditorWindow {
         }
     }
 
+    /// Undo and Redo, then the actions with Copy as the one accent button, then zoom on the
+    /// right (the Windows 11 look shared by Drawer's tools).
     fn toolbar(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        use drawer_shell::widgets::{accent_button, icon_button};
         let copied = self.copied_until.is_some_and(|t| Instant::now() < t);
-        egui::Panel::top("editor toolbar").exact_size(TOOLBAR_HEIGHT).resizable(false).show(ui, |ui| {
+        let p = drawer_shell::style::palette(ui);
+        let frame = egui::Frame::new().fill(p.window).inner_margin(egui::Margin::symmetric(12, 0));
+        let response = egui::Panel::top("editor toolbar").exact_size(TOOLBAR_HEIGHT).resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| {
             ui.horizontal_centered(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                ui.spacing_mut().button_padding = vec2(8.0, 4.0);
-                let tip = match self.canvas.history.undo_name() {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let undo_tip = match self.canvas.history.undo_name() {
                     Some(name) => format!("Undo {name} (Ctrl+Z)"),
                     None => "Undo (Ctrl+Z)".into(),
                 };
-                if ui.add_enabled(self.canvas.history.can_undo(), labelled(glyph::UNDO, "Undo")).on_hover_text(tip).clicked() {
+                if icon_button(ui, glyph::UNDO, &undo_tip, self.canvas.history.can_undo()).clicked() {
                     actions.push(Action::Undo);
                 }
-                ui.add_space(6.0);
-                self.zoom_control(ui, actions);
-
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let label = if copied { "Copied" } else { "Copy" };
-                    let copy = Button::new((icon(glyph::COPY, 15.0).color(Color32::WHITE), RichText::new(label).color(Color32::WHITE).strong()))
-                        .fill(accent())
-                        .min_size(vec2(84.0, 30.0));
-                    if ui.add(copy).on_hover_text("Copy to the clipboard (Ctrl+C)").clicked() {
-                        actions.push(Action::Copy);
-                    }
-                    if ui.add(labelled(glyph::SAVE, "Save")).on_hover_text("Save as PNG (Ctrl+S)").clicked() {
-                        actions.push(Action::Save);
-                    }
-                    self.drag_button(ui, actions);
-                    if ui.add(labelled(glyph::PIN, "Pin")).on_hover_text("Pin: float this screenshot above all windows").clicked() {
-                        actions.push(Action::Pin);
-                    }
-                    if ui.add(labelled(glyphs::TEXT, "Copy Text")).on_hover_text("Copy the text in this screenshot").clicked() {
-                        actions.push(Action::CopyText);
-                    }
+                let redo_tip = match self.canvas.history.redo_name() {
+                    Some(name) => format!("Redo {name} (Ctrl+Y)"),
+                    None => "Redo (Ctrl+Y)".into(),
+                };
+                if icon_button(ui, glyph::REDO, &redo_tip, self.canvas.history.can_redo()).clicked() {
+                    actions.push(Action::Redo);
+                }
+                let (sep, _) = ui.allocate_exact_size(vec2(9.0, 22.0), Sense::hover());
+                ui.painter().line_segment([sep.center_top(), sep.center_bottom()], Stroke::new(1.0, p.control_border));
+                let label = if copied { "Copied" } else { "Copy" };
+                if accent_button(ui, Some(glyph::COPY), label).on_hover_text("Copy to the clipboard (Ctrl+C)").clicked() {
+                    actions.push(Action::Copy);
+                }
+                if ui.add(labelled(glyph::SAVE, "Save")).on_hover_text("Save as PNG (Ctrl+S)").clicked() {
+                    actions.push(Action::Save);
+                }
+                self.drag_button(ui, actions);
+                if ui.add(labelled(glyph::PIN, "Pin")).on_hover_text("Pin: float this screenshot above all windows").clicked() {
+                    actions.push(Action::Pin);
+                }
+                if ui.add(labelled(glyphs::TEXT, "Copy Text")).on_hover_text("Copy the text in this screenshot").clicked() {
+                    actions.push(Action::CopyText);
+                }
+                ui.allocate_ui_with_layout(vec2(ui.available_width(), 32.0), Layout::right_to_left(Align::Center), |ui| {
+                    self.zoom_control(ui, actions);
                 });
             });
         });
+        // The line under the toolbar.
+        let r = response.response.rect;
+        ui.painter().line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, p.card_border));
         if let Some(t) = self.copied_until {
             match t.checked_duration_since(Instant::now()) {
                 Some(left) => ui.ctx().request_repaint_after(left),
@@ -513,21 +525,29 @@ impl EditorWindow {
         }
     }
 
-    /// [−] [NN% ▾] [+]: the middle opens the presets (Mac `makeZoomControl`).
+    /// [−][Fit · 46% ▾][+] in one outlined group; the middle opens the presets (Mac
+    /// `makeZoomControl`). Laid out right to left.
     fn zoom_control(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
-        ui.scope(|ui| {
-            ui.spacing_mut().item_spacing.x = 1.0;
-            let size = vec2(30.0, 28.0);
-            if ui.add(Button::new(icon(glyph::ZOOM_OUT, 15.0)).min_size(size)).on_hover_text("Zoom out (Ctrl+−)").clicked() {
-                actions.push(Action::ZoomOut);
+        let p = drawer_shell::style::palette(ui);
+        egui::Frame::new().fill(p.control).stroke(Stroke::new(1.0, p.control_border)).corner_radius(4).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let size = vec2(34.0, 30.0);
+            let quiet = |b: Button<'static>| b.frame_when_inactive(false).corner_radius(0).min_size(size);
+            if ui.add(quiet(Button::new(icon(glyph::ZOOM_IN, 14.0)))).on_hover_text("Zoom in (Ctrl+=)").clicked() {
+                actions.push(Action::ZoomIn);
             }
-            let percent = format!("{}%", self.percent().round() as i32);
-            let button = Button::new((RichText::new(percent), icon(glyph::CHEVRON_DOWN, 9.0))).min_size(vec2(70.0, 28.0));
+            let percent = self.percent().round() as i32;
+            let text = match self.canvas.zoom_mode {
+                ZoomMode::Fit => format!("Fit · {percent}%"),
+                ZoomMode::Percent(_) => format!("{percent}%"),
+            };
+            let button = Button::new((RichText::new(text).size(13.0), icon(glyph::CHEVRON_DOWN, 9.0))).frame_when_inactive(false).corner_radius(0).min_size(vec2(84.0, 30.0));
             let (response, _) = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
-                if ui.add(Button::new("Zoom to Fit").shortcut_text("Ctrl+9")).clicked() {
+                ui.set_min_width(200.0);
+                if ui.add(Button::new("Zoom to fit").shortcut_text("Ctrl+9")).clicked() {
                     actions.push(Action::Fit);
                 }
-                if ui.add(Button::new("Actual Size").shortcut_text("Ctrl+0")).clicked() {
+                if ui.add(Button::new("Actual size").shortcut_text("Ctrl+0")).clicked() {
                     actions.push(Action::ZoomTo(100.0));
                 }
                 ui.separator();
@@ -538,12 +558,11 @@ impl EditorWindow {
                 }
             });
             response.on_hover_text("Zoom presets");
-            if ui.add(Button::new(icon(glyph::ZOOM_IN, 15.0)).min_size(size)).on_hover_text("Zoom in (Ctrl+=)").clicked() {
-                actions.push(Action::ZoomIn);
+            if ui.add(quiet(Button::new(icon(glyph::ZOOM_OUT, 14.0)))).on_hover_text("Zoom out (Ctrl+−)").clicked() {
+                actions.push(Action::ZoomOut);
             }
         });
     }
-
     /// The canvas: the image centred in a scroll area, drawn from tiles, with selection and
     /// crop overlays on top.
     fn canvas_ui(&mut self, ui: &mut egui::Ui, app: &mut AppCtx) {
@@ -588,6 +607,9 @@ impl EditorWindow {
             let (rect, response) = ui.allocate_exact_size(layout.content, Sense::click_and_drag());
             let origin = view::snap(rect.min + layout.image, ppp);
             let view = ViewTransform { zoom_px, origin, region, pixels_per_point: ppp };
+            // A soft shadow under the screenshot, so it reads as the document.
+            let shadow = egui::Shadow { offset: [0, 6], blur: 24, spread: 0, color: Color32::from_black_alpha(if self.dark { 120 } else { 36 }) };
+            ui.painter().add(shadow.as_shape(view.screen_rect(), 2.0));
             self.pointer(&ctx, &response, &view);
             self.track_ruler(&ctx, &response, &view);
             if response.hovered() || self.pressing {
@@ -801,7 +823,8 @@ impl UiWindow<Cropmark> for EditorWindow {
             self.act(a, app);
         }
 
-        let bg = if self.dark { Color32::from_gray(32) } else { Color32::from_gray(226) };
+        self.dark = ui.visuals().dark_mode;
+        let bg = drawer_shell::style::palette_for(self.dark).canvas;
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(bg)).show(ui, |ui| {
             self.canvas_ui(ui, app);
             if let Some(view) = self.view {
@@ -843,8 +866,8 @@ impl UiWindow<Cropmark> for EditorWindow {
     }
 
     fn clear_color(&self) -> [f32; 4] {
-        let v = if self.dark { 32.0 } else { 226.0 } / 255.0;
-        [v, v, v, 1.0]
+        let c = drawer_shell::style::palette_for(self.dark).canvas;
+        [c.r() as f32 / 255.0, c.g() as f32 / 255.0, c.b() as f32 / 255.0, 1.0]
     }
 
     fn frame_done(&mut self, work: Duration) {
@@ -871,7 +894,7 @@ fn needs_confirmation(canvas: &mut Canvas, clean: u64) -> bool {
 
 /// A toolbar button: icon and label.
 fn labelled(glyph: char, label: &str) -> Button<'static> {
-    Button::new((icon(glyph, 15.0), RichText::new(label.to_string()))).min_size(vec2(0.0, 30.0))
+    Button::new((icon(glyph, 15.0), RichText::new(label.to_string()).size(14.0))).corner_radius(4).min_size(vec2(0.0, 32.0))
 }
 
 /// Mac `drawCropDraft`: the image dimmed outside the crop being dragged, a light edge, white
@@ -966,8 +989,8 @@ mod tests {
     }
     #[test]
     fn tiny_captures_get_the_minimum() {
-        assert_eq!(client_size((50, 30), 1.0, WORK), (640, 420));
-        assert_eq!(client_size((50, 30), 1.5, PixelRect { w: 3840, h: 2100, ..WORK }), (960, 630));
+        assert_eq!(client_size((50, 30), 1.0, WORK), (740, 440));
+        assert_eq!(client_size((50, 30), 1.5, PixelRect { w: 3840, h: 2100, ..WORK }), (1110, 660));
     }
     #[test]
     fn huge_captures_are_limited_to_the_work_area() {

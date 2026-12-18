@@ -21,6 +21,15 @@ use winit::event_loop::EventLoop;
 
 pub fn run(args: &[String]) -> i32 {
     let Some(flag) = args.iter().find(|a| a.starts_with("--debug-")).cloned() else { return 2 };
+    // `--theme` and `--accent` (Settings' names) style every harness's windows.
+    let mut look = crate::settings::DrawerSettings::default();
+    if let Some(theme) = value(args, "--theme").and_then(|s| serde_json::from_str(&format!("\"{s}\"")).ok()) {
+        look.theme = theme;
+    }
+    if let Some(accent) = value(args, "--accent").and_then(|s| serde_json::from_str(&format!("\"{s}\"")).ok()) {
+        look.accent = accent;
+    }
+    drawer_shell::theme::set_appearance(look.appearance());
     match flag.as_str() {
         "--debug-settings" => settings(args),
         "--debug-popup" | "--debug-read" => clipmark::run_debug(args),

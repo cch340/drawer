@@ -43,7 +43,7 @@ Drawer.exe --version
 | `tools\cropmark\` | Cropmark, as a library Drawer runs: `src\`, `assets\app-icon-256.png` (its window icon), `examples\make_icon.rs`, `tests\scripts\` |
 | `tools\clipmark\` | Clipmark, as a library Drawer runs. See [tools/clipmark/README.md](tools/clipmark/README.md) |
 | `crates\win\` | `drawer-win`: Win32 helpers with no UI framework. Single instance and the message window, global shortcuts and the shortcut type, Windows' own Win+letter shortcuts (`winkeys`), registry (theme, link scheme, sign-in), the clipboard (writing, reading, change listener, private-content check), focus and typed shortcuts, file drag-out, keeping windows out of captures, grabbing a tool's own window for harnesses, a scheduler |
-| `crates\shell\` | `drawer-shell`: the egui window host (one wgpu device shared by every tool's windows, rebuilt after a GPU reset), the Windows 11 look with one theme and accent for every tool (set from Drawer's Settings), Settings widgets and the shortcut recorder, `Proxy` (how a tool's events reach Drawer's loop), `ToolRequest` (what a tool asks of Drawer), `PixelRect` |
+| `crates\shell\` | `drawer-shell`: the egui window host (one wgpu device shared by every tool's windows, rebuilt after a GPU reset), the Windows 11 look: design tokens (`style`: light and dark palettes) and widgets (cards, setting rows, switches, chips, keycaps, sidebar items), one theme and accent for every tool (set from Drawer's Settings), dark title bars and rounded popup corners, Settings widgets and the shortcut recorder, `Proxy` (how a tool's events reach Drawer's loop), `ToolRequest` (what a tool asks of Drawer), `PixelRect` |
 | `scripts\` | `build.ps1 [-Run]` (build and install), `release.ps1` (the release zip) |
 
 ## The tray menu
