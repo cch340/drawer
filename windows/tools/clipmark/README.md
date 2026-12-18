@@ -23,6 +23,7 @@ Press **Ctrl+Alt+V** in any app. The history opens in the middle of the screen t
 |---|---|
 | Type | Search. Words match anywhere; letters in order match too (`gcm` finds "git commit -m") |
 | Up, Down, Page Up, Page Down | Move the selection |
+| Tab, Shift+Tab | The next or previous filter: All, Text, Images, Files, Links, Pinned (or click one) |
 | Enter | Paste into the app you were in, with its formatting (bold, links, tables) if it was copied with some |
 | Shift+Enter | Paste as plain text: no formatting, and files paste as their paths |
 | Ctrl+1 to Ctrl+9 | Paste that row |
@@ -32,7 +33,9 @@ Press **Ctrl+Alt+V** in any app. The history opens in the middle of the screen t
 
 Double-clicking a row pastes it. The history closes when you click elsewhere.
 
-**Search filters** (combine them with words): `is:pinned`, `type:text`, `type:image`, `type:file`, `type:link`, `type:email`, `type:color`, `type:path`, and `app:<name>` for the app it was copied from (`app:chrome`).
+While nothing is typed, clips are grouped under Pinned, Today, Yesterday and Earlier; a search lists them by how well they match. The Images filter shows bigger thumbnails, and the card at the bottom previews the selected clip.
+
+**Search filters** (the chips under the search box add them, or type them, with words): `is:pinned`, `type:text`, `type:image`, `type:file`, `type:link`, `type:email`, `type:color`, `type:path`, and `app:<name>` for the app it was copied from (`app:chrome`).
 
 **The tray menu** (Drawer's icon) has Show Clipboard History, Pause Clipboard History and Clear Clipboard History (keeps pins).
 

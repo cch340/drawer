@@ -1,7 +1,8 @@
 //! The debug harness, for checking Clipmark without a person at the keyboard. It never
 //! watches or changes the clipboard and never touches the real history or settings.
 //!
-//! - `--debug-popup [--query text] [--grab-to file.png] [--quit-after S]`: the popup over a
+//! - `--debug-popup [--query text] [--filter images] [--dark] [--accent #rrggbb] [--grab-to file.png]`:
+//!   the popup over a
 //!   sample history (in memory), at 120,120. Prints `WINDOW x,y,w,h "Clipmark" … HWND n`;
 //!   with `--grab-to`, saves an image of the popup (and only the popup) and prints `GRABBED`.
 //! - `--debug-read`: reads the clipboard as it is (without changing it) and prints what
@@ -26,7 +27,13 @@ pub fn run(args: &[String]) -> i32 {
         return read();
     }
     if args.iter().any(|a| a == "--debug-popup") {
-        return popup(quit_after.unwrap_or(5.0), value("--query"), value("--grab-to").map(PathBuf::from));
+        // `--dark` and `--accent #rrggbb`: the look Drawer's Settings would give it.
+        let accent = value("--accent").and_then(|s| u32::from_str_radix(s.trim_start_matches('#'), 16).ok());
+        let accent = accent.map_or(drawer_shell::theme::DEFAULT_ACCENT, |v| egui::Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8));
+        let theme = if args.iter().any(|a| a == "--dark") { drawer_shell::theme::ThemeChoice::Dark } else { drawer_shell::theme::ThemeChoice::Light };
+        drawer_shell::theme::set_appearance(drawer_shell::theme::Appearance { theme, accent });
+        let filter = value("--filter").and_then(|f| crate::popup::Filter::ALL.into_iter().find(|x| x.title().eq_ignore_ascii_case(&f)));
+        return popup(quit_after.unwrap_or(5.0), value("--query"), filter, value("--grab-to").map(PathBuf::from));
     }
     eprintln!("unknown debug flag; see src/debug.rs");
     2
@@ -88,7 +95,7 @@ pub fn sample_store() -> Store {
     store
 }
 
-fn popup(quit_after: f32, query: Option<String>, grab_to: Option<PathBuf>) -> i32 {
+fn popup(quit_after: f32, query: Option<String>, filter: Option<crate::popup::Filter>, grab_to: Option<PathBuf>) -> i32 {
     let event_loop = match EventLoop::<ClipEvent>::with_user_event().build() {
         Ok(el) => el,
         Err(e) => {
@@ -103,6 +110,7 @@ fn popup(quit_after: f32, query: Option<String>, grab_to: Option<PathBuf>) -> i3
     app.open_at_start = Some(PixelRect { x: 120, y: 120, w: (w * scale).round() as u32, h: (h * scale).round() as u32 });
     app.report_window = true;
     app.start_query = query;
+    app.start_filter = filter;
     app.grab_to = grab_to;
     app.quit_at = Some(Instant::now() + Duration::from_secs_f32(quit_after));
     match event_loop.run_app(&mut app) {

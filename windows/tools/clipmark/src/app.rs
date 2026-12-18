@@ -91,6 +91,8 @@ pub struct App {
     pub(crate) report_window: bool,
     /// Harness: the search to start with.
     pub(crate) start_query: Option<String>,
+    /// Harness: the filter to start with.
+    pub(crate) start_filter: Option<crate::popup::Filter>,
     /// Harness: save an image of the popup here, at `grab_at` (set once it's shown).
     pub(crate) grab_to: Option<PathBuf>,
     grab_at: Option<Instant>,
@@ -136,6 +138,7 @@ impl App {
             open_at_start: None,
             report_window: false,
             start_query: None,
+            start_filter: None,
             grab_to: None,
             grab_at: None,
         }
@@ -615,10 +618,16 @@ impl ApplicationHandler<ClipEvent> for App {
             self.start();
             if let Some(rect) = self.open_at_start.take() {
                 self.show_popup(el, Some(rect));
-                if let (Some(query), Some(id)) = (self.start_query.take(), self.popup)
+                let (query, filter) = (self.start_query.take(), self.start_filter.take());
+                if let Some(id) = self.popup
                     && let Some(popup) = self.host.content_mut::<Popup>(id)
                 {
-                    popup.set_query(&query);
+                    if let Some(query) = query {
+                        popup.set_query(&query);
+                    }
+                    if let Some(filter) = filter {
+                        popup.set_filter(filter);
+                    }
                     self.host.request_repaint(id);
                 }
             }
