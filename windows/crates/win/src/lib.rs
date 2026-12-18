@@ -5,6 +5,7 @@
 pub mod clipboard;
 pub mod console;
 pub mod drag;
+pub mod dwm;
 pub mod exclude;
 pub mod files;
 pub mod grab;

@@ -7,6 +7,8 @@ use std::sync::{Arc, OnceLock};
 
 /// The font family for Segoe Fluent Icons glyphs (see [`icon`]).
 pub const ICON_FAMILY: &str = "icons";
+/// Segoe UI Semibold (YaHei Bold for Chinese): titles and headings (see [`semibold`]).
+pub const SEMIBOLD_FAMILY: &str = "semibold";
 
 /// Names of the system fonts in [`font_definitions`]' `font_data`, for tools that add families
 /// of their own. A name is present only if Windows has that font.
@@ -71,6 +73,8 @@ pub fn font_definitions() -> FontDefinitions {
     proportional.extend(yahei.clone());
     fonts.families.entry(FontFamily::Monospace).or_default().extend(yahei);
     fonts.families.insert(FontFamily::Name(ICON_FAMILY.into()), icons.into_iter().collect());
+    let semibold: Vec<String> = [SEMIBOLD, YAHEI_BOLD, UI, SEGOE].into_iter().filter(|n| fonts.font_data.contains_key(*n)).map(String::from).collect();
+    fonts.families.insert(FontFamily::Name(SEMIBOLD_FAMILY.into()), semibold);
     fonts
 }
 
@@ -82,23 +86,45 @@ pub fn apply_style(ctx: &egui::Context) {
     let dark = dark_mode();
     // Pinned to one theme, so egui doesn't switch to an unstyled one when Windows changes.
     ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+    let p = crate::style::palette_for(dark);
     let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
     v.selection.bg_fill = accent;
     v.selection.stroke.color = Color32::WHITE;
     v.hyperlink_color = accent;
+    // Windows 11 surfaces (`style::Palette`), so egui's own widgets match Drawer's.
+    v.panel_fill = p.window;
+    v.window_fill = p.popup;
+    v.window_stroke = egui::Stroke::new(1.0, p.popup_border);
+    v.faint_bg_color = p.card;
+    v.extreme_bg_color = p.field;
+    v.code_bg_color = p.tile;
+    v.weak_text_color = Some(p.text_secondary);
+    v.override_text_color = None;
+    v.widgets.noninteractive.bg_fill = p.card;
+    v.widgets.noninteractive.weak_bg_fill = p.card;
+    v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, p.card_border);
+    v.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, p.text);
+    for (w, fill) in [(&mut v.widgets.inactive, p.control), (&mut v.widgets.hovered, p.control_hover), (&mut v.widgets.active, p.selected), (&mut v.widgets.open, p.control_hover)] {
+        w.bg_fill = fill;
+        w.weak_bg_fill = fill;
+        w.bg_stroke = egui::Stroke::new(1.0, p.control_border);
+        w.fg_stroke = egui::Stroke::new(1.0, p.text);
+        w.expansion = 0.0;
+    }
     for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
-        w.corner_radius = CornerRadius::same(6);
+        w.corner_radius = CornerRadius::same(4);
     }
     v.window_corner_radius = CornerRadius::same(8);
     v.menu_corner_radius = CornerRadius::same(8);
-    ctx.set_visuals(v);
+    v.popup_shadow = egui::epaint::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(if dark { 110 } else { 40 }) };    ctx.set_visuals(v);
     ctx.all_styles_mut(|s| {
         s.text_styles.insert(TextStyle::Body, FontId::proportional(14.0));
         s.text_styles.insert(TextStyle::Button, FontId::proportional(14.0));
         s.text_styles.insert(TextStyle::Small, FontId::proportional(12.0));
         s.text_styles.insert(TextStyle::Heading, FontId::proportional(20.0));
         s.spacing.item_spacing = egui::vec2(8.0, 6.0);
-        s.spacing.button_padding = egui::vec2(10.0, 5.0);
+        s.spacing.button_padding = egui::vec2(12.0, 6.0);
+        s.spacing.interact_size.y = 32.0;
     });
 }
 
@@ -152,6 +178,11 @@ pub fn dark_mode() -> bool {
         ThemeChoice::Dark => true,
     }
 }
+/// Text in Segoe UI Semibold at `size` points.
+pub fn semibold(text: impl Into<String>, size: f32) -> RichText {
+    RichText::new(text).family(FontFamily::Name(SEMIBOLD_FAMILY.into())).size(size)
+}
+
 /// A Segoe Fluent Icons glyph as text.
 pub fn icon(glyph: char, size: f32) -> RichText {
     RichText::new(glyph.to_string()).family(FontFamily::Name(ICON_FAMILY.into())).size(size)

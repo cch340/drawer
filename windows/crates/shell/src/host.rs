@@ -391,6 +391,7 @@ impl<A: HostApp> Host<A> {
             .with_active(spec.focus)
             .with_position(PhysicalPosition::new(spec.rect.x, spec.rect.y))
             .with_inner_size(PhysicalSize::new(spec.rect.w.max(1), spec.rect.h.max(1)));
+        let panel = matches!(spec.kind, WindowKind::Panel);
         let tool_window = match spec.kind {
             WindowKind::Normal { min_size, resizable } => {
                 attrs = attrs.with_min_inner_size(PhysicalSize::new(min_size.0, min_size.1));
@@ -415,6 +416,11 @@ impl<A: HostApp> Host<A> {
         }
         if tool_window {
             add_tool_window_style(hwnd);
+        }
+        // Windows 11's frame: a dark title bar in the dark theme, rounded corners on panels.
+        drawer_win::dwm::set_dark_title_bar(hwnd, crate::theme::dark_mode());
+        if panel {
+            drawer_win::dwm::round_corners(hwnd, false);
         }
         prepare(hwnd);
 
@@ -497,6 +503,9 @@ impl<A: HostApp> Host<A> {
     pub fn restyle(&self) {
         for h in self.windows.values() {
             crate::theme::apply_style(&h.ctx);
+            if let Some(hwnd) = hwnd_of(&h.window) {
+                drawer_win::dwm::set_dark_title_bar(hwnd, crate::theme::dark_mode());
+            }
             h.window.request_redraw();
         }
     }

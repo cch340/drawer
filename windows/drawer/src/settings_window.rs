@@ -2,9 +2,9 @@
 //! accent, for every tool), Cropmark, Clipmark, Shortcuts (every tool's, with the recorder),
 //! About.
 //!
-//! Layout follows Cropmark's Mac Settings: grouped cards on a plain background, the accent
-//! only on switches, radio buttons and the shortcut being recorded. The width is fixed; the
-//! height follows the page.
+//! Windows 11 Settings is the model: a sidebar of pages, then each setting as its own row in
+//! a card (an icon, a title, a one-line description, its control on the right). The accent
+//! marks only switches, radio buttons, the chosen page and the shortcut being recorded.
 
 use crate::events::ShellEvent;
 use crate::host::{DrawerCtx, DrawerUi, UiWindow};
@@ -17,15 +17,19 @@ use drawer_shell::Proxy;
 use crate::settings::AccentChoice;
 use drawer_shell::recorder::{Recorded, Recorder, RecorderResult};
 use drawer_shell::theme::{ThemeChoice, accent};
-use drawer_shell::widgets::{card, heading, note, radio_row, switch, switch_row};
-use egui::{Align, Color32, Layout, RichText, Stroke, Ui, vec2};
+use drawer_shell::style::palette;
+use drawer_shell::theme::semibold;
+use drawer_shell::widgets::{accent_button, button, card, divider, glyph, nav_item, note, page_title, radio_mark, radio_row, section, selected_fill, setting_row, shortcut_keys, switch};
+use egui::{Color32, RichText, Sense, Stroke, StrokeKind, Ui, vec2};
 use std::path::PathBuf;
 use winit::event::WindowEvent;
 
-/// Client width in points; the window scales it by the monitor's scale.
-pub const WIDTH: f32 = 560.0;
-
-const ORANGE: Color32 = Color32::from_rgb(0xE6, 0x7E, 0x22);
+/// Client size in points when it opens; the window scales it by the monitor's scale. It can
+/// be resized; pages scroll.
+pub const WIDTH: f32 = 900.0;
+pub const HEIGHT: f32 = 640.0;
+/// The smallest it can be made.
+pub const MIN_SIZE: (f32, f32) = (720.0, 460.0);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
@@ -51,16 +55,15 @@ impl Page {
         }
     }
 
-    /// A first guess at the client height in points, close enough that the window rarely
-    /// needs to resize after its first frame.
-    pub fn initial_height(self) -> f32 {
+    /// The page's icon in the sidebar (Segoe Fluent Icons).
+    pub fn glyph(self) -> char {
         match self {
-            Page::General => 300.0,
-            Page::Appearance => 330.0,
-            Page::Cropmark => 500.0,
-            Page::Clipmark => 600.0,
-            Page::Shortcuts => 520.0,
-            Page::About => 330.0,
+            Page::General => glyph::SETTINGS,
+            Page::Appearance => glyph::COLOR,
+            Page::Cropmark => glyph::CROP,
+            Page::Clipmark => glyph::CLIPBOARD,
+            Page::Shortcuts => glyph::KEYBOARD,
+            Page::About => glyph::INFO,
         }
     }
 
@@ -110,7 +113,6 @@ pub struct SettingsWindow {
     proxy: Option<Proxy<ShellEvent>>,
     choosing_folder: bool,
     icon: Option<(u32, egui::TextureHandle)>,
-    wanted: Option<(f32, f32)>,
     /// The ignored apps being edited, one per line.
     ignored_apps: Option<String>,
     /// "Clear History" was clicked once: ask again.
@@ -130,7 +132,6 @@ impl SettingsWindow {
             proxy: None,
             choosing_folder: false,
             icon: None,
-            wanted: None,
             ignored_apps: None,
             confirm_clear: false,
             win_v_turned_off: false,
@@ -215,48 +216,42 @@ impl SettingsWindow {
 
     // ---- drawing ----
 
-    fn tab_bar(&mut self, ui: &mut Ui, app: &DrawerCtx) {
+    /// The sidebar: one item per page shown.
+    fn sidebar(&mut self, ui: &mut Ui, app: &DrawerCtx) {
         let (crop, clip) = (app.tools.settings.cropmark, app.tools.settings.clipmark);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            for page in Page::ALL.into_iter().filter(|p| p.shown(crop, clip)) {
-                let selected = self.page == page;
-                let fill = if selected { ui.visuals().widgets.hovered.weak_bg_fill } else { Color32::TRANSPARENT };
-                let text = RichText::new(page.title()).size(14.0);
-                let text = if selected { text.strong() } else { text };
-                let button = egui::Button::new(text).fill(fill).stroke(Stroke::NONE).min_size(vec2(72.0, 28.0));
-                if ui.add(button).clicked() {
-                    self.set_page(page);
-                }
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.add_space(4.0);
+        for page in Page::ALL.into_iter().filter(|p| p.shown(crop, clip)) {
+            if nav_item(ui, page.glyph(), page.title(), self.page == page).clicked() {
+                self.set_page(page);
             }
-        });
+        }
     }
 
     fn problem_line(&self, ui: &mut Ui) {
         if let Some(p) = &self.problem {
-            ui.label(RichText::new(p).size(12.0).color(ORANGE));
+            ui.label(RichText::new(p).size(12.0).color(palette(ui).warning));
         }
     }
 
     fn general(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
+        page_title(ui, "General");
         card(ui, |ui| {
             let mut login = app.tools.login.get();
-            if switch_row(ui, "Open at login", &mut login, accent())
-                && let Err(e) = app.tools.login.set(login)
-            {
+            let clicked = setting_row(ui, Some(glyph::POWER), "Open at login", Some("Start Drawer when you sign in to Windows"), |ui| switch(ui, &mut login, accent()));
+            if clicked && let Err(e) = app.tools.login.set(login) {
                 self.problem = Some(format!("Couldn't change Open at login: {e}"));
             }
         });
-        ui.add_space(10.0);
-        heading(ui, "Tools");
+        section(ui, "Tools");
         card(ui, |ui| {
             let mut crop = app.tools.settings.cropmark;
-            if tool_row(ui, "Cropmark", "Screenshots and markup", &mut crop, accent()) {
+            if setting_row(ui, Some(glyph::CROP), "Cropmark", Some("Screenshots and markup"), |ui| switch(ui, &mut crop, accent())) {
                 app.tools.set_cropmark_enabled(crop);
             }
-            ui.separator();
+            divider(ui);
             let mut clip = app.tools.settings.clipmark;
-            if tool_row(ui, "Clipmark", "Clipboard history", &mut clip, accent()) {
+            if setting_row(ui, Some(glyph::CLIPBOARD), "Clipmark", Some("Clipboard history"), |ui| switch(ui, &mut clip, accent())) {
                 app.tools.set_clipmark_enabled(clip);
             }
         });
@@ -266,150 +261,161 @@ impl SettingsWindow {
 
     fn appearance(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
         let settings = &mut app.tools.settings;
-        heading(ui, "Theme");
-        card(ui, |ui| {
+        page_title(ui, "Appearance");
+        section(ui, "Theme");
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            let width = ((ui.available_width() - 24.0) / 3.0).floor();
             for (choice, title) in [(ThemeChoice::System, "Use Windows' setting"), (ThemeChoice::Light, "Light"), (ThemeChoice::Dark, "Dark")] {
-                if radio_row(ui, title, settings.theme == choice, accent()) {
+                if theme_card(ui, choice, title, settings.theme == choice, width) {
                     settings.theme = choice;
                 }
             }
         });
-        ui.add_space(10.0);
-        heading(ui, "Accent color");
+        ui.add_space(6.0);
+        section(ui, "Accent color");
         card(ui, |ui| {
-            ui.add_space(6.0);
+            setting_row(ui, Some(glyph::COLOR), "One color for every tool", Some("Switches, selections and the shortcut being recorded"), |_| {});
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
+                ui.add_space(30.0);
+                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
                 for choice in AccentChoice::ALL {
                     if swatch(ui, choice, settings.accent == choice) {
                         settings.accent = choice;
                     }
                 }
             });
-            ui.add_space(4.0);
-            ui.label(RichText::new(settings.accent.title()).size(12.0).weak());
-            ui.add_space(2.0);
+            ui.horizontal(|ui| {
+                ui.add_space(30.0);
+                note(ui, settings.accent.title());
+            });
+            ui.add_space(8.0);
         });
-        note(ui, "Every tool uses this color for switches, selections and the shortcut being recorded. Annotation colors in the editor don't change.");
+        card(ui, |ui| {
+            setting_row(ui, Some(glyph::VIEW), "Preview", Some("How the accent looks on controls"), |ui| {
+                let mut on = true;
+                switch(ui, &mut on, accent());
+                ui.add_space(4.0);
+                accent_button(ui, None, "Copy");
+                ui.add_space(4.0);
+                let text = RichText::new("Selected row").size(13.0).color(palette(ui).text);
+                ui.add(egui::Button::new(text).fill(selected_fill(ui)).stroke(Stroke::NONE).corner_radius(4));
+            });
+        });
+        note(ui, "Annotation colors in Cropmark's editor don't change.");
     }
 
     fn capture(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
+        page_title(ui, "Cropmark");
         let settings = app.tools.cropmark.settings_mut();
-        heading(ui, "After capturing");
+        section(ui, "After capturing");
         card(ui, |ui| {
+            ui.add_space(4.0);
             for option in AfterCapture::ALL {
                 if radio_row(ui, option.title(), settings.after_capture == option, accent()) {
                     settings.after_capture = option;
                 }
             }
+            ui.add_space(4.0);
         });
         note(ui, "Applies to area, full-screen, last-area and scrolling captures. Copy Text always copies text.");
-        ui.add_space(10.0);
-        heading(ui, "Options");
+        section(ui, "Options");
         card(ui, |ui| {
-            switch_row(ui, "Play shutter sound", &mut settings.play_sound, accent());
-            ui.separator();
-            switch_row(ui, "Close the editor after copying", &mut settings.close_editor_after_copy, accent());
+            setting_row(ui, Some(glyph::SOUND), "Play shutter sound", None, |ui| switch(ui, &mut settings.play_sound, accent()));
+            divider(ui);
+            setting_row(ui, Some(glyph::EDIT), "Close the editor after copying", None, |ui| switch(ui, &mut settings.close_editor_after_copy, accent()));
         });
-        ui.add_space(10.0);
-        heading(ui, "Save folder");
-        let mut choose = false;
-        card(ui, |ui| {
-            ui.horizontal(|ui| {
-                let path = settings.save_folder.display().to_string();
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    choose = ui.add_enabled(!self.choosing_folder, egui::Button::new("Choose…")).clicked();
-                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        ui.add(egui::Label::new(path.as_str()).truncate()).on_hover_text(path.as_str());
-                    });
-                });
-            });
+        section(ui, "Save folder");
+        let path = settings.save_folder.display().to_string();
+        let choosing = self.choosing_folder;
+        let choose = card(ui, |ui| {
+            setting_row(ui, Some(glyph::FOLDER), &path, Some("Saved screenshots go here; Save… in the editor starts here"), |ui| {
+                ui.add_enabled_ui(!choosing, |ui| button(ui, None, "Choose…")).inner.clicked()
+            })
         });
-        note(ui, "Also where Save… starts in the editor.");
         if choose {
             self.choose_folder(app);
         }
     }
 
     fn clipboard(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
+        page_title(ui, "Clipmark");
         let clipmark = &mut app.tools.clipmark;
         card(ui, |ui| {
             let mut keep = !clipmark.settings().paused;
-            if switch_row(ui, "Keep clipboard history", &mut keep, accent()) {
+            if setting_row(ui, Some(glyph::HISTORY), "Keep clipboard history", Some("Off pauses it: nothing new is kept"), |ui| switch(ui, &mut keep, accent())) {
                 clipmark.settings_mut().paused = !keep;
             }
-            ui.separator();
-            switch_row(ui, "Hide from screenshots and screen sharing", &mut clipmark.settings_mut().hide_from_capture, accent());
+            divider(ui);
+            let hide = &mut clipmark.settings_mut().hide_from_capture;
+            setting_row(
+                ui,
+                Some(glyph::HIDE),
+                "Hide from screenshots and screen sharing",
+                Some("Others see a blank area where the history is (Teams, Zoom, recordings). You still see it."),
+                |ui| switch(ui, hide, accent()),
+            );
         });
-        note(ui, "Hidden, the history shows as a blank area in screenshots, recordings and shared screens (Teams, Zoom, Meet, Discord). You still see it.");
-        ui.add_space(10.0);
-        heading(ui, "History");
+        section(ui, "History");
         let unpinned = clipmark.unpinned_clips();
         let mut clear = false;
         card(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.set_min_height(28.0);
-                ui.label("Clips to keep");
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let max = &mut clipmark.settings_mut().max_clips;
-                    egui::ComboBox::from_id_salt("max-clips").selected_text(max.to_string()).width(90.0).show_ui(ui, |ui| {
-                        for n in MAX_CLIPS_CHOICES {
-                            ui.selectable_value(max, n, n.to_string());
-                        }
-                    });
-                });
-            });
-            ui.separator();
-            ui.horizontal(|ui| {
-                ui.set_min_height(28.0);
-                let what = match unpinned {
-                    0 => "No clips to clear".to_string(),
-                    1 => "1 clip, not counting pinned ones".to_string(),
-                    n => format!("{n} clips, not counting pinned ones"),
-                };
-                ui.label(what);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if self.confirm_clear {
-                        if ui.button("Cancel").clicked() {
-                            self.confirm_clear = false;
-                        }
-                        let danger = egui::Button::new(RichText::new("Clear").color(Color32::WHITE)).fill(Color32::from_rgb(0xC4, 0x2B, 0x1C));
-                        if ui.add(danger).clicked() {
-                            clear = true;
-                        }
-                    } else if ui.add_enabled(unpinned > 0, egui::Button::new("Clear History…")).clicked() {
-                        self.confirm_clear = true;
+            setting_row(ui, Some(glyph::CLIPBOARD), "Clips to keep", Some("Older clips are deleted. Pinned clips are always kept."), |ui| {
+                let max = &mut clipmark.settings_mut().max_clips;
+                egui::ComboBox::from_id_salt("max-clips").selected_text(max.to_string()).width(96.0).show_ui(ui, |ui| {
+                    for n in MAX_CLIPS_CHOICES {
+                        ui.selectable_value(max, n, n.to_string());
                     }
                 });
             });
+            divider(ui);
+            let what = match unpinned {
+                0 => "Nothing to clear".to_string(),
+                1 => "1 clip, not counting pinned ones".to_string(),
+                n => format!("{n} clips, not counting pinned ones"),
+            };
+            setting_row(ui, Some(glyph::DELETE), "Clear history", Some(&what), |ui| {
+                if self.confirm_clear {
+                    let danger = egui::Button::new(RichText::new("Clear").color(Color32::WHITE)).fill(Color32::from_rgb(0xC4, 0x2B, 0x1C)).min_size(vec2(0.0, 32.0));
+                    if ui.add(danger).clicked() {
+                        clear = true;
+                    }
+                    if button(ui, None, "Cancel").clicked() {
+                        self.confirm_clear = false;
+                    }
+                } else if ui.add_enabled_ui(unpinned > 0, |ui| button(ui, None, "Clear…")).inner.clicked() {
+                    self.confirm_clear = true;
+                }
+            });
         });
-        note(ui, "Older clips are deleted once there are more. Pinned clips are always kept.");
         if clear {
             clipmark.clear_history();
             self.confirm_clear = false;
         }
-        ui.add_space(10.0);
-        heading(ui, "Don't keep copies from these apps");
+        section(ui, "Don't keep copies from these apps");
         let text = self.ignored_apps.get_or_insert_with(|| clipmark.settings().ignored_apps_text());
         card(ui, |ui| {
+            ui.add_space(8.0);
             let edit = egui::TextEdit::multiline(text).desired_rows(4).desired_width(f32::INFINITY).frame(egui::Frame::NONE);
             if ui.add(edit).changed() {
                 clipmark.settings_mut().set_ignored_apps_text(text);
             }
+            ui.add_space(8.0);
         });
         note(ui, "One app per line, by its file name (KeePassXC.exe). Password managers mark most copies as private, and those are never kept; this catches the ones that don't.");
     }
 
     fn shortcuts(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
+        page_title(ui, "Shortcuts");
         let mut clicked: Option<Row> = None;
         let mut show_print_screen_button = false;
         let (crop_on, clip_on) = (app.tools.settings.cropmark, app.tools.settings.clipmark);
         if crop_on {
-            heading(ui, "Cropmark");
+            section(ui, "Cropmark");
             card(ui, |ui| {
                 for (i, c) in Command::ALL.into_iter().enumerate() {
                     if i > 0 {
-                        ui.separator();
+                        divider(ui);
                     }
                     let shortcut = app.tools.cropmark.settings().shortcut(c);
                     let taken = app.tools.cropmark.unavailable().contains(&c);
@@ -420,58 +426,56 @@ impl SettingsWindow {
                     }
                 }
             });
-            ui.add_space(10.0);
         }
         let mut restart_explorer = false;
         if clip_on {
-            heading(ui, "Clipmark");
+            section(ui, "Clipmark");
             card(ui, |ui| {
                 let clipmark = &app.tools.clipmark;
                 let shortcut = clipmark.settings().shortcut;
                 let warning = clipmark.is_taken(HistoryKey::Main).then_some("Another app or Windows already uses this shortcut.");
-                if self.shortcut_row(ui, Row::Clipmark, "Show Clipboard History", shortcut, warning) {
+                if self.shortcut_row(ui, Row::Clipmark, "Show clipboard history", shortcut, warning) {
                     clicked = Some(Row::Clipmark);
                 }
-                ui.separator();
+                divider(ui);
                 let mut win_v = clipmark.settings().win_v;
-                if switch_row(ui, "Win+V opens it too", &mut win_v, accent()) {
+                let taken = win_v && clipmark.is_taken(HistoryKey::WinV);
+                let description = if taken {
+                    "Windows still has Win+V. It lets go when File Explorer restarts, or after you sign in again."
+                } else if win_v {
+                    "Windows' own clipboard history no longer opens with Win+V"
+                } else if self.win_v_turned_off {
+                    "Windows gets Win+V back when File Explorer restarts, or after you sign in again"
+                } else {
+                    "Instead of Windows' own clipboard history"
+                };
+                if setting_row(ui, None, "Win+V opens it too", Some(description), |ui| switch(ui, &mut win_v, accent())) {
                     match app.tools.clipmark.set_win_v(win_v) {
                         Ok(()) => self.win_v_turned_off = !win_v,
                         Err(e) => self.problem = Some(format!("Couldn't change Win+V: {e}")),
                     }
                 }
-                let clipmark = &app.tools.clipmark;
-                if win_v && clipmark.is_taken(HistoryKey::WinV) {
-                    ui.label(
-                        RichText::new("Windows still has Win+V for its own clipboard history. It lets go when File Explorer restarts, or after you sign out and in again.")
-                            .size(12.0)
-                            .color(ORANGE),
-                    );
-                    ui.horizontal(|ui| {
-                        restart_explorer = ui.button("Restart File Explorer").clicked();
-                        ui.label(RichText::new("Its open windows close.").size(12.0).weak());
+                if taken {
+                    divider(ui);
+                    setting_row(ui, Some(glyph::WARNING), "Restart File Explorer", Some("So Windows lets go of Win+V now. Its open windows close."), |ui| {
+                        restart_explorer = button(ui, None, "Restart").clicked();
                     });
-                    ui.add_space(4.0);
-                } else if win_v {
-                    note(ui, "Windows' own clipboard history no longer opens with Win+V.");
-                } else if self.win_v_turned_off {
-                    note(ui, "Windows' clipboard history gets Win+V back when File Explorer restarts, or after you sign out and in again.");
                 }
             });
-            ui.add_space(4.0);
         }
-        note(ui, "Click a shortcut, then press the new keys. Delete removes it, Esc keeps the old one.");
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.button("Restore Defaults").clicked() {
+            if button(ui, None, "Restore defaults").clicked() {
                 self.stop_recording(app);
                 app.tools.cropmark.settings_mut().restore_default_shortcuts();
                 app.tools.clipmark.settings_mut().shortcut = Some(DEFAULT_SHORTCUT);
                 app.tools.shortcuts_changed();
             }
-            if show_print_screen_button && ui.button("Open keyboard settings").clicked() {
+            if show_print_screen_button && button(ui, None, "Open keyboard settings").clicked() {
                 open_keyboard_settings();
             }
+            ui.add_space(6.0);
+            note(ui, "Click a shortcut, then press the new keys. Delete removes it.");
         });
         self.problem_line(ui);
         if restart_explorer {
@@ -486,69 +490,63 @@ impl SettingsWindow {
         }
     }
 
-    /// One shortcut: its title (and any warning) on the left, the button that records it on
-    /// the right. True when the button was clicked.
+    /// One shortcut: its title (and any warning) on the left, its keys on the right, which
+    /// record new ones when clicked. True when they were clicked.
     fn shortcut_row(&self, ui: &mut Ui, row: Row, title: &str, shortcut: Option<Shortcut>, warning: Option<&str>) -> bool {
         let recording = self.recorder.is_recording(row);
-        let mut clicked = false;
-        ui.horizontal_top(|ui| {
-            let button_width = 170.0;
-            ui.allocate_ui_with_layout(vec2((ui.available_width() - button_width - 8.0).max(60.0), 0.0), Layout::top_down(Align::Min), |ui| {
-                ui.add_space(4.0);
-                ui.label(title);
-                if let Some(w) = warning {
-                    ui.label(RichText::new(w).size(12.0).color(ORANGE));
-                }
-                ui.add_space(4.0);
-            });
-            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                let text = if recording { "Type shortcut…".to_string() } else { shortcut.map_or("None".to_string(), |s| s.display()) };
-                let mut button = egui::Button::new(text).min_size(vec2(button_width, 26.0));
-                if recording {
-                    button = button.stroke(Stroke::new(1.5, accent()));
-                }
-                clicked = ui.add(button).clicked();
-            });
-        });
-        clicked
+        let description = if recording { Some("Press the new keys. Esc keeps the old one, Delete removes it.") } else { warning };
+        let display = shortcut.map(|s| s.display());
+        let warn = warning.is_some() && !recording;
+        setting_row(ui, None, title, description, |ui| shortcut_keys(ui, display.as_deref(), recording, warn).clicked())
     }
 
     fn about(&mut self, ui: &mut Ui) {
+        page_title(ui, "About");
         let ppp = ui.ctx().pixels_per_point();
-        let size_px = (96.0 * ppp).round() as u32;
+        let size_px = (80.0 * ppp).round() as u32;
         if self.icon.as_ref().is_none_or(|(s, _)| *s != size_px) {
             let image = egui::ColorImage::from_rgba_unmultiplied([size_px as usize, size_px as usize], &crate::icon::app_rgba(size_px));
             let tex = ui.ctx().load_texture("about-icon", image, egui::TextureOptions::LINEAR);
             self.icon = Some((size_px, tex));
         }
-        ui.vertical_centered(|ui| {
+        card(ui, |ui| {
             ui.add_space(12.0);
-            if let Some((_, tex)) = &self.icon {
-                ui.image((tex.id(), vec2(96.0, 96.0)));
-            }
-            ui.add_space(8.0);
-            ui.label(RichText::new("Drawer").size(24.0).strong());
-            ui.label(RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).weak());
-            ui.add_space(8.0);
-            ui.label("Cropmark: screenshots and markup");
-            ui.label("Clipmark: clipboard history");
+            ui.horizontal(|ui| {
+                if let Some((_, tex)) = &self.icon {
+                    ui.image((tex.id(), vec2(80.0, 80.0)));
+                }
+                ui.add_space(12.0);
+                ui.vertical(|ui| {
+                    ui.add_space(10.0);
+                    ui.label(semibold("Drawer", 24.0).color(palette(ui).text));
+                    note(ui, &format!("Version {}", env!("CARGO_PKG_VERSION")));
+                });
+            });
             ui.add_space(12.0);
+        });
+        card(ui, |ui| {
+            setting_row(ui, Some(glyph::CROP), "Cropmark", Some("Screenshots and markup"), |_| {});
+            divider(ui);
+            setting_row(ui, Some(glyph::CLIPBOARD), "Clipmark", Some("Clipboard history"), |_| {});
         });
     }
 }
 
 impl UiWindow<DrawerUi> for SettingsWindow {
     fn ui(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
-        let ctx = ui.ctx().clone();
-        let frame = egui::Frame::new().fill(ctx.global_style().visuals.panel_fill).inner_margin(egui::Margin::same(16));
         self.visible_page(app);
         self.stop_recording_off_shortcuts(app);
-        let mut used = self.page.initial_height();
-        egui::CentralPanel::default().frame(frame).show(ui, |ui| {
-            let content = ui.vertical(|ui| {
+        let p = palette(ui);
+        egui::Panel::left("settings nav")
+            .exact_size(232.0)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(p.window).inner_margin(egui::Margin { left: 12, right: 8, top: 8, bottom: 8 }))
+            .show(ui, |ui| self.sidebar(ui, app));
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(p.window).inner_margin(egui::Margin { left: 16, right: 8, top: 4, bottom: 0 })).show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                ui.set_max_width(ui.available_width() - 24.0);
                 ui.spacing_mut().item_spacing.y = 6.0;
-                self.tab_bar(ui, app);
-                ui.add_space(10.0);
                 match self.page {
                     Page::General => self.general(ui, app),
                     Page::Appearance => self.appearance(ui, app),
@@ -557,10 +555,9 @@ impl UiWindow<DrawerUi> for SettingsWindow {
                     Page::Shortcuts => self.shortcuts(ui, app),
                     Page::About => self.about(ui),
                 }
+                ui.add_space(24.0);
             });
-            used = content.response.rect.height() + 32.0;
         });
-        self.wanted = Some((WIDTH, used.ceil()));
     }
 
     fn raw_event(&mut self, event: &WindowEvent, app: &mut DrawerCtx) -> bool {
@@ -594,10 +591,6 @@ impl UiWindow<DrawerUi> for SettingsWindow {
         }
     }
 
-    fn wanted_inner_size(&mut self) -> Option<(f32, f32)> {
-        self.wanted
-    }
-
     fn close_requested(&mut self, app: &mut DrawerCtx) -> bool {
         self.stop_recording(app);
         true
@@ -617,7 +610,7 @@ fn swatch(ui: &mut Ui, choice: AccentChoice, selected: bool) -> bool {
     let p = ui.painter();
     p.circle_filled(center, 11.0, color);
     if selected {
-        p.circle_stroke(center, 14.0, Stroke::new(2.0, ui.visuals().text_color()));
+        p.circle_stroke(center, 14.0, Stroke::new(2.0, palette(ui).text));
     }
     if choice == AccentChoice::Windows {
         let s = 3.2;
@@ -632,23 +625,45 @@ fn swatch(ui: &mut Ui, choice: AccentChoice, selected: bool) -> bool {
     response.on_hover_text(choice.title()).clicked()
 }
 
-/// A tool's name and what it does on the left, its switch on the right. True when clicked.
-fn tool_row(ui: &mut Ui, name: &str, what: &str, on: &mut bool, accent: Color32) -> bool {
-    let mut clicked = false;
-    ui.horizontal(|ui| {
-        ui.set_min_height(40.0);
-        ui.vertical(|ui| {
-            ui.add_space(3.0);
-            ui.label(RichText::new(name).strong());
-            ui.label(RichText::new(what).size(12.0).weak());
-        });
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            clicked = switch(ui, on, accent);
-        });
-    });
-    clicked
+/// A theme to choose: a small picture of a window in it, and a radio button with its name.
+/// True when clicked.
+fn theme_card(ui: &mut Ui, choice: ThemeChoice, title: &str, selected: bool, width: f32) -> bool {
+    use drawer_shell::style::{DARK, LIGHT, Palette};
+    let p = palette(ui);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 136.0), Sense::click());
+    let painter = ui.painter();
+    let fill = if response.hovered() { p.control_hover } else { p.card };
+    painter.rect(rect, 8.0, fill, Stroke::new(1.0, p.card_border), StrokeKind::Inside);
+    if selected {
+        painter.rect_stroke(rect, 8.0, Stroke::new(2.0, accent()), StrokeKind::Inside);
+    }
+    let preview = egui::Rect::from_min_size(rect.min + vec2(8.0, 8.0), vec2(width - 16.0, 88.0));
+    let mini = |area: egui::Rect, corners: egui::CornerRadius, pal: &Palette| {
+        painter.rect_filled(area, corners, pal.window);
+        let inner = area.shrink(10.0);
+        painter.rect_filled(egui::Rect::from_min_size(inner.min, vec2(inner.width() * 0.5, 8.0)), 4.0, pal.text_disabled);
+        for i in 0..2 {
+            let row = egui::Rect::from_min_size(inner.min + vec2(0.0, 16.0 + i as f32 * 24.0), vec2(inner.width(), 18.0));
+            painter.rect(row, 4.0, pal.card, Stroke::new(1.0, pal.card_border), StrokeKind::Inside);
+        }
+    };
+    match choice {
+        ThemeChoice::Light => mini(preview, egui::CornerRadius::same(6), &LIGHT),
+        ThemeChoice::Dark => mini(preview, egui::CornerRadius::same(6), &DARK),
+        ThemeChoice::System => {
+            let (left, right) = preview.split_left_right_at_fraction(0.5);
+            mini(left, egui::CornerRadius { nw: 6, sw: 6, ne: 0, se: 0 }, &LIGHT);
+            mini(right, egui::CornerRadius { nw: 0, sw: 0, ne: 6, se: 6 }, &DARK);
+        }
+    }
+    painter.rect_stroke(preview, 6.0, Stroke::new(1.0, p.card_border), StrokeKind::Inside);
+    radio_mark(ui, egui::pos2(rect.left() + 20.0, rect.bottom() - 20.0), selected, accent());
+    ui.painter().text(egui::pos2(rect.left() + 38.0, rect.bottom() - 20.0), egui::Align2::LEFT_CENTER, title, egui::FontId::proportional(14.0), p.text);
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response.clicked()
 }
-
 fn open_keyboard_settings() {
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -689,7 +704,7 @@ mod tests {
     fn pages_have_titles_and_heights_and_follow_the_tools() {
         for page in Page::ALL {
             assert!(!page.title().is_empty());
-            assert!(page.initial_height() > 100.0);
+            let _ = page.glyph();
         }
         assert!(!Page::Cropmark.shown(false, true) && Page::Cropmark.shown(true, false));
         assert!(!Page::Clipmark.shown(true, false) && Page::Clipmark.shown(false, true));

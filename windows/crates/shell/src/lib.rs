@@ -7,6 +7,7 @@ pub mod host;
 pub mod proxy;
 pub mod recorder;
 pub mod rect;
+pub mod style;
 pub mod theme;
 pub mod tool;
 pub mod widgets;

@@ -9,7 +9,7 @@ use crate::events::{AppEvent, ClipEvent, DrawerEvent, ShellEvent};
 use crate::host::{Host, LoginStore, Tools, WindowKind, WindowSpec, new_host};
 use crate::migrate::{self, MUTEX, WINDOW_CLASS};
 use crate::settings::DrawerSettings;
-use crate::settings_window::{Page, SettingsWindow, WIDTH as SETTINGS_WIDTH};
+use crate::settings_window::{HEIGHT as SETTINGS_HEIGHT, MIN_SIZE as SETTINGS_MIN, Page, SettingsWindow, WIDTH as SETTINGS_WIDTH};
 use crate::tray::{Tray, TrayAction};
 use clipmark::store::Store;
 use drawer_shell::Proxy;
@@ -298,7 +298,9 @@ impl Drawer {
         }
         let (cx, cy) = input::cursor_position();
         let (area, scale) = input::work_area_at(cx, cy);
-        let (w, h) = ((SETTINGS_WIDTH * scale).round() as i32, (page.initial_height() * scale).round() as i32);
+        // Never bigger than the work area (a small or zoomed screen).
+        let w = ((SETTINGS_WIDTH * scale).round() as i32).min(area.right - area.left);
+        let h = ((SETTINGS_HEIGHT * scale).round() as i32).min(area.bottom - area.top);
         let (x, y) = at.unwrap_or((
             area.left + (area.right - area.left - w) / 2,
             area.top + ((area.bottom - area.top - h) / 2 - (30.0 * scale) as i32).max(0),
@@ -307,9 +309,8 @@ impl Drawer {
             title: "Drawer Settings".into(),
             rect: drawer_shell::PixelRect { x, y, w: w as u32, h: h as u32 },
             kind: WindowKind::Normal {
-                min_size: (w as u32, (100.0 * scale).round() as u32),
-                // Settings sizes itself to its page; resizing or maximizing it would only snap back.
-                resizable: false,
+                min_size: (((SETTINGS_MIN.0 * scale).round() as i32).min(w) as u32, ((SETTINGS_MIN.1 * scale).round() as i32).min(h) as u32),
+                resizable: true,
             },
             focus: self.live,
         };
@@ -384,14 +385,16 @@ impl Drawer {
         }
         self.host.repaint_due();
         self.harness_checks();
-        let mut wake = [self.host.next_repaint(), self.scheduler.next(), self.grab_at, self.quit_at, self.lose_gpu_at]
+        let wake = [self.host.next_repaint(), self.scheduler.next(), self.grab_at, self.quit_at, self.lose_gpu_at]
             .into_iter()
             .chain(tool_wake)
             .flatten()
             .min();
         if self.quit_at.is_some_and(|t| Instant::now() >= t) {
             el.exit();
-            wake = None;
+            // winit only notices the exit when it next wakes: don't wait for an event first.
+            el.set_control_flow(ControlFlow::Poll);
+            return;
         }
         el.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
