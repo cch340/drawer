@@ -33,6 +33,16 @@ Press **Ctrl+Alt+V** in any app. The history opens in the middle of the screen t
 
 Double-clicking a row pastes it. The history closes when you click elsewhere.
 
+**Table rows from Cropmark.** Cropmark's editor can split a screenshot of a table (Excel, a web page) into one image per row (**Split Rows** in its toolbar). The rows arrive here as a **collection**: a chip of their own after the filters, listed in table order, each row titled by its text. Collections are kept until you delete them (Settings › Clipmark): clipping limits and Clear History leave them alone.
+
+| In a collection | Does |
+|---|---|
+| Type | Search the rows (a search from All finds rows in every collection too) |
+| Enter | Paste the row (as an image, text or both: Settings › Clipmark › Table rows) |
+| Shift+Enter | Paste the row's text: its columns separated by tabs, so it lands in a spreadsheet's cells |
+| Alt+Up, Alt+Down | Move the row up or down (for pasting in a different order) |
+| Ctrl+Enter | **Paste in order** from this row: it's pasted now, and each time you press Ctrl+V in any app the next row is ready. A small panel at the bottom of the screen says which row is next; Esc (or its Stop) ends it, and so does the last row |
+
 While nothing is typed, clips are grouped under Pinned, Today, Yesterday and Earlier; a search lists them by how well they match. The Images filter shows bigger thumbnails, and the card at the bottom previews the selected clip.
 
 **Search filters** (the chips under the search box add them, or type them, with words): `is:pinned`, `type:text`, `type:image`, `type:file`, `type:link`, `type:email`, `type:color`, `type:path`, and `app:<name>` for the app it was copied from (`app:chrome`).
@@ -56,7 +66,7 @@ While nothing is typed, clips are grouped under Pinned, Today, Yesterday and Ear
 ## Files
 
 - History: `%LOCALAPPDATA%\Clipmark\history.db` (SQLite; local to this PC because it can hold large images). **Encrypted** for your Windows account (DPAPI): the text, the app it came from, images and formatting can only be read by you, signed in on this PC. A copy of the file on its own shows nothing that was copied; readable are only when clips were made, image sizes, use counts and pins. Deleted clips are overwritten. A history from Clipmark's first version (plain text) is encrypted the first time Drawer opens it, and the file is rewritten so no plain text is left.
-- Settings: `%APPDATA%\Clipmark\settings.json`, written by Drawer's Settings window. Fields: `shortcut` (`vk` virtual-key code and `mods`: 1 Alt, 2 Ctrl, 4 Shift, 8 Win; `null` for none), `winV`, `maxClips`, `maxImageMb`, `paused`, `hideFromCapture`, `ignoredApps`.
+- Settings: `%APPDATA%\Clipmark\settings.json`, written by Drawer's Settings window. Fields: `rowsAs` (`image`, `text` or `both`), `shortcut` (`vk` virtual-key code and `mods`: 1 Alt, 2 Ctrl, 4 Shift, 8 Win; `null` for none), `winV`, `maxClips`, `maxImageMb`, `paused`, `hideFromCapture`, `ignoredApps`.
 - Start at sign-in is Drawer's (a `Drawer` value under `HKCU\...\Run`).
 
 ## Debug flags
@@ -102,3 +112,5 @@ Not yet checked by hand, because it needs a person at the keyboard. Run `windows
 - [ ] Pause (tray or Settings) stops new clips; Clear keeps pinned ones; a smaller Clips to keep deletes the oldest.
 - [ ] Clicking outside the history closes it, and Esc gives the focus back to the app.
 - [ ] Win+V and Hide from screenshots, as in the [Drawer checklist](../../README.md#first-run-checklist).
+- [ ] Split a table into rows in Cropmark (Split Rows, then Send to Clipmark): the collection's chip appears with every row; searching a value in a row finds it; Enter pastes the row's image into a chat; with Settings › Clipmark › Table rows › As text, Enter pastes the columns into Excel's cells.
+- [ ] Paste in order: Ctrl+Enter on row 1, then in a chat press Ctrl+V and Enter repeatedly: each Ctrl+V pastes the next row, the panel counts along, Esc stops. Alt+Up and Alt+Down change the order first.

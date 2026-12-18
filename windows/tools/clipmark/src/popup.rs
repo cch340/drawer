@@ -4,7 +4,9 @@
 //!
 //! The search box always has the focus, so typing searches at once. Keys:
 //! - Up/Down, Page Up/Page Down: move the selection
-//! - Tab, Shift+Tab: the next or previous filter (All, Text, Images, Files, Links, Pinned)
+//! - Tab, Shift+Tab: the next or previous filter (All, Text, Images, Files, Links, Pinned, then
+//!   each collection of table rows from Cropmark)
+//! - In a collection: Alt+Up/Alt+Down move the row; Ctrl+Enter pastes in order from it
 //! - Enter: paste (with formatting, if it was copied with some); Shift+Enter: paste as plain text
 //! - Ctrl+1 to Ctrl+9: paste that row
 //! - Ctrl+P: pin or unpin; Shift+Delete: delete
@@ -46,7 +48,8 @@ mod glyph {
     pub const IMAGE: char = '\u{EB9F}';
 }
 
-/// The filter chips under the search box. Each adds a `type:` or `is:` term to the search.
+/// The filter chips under the search box. Each adds a `type:` or `is:` term to the search,
+/// or shows one collection of table rows (in their order).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Filter {
     All,
@@ -55,6 +58,7 @@ pub enum Filter {
     Files,
     Links,
     Pinned,
+    Collection(i64),
 }
 
 impl Filter {
@@ -62,6 +66,7 @@ impl Filter {
 
     pub fn title(self) -> &'static str {
         match self {
+            Filter::Collection(_) => "Collection",
             Filter::All => "All",
             Filter::Text => "Text",
             Filter::Images => "Images",
@@ -74,7 +79,7 @@ impl Filter {
     /// The search term it stands for.
     pub fn term(self) -> &'static str {
         match self {
-            Filter::All => "",
+            Filter::All | Filter::Collection(_) => "",
             Filter::Text => "type:text",
             Filter::Images => "type:image",
             Filter::Files => "type:file",
@@ -83,10 +88,10 @@ impl Filter {
         }
     }
 
-    /// The next (`by` 1) or previous (`by` -1) filter, wrapping around.
-    pub fn step(self, by: isize) -> Filter {
-        let i = Filter::ALL.iter().position(|f| *f == self).unwrap_or(0) as isize;
-        Filter::ALL[(i + by).rem_euclid(Filter::ALL.len() as isize) as usize]
+    /// The next (`by` 1) or previous (`by` -1) filter in `list`, wrapping around.
+    pub fn step(self, by: isize, list: &[Filter]) -> Filter {
+        let i = list.iter().position(|f| *f == self).unwrap_or(0) as isize;
+        list[(i + by).rem_euclid(list.len().max(1) as isize) as usize]
     }
 }
 
@@ -137,6 +142,8 @@ pub struct Popup {
     thumbs: HashMap<i64, Option<TextureHandle>>,
     /// The last frame's theme, for the color behind the first frame.
     dark: bool,
+    /// The collections (id, name, rows), as of this frame.
+    collections: Vec<(i64, String, usize)>,
 }
 
 impl Default for Popup {
@@ -160,6 +167,7 @@ impl Popup {
             view_height: 0.0,
             thumbs: HashMap::new(),
             dark: drawer_shell::theme::dark_mode(),
+            collections: Vec::new(),
         }
     }
 
@@ -189,8 +197,29 @@ impl Popup {
         format!("{} {}", self.query.trim(), self.filter.term()).trim().to_string()
     }
 
+    /// Every filter, in chip order: the built-in ones, then each collection.
+    fn filters(&self) -> Vec<Filter> {
+        Filter::ALL.into_iter().chain(self.collections.iter().map(|(id, _, _)| Filter::Collection(*id))).collect()
+    }
+
+    fn collection_name(&self, id: i64) -> &str {
+        self.collections.iter().find(|(c, _, _)| *c == id).map_or("", |(_, n, _)| n.as_str())
+    }
+
+    fn in_collection(&self) -> Option<i64> {
+        match self.filter {
+            Filter::Collection(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// Rows with wide thumbnails: images, and table rows (wide and short).
+    fn wide(&self) -> bool {
+        self.filter == Filter::Images || self.in_collection().is_some()
+    }
+
     fn row_height(&self) -> f32 {
-        if self.filter == Filter::Images { IMAGE_ROW_H } else { ROW_H }
+        if self.wide() { IMAGE_ROW_H } else { ROW_H }
     }
 
     fn selected_clip<'c>(&self, clips: &'c [Clip]) -> Option<&'c Clip> {
@@ -199,11 +228,24 @@ impl Popup {
 
     fn rematch(&mut self, clips: &[Clip], revision: u64) {
         let text = self.search_text();
-        if self.matched.as_ref().is_some_and(|(q, r)| *q == text && *r == revision) {
+        let key = format!("{:?}|{text}", self.filter);
+        if self.matched.as_ref().is_some_and(|(q, r)| *q == key && *r == revision) {
             return;
         }
-        let query_changed = self.matched.as_ref().is_none_or(|(q, _)| *q != text);
-        self.matches = search(clips, &Query::parse(&text));
+        let query_changed = self.matched.as_ref().is_none_or(|(q, _)| *q != key);
+        let mut matches = search(clips, &Query::parse(&text));
+        // A collection lists its rows in order; elsewhere collections show only when searched for.
+        let typed = !self.query.trim().is_empty();
+        let only = self.in_collection();
+        matches.retain(|i| match only {
+            Some(id) => clips[*i].collection == Some(id),
+            None => typed || clips[*i].collection.is_none(),
+        });
+        if only.is_some() && !typed {
+            matches.sort_by_key(|i| clips[*i].position);
+        }
+        self.matches = matches;
+        let text = key;
         self.matched = Some((text, revision));
         // A new search starts at the best match; a reload keeps the same clip selected.
         self.selected = match self.selected_id {
@@ -218,7 +260,7 @@ impl Popup {
     /// The lines of the list: with a heading before each group while nothing is typed (a
     /// search lists by how well clips match, so groups would cut it up).
     fn lay_out(&self, clips: &[Clip], today: i64) -> Vec<(Item, f32, f32)> {
-        let grouped = self.query.trim().is_empty();
+        let grouped = self.query.trim().is_empty() && self.in_collection().is_none();
         let row_h = self.row_height();
         let mut items = Vec::with_capacity(self.matches.len() + 4);
         let mut y = 0.0;
@@ -272,10 +314,26 @@ impl Popup {
         if consume(Modifiers::NONE, Key::PageUp) {
             self.move_selection(-(PAGE as isize), clips);
         }
+        let filters = self.filters();
         if consume(Modifiers::SHIFT, Key::Tab) {
-            self.filter = self.filter.step(-1);
+            self.filter = self.filter.step(-1, &filters);
         } else if consume(Modifiers::NONE, Key::Tab) {
-            self.filter = self.filter.step(1);
+            self.filter = self.filter.step(1, &filters);
+        }
+        // In a collection: move rows, and paste in order.
+        if self.in_collection().is_some()
+            && let Some(clip) = self.selected_clip(clips)
+        {
+            let id = clip.id;
+            if consume(Modifiers::ALT, Key::ArrowUp) {
+                events.push(ClipEvent::MoveInCollection { id, by: -1 });
+            } else if consume(Modifiers::ALT, Key::ArrowDown) {
+                events.push(ClipEvent::MoveInCollection { id, by: 1 });
+            }
+            if consume(Modifiers::CTRL, Key::Enter) {
+                events.push(ClipEvent::StartQueue { from: id });
+                return;
+            }
         }
         // Shift+Enter first: a plain Enter pattern also matches with Shift held.
         let plain = consume(Modifiers::SHIFT, Key::Enter);
@@ -378,6 +436,12 @@ impl UiWindow<Clipmark> for Popup {
     fn ui(&mut self, ui: &mut egui::Ui, app: &mut ClipCtx<'_>) {
         let ctx = ui.ctx().clone();
         self.dark = ui.visuals().dark_mode;
+        self.collections = app.shared.collections.iter().map(|c| (c.id, c.name.clone(), c.rows)).collect();
+        if let Filter::Collection(id) = self.filter
+            && !self.collections.iter().any(|(c, _, _)| *c == id)
+        {
+            self.filter = Filter::All;
+        }
         self.keys(&ctx, &app.shared.clips, app.events);
         let revision = app.shared.revision;
         self.rematch(&app.shared.clips, revision);
@@ -451,10 +515,18 @@ impl Popup {
     }
 
     fn chips(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            for f in Filter::ALL {
-                if chip(ui, f.title(), self.filter == f).clicked() {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            for f in self.filters() {
+                let label = match f {
+                    Filter::Collection(id) => {
+                        let (_, name, rows) = self.collections.iter().find(|(c, _, _)| *c == id).cloned().unwrap_or_default();
+                        let name: String = if name.chars().count() > 22 { format!("{}…", name.chars().take(21).collect::<String>()) } else { name };
+                        format!("{name} · {rows}")
+                    }
+                    _ => f.title().to_string(),
+                };
+                if chip(ui, &label, self.filter == f).clicked() {
                     self.filter = f;
                 }
             }
@@ -547,7 +619,7 @@ impl Popup {
             painter.rect_filled(inner, 6.0, p.hover);
         }
         // The lead: a tile with the kind's icon, the color itself, or the image.
-        let wide = self.filter == Filter::Images;
+        let wide = self.wide();
         let lead_size = if wide { vec2(80.0, 45.0) } else { vec2(36.0, 36.0) };
         let lead = Rect::from_min_size(pos2(inner.left() + 10.0, inner.center().y - lead_size.y / 2.0), lead_size);
         match (clip.text_kind(), thumb) {
@@ -588,7 +660,11 @@ impl Popup {
         let mono = clip.kind == Kind::Text && clip.text_kind() == TextKind::Plain && looks_like_code(&clip.text);
         let title_font = if mono && !selected { FontId::monospace(13.0) } else { title_font };
         let title = one_line(&painter, &clip.title(200), title_font, p.text, width);
-        let info = one_line(&painter, &info_line(clip, now), FontId::proportional(12.0), p.text_secondary, width);
+        let info = match clip.collection {
+            Some(id) => format!("Row {} · {}", clip.position + 1, self.collection_name(id)),
+            None => info_line(clip, now),
+        };
+        let info = one_line(&painter, &info, FontId::proportional(12.0), p.text_secondary, width);
         let block = title.size().y + 2.0 + info.size().y;
         let top = inner.center().y - block / 2.0;
         painter.galley(pos2(x, top), title, p.text);
@@ -616,13 +692,25 @@ impl Popup {
                 let x = text_left;
                 painter.text(pos2(x, inner.top()), Align2::LEFT_TOP, format!("{} × {} px", clip.width, clip.height), FontId::new(14.0, egui::FontFamily::Name(drawer_shell::theme::SEMIBOLD_FAMILY.into())), p.text);
                 let mut y = inner.top() + 24.0;
-                for line in [source_line(&clip), format!("Copied {}", age(now_ms(), clip.created))] {
+                let row_text = clip.text.split('\t').map(str::trim).filter(|c| !c.is_empty()).collect::<Vec<_>>().join(" · ");
+                let lines = if clip.collection.is_some() { vec![row_text] } else { vec![source_line(&clip), format!("Copied {}", age(now_ms(), clip.created))] };
+                for line in lines {
                     if !line.is_empty() {
-                        painter.text(pos2(x, y), Align2::LEFT_TOP, line, FontId::proportional(12.0), p.text_secondary);
+                        let g = one_line(&painter, &line, FontId::proportional(12.0), p.text_secondary, inner.right() - x);
+                        painter.galley(pos2(x, y), g, p.text_secondary);
                         y += 18.0;
                     }
                 }
-                let note = one_line(&painter, "Enter pastes the image", FontId::proportional(12.0), p.text_secondary, inner.right() - x);
+                let note = if clip.text.trim().is_empty() {
+                    "Enter pastes the image"
+                } else {
+                    match app.shared.settings.rows_as {
+                        crate::settings::RowsAs::Image => "Enter pastes the image · Shift+Enter its text",
+                        crate::settings::RowsAs::Text => "Enter pastes its text (Settings › Clipmark)",
+                        crate::settings::RowsAs::Both => "Enter pastes the image and its text",
+                    }
+                };
+                let note = one_line(&painter, note, FontId::proportional(12.0), p.text_secondary, inner.right() - x);
                 painter.galley(pos2(x, inner.bottom() - note.size().y), note, p.text_secondary);
             }
             Kind::Text | Kind::Files => {
@@ -670,7 +758,12 @@ impl Popup {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), FOOTER_H), Sense::hover());
         ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = 5.0;
-            for (keys, what) in [("Enter", "Paste"), ("Shift Enter", "Plain text"), ("Ctrl P", "Pin"), ("Shift Del", "Delete"), ("Esc", "Close")] {
+            let hints: &[(&str, &str)] = if self.in_collection().is_some() {
+                &[("Enter", "Paste"), ("Ctrl Enter", "Paste in order"), ("Alt ↑ ↓", "Move"), ("Shift Del", "Delete"), ("Esc", "Close")]
+            } else {
+                &[("Enter", "Paste"), ("Shift Enter", "Plain text"), ("Ctrl P", "Pin"), ("Shift Del", "Delete"), ("Esc", "Close")]
+            };
+            for (keys, what) in hints.iter().copied() {
                 keycap(ui, keys, 18.0);
                 ui.label(egui::RichText::new(what).size(12.0).color(p.text_secondary));
                 ui.add_space(8.0);
@@ -718,7 +811,7 @@ mod tests {
     use super::*;
 
     fn clip(id: i64, text: &str, pinned: bool) -> Clip {
-        Clip { id, kind: Kind::Text, text: text.into(), width: 0, height: 0, source: String::new(), created: 0, used: 0, uses: 0, pinned, formatted: false }
+        Clip { id, kind: Kind::Text, text: text.into(), width: 0, height: 0, source: String::new(), created: 0, used: 0, uses: 0, pinned, formatted: false, collection: None, position: 0 }
     }
 
     #[test]
@@ -761,9 +854,11 @@ mod tests {
         p.query.clear();
         p.filter = Filter::All;
         assert_eq!(p.search_text(), "");
-        assert_eq!(Filter::All.step(-1), Filter::Pinned);
-        assert_eq!(Filter::Pinned.step(1), Filter::All);
-        assert_eq!(Filter::Text.step(1), Filter::Images);
+        let list = [Filter::ALL.as_slice(), &[Filter::Collection(7)]].concat();
+        assert_eq!(Filter::All.step(-1, &list), Filter::Collection(7));
+        assert_eq!(Filter::Pinned.step(1, &list), Filter::Collection(7));
+        assert_eq!(Filter::Collection(7).step(1, &list), Filter::All);
+        assert_eq!(Filter::Text.step(1, &list), Filter::Images);
         let mut clips = vec![clip(1, "words", false), clip(2, "https://example.com", true)];
         clips[0].kind = Kind::Text;
         p.filter = Filter::Links;

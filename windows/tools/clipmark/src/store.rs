@@ -12,6 +12,9 @@
 //! is keyed with the history's own random key, itself encrypted in `meta`, so equal hashes
 //! can't be matched against guesses. Deleted rows are overwritten (`secure_delete`).
 //!
+//! Rows that Cropmark split from a table are kept as collections (`collections`; each row a clip
+//! with `collection` and `position`), apart from the history: never pruned or cleared with it.
+//!
 //! Version 1 (Clipmark's first version) kept everything in plain text; opening it converts it
 //! in place, then rewrites the file (`VACUUM`) so the plain text is gone from it.
 
@@ -30,7 +33,7 @@ pub struct Store {
 }
 
 /// The schema this code writes (`PRAGMA user_version`).
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (
@@ -51,12 +54,19 @@ CREATE TABLE IF NOT EXISTS clips (
     created INTEGER NOT NULL,
     used    INTEGER NOT NULL,
     uses    INTEGER NOT NULL DEFAULT 0,
-    pinned  INTEGER NOT NULL DEFAULT 0
+    pinned  INTEGER NOT NULL DEFAULT 0,
+    collection INTEGER,
+    position   INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS clips_by_use ON clips (pinned, used);
+CREATE TABLE IF NOT EXISTS collections (
+    id      INTEGER PRIMARY KEY,
+    name    BLOB    NOT NULL,
+    created INTEGER NOT NULL
+);
 ";
 
-const COLUMNS: &str = "id, kind, body, width, height, created, used, uses, pinned, (html IS NOT NULL OR rtf IS NOT NULL)";
+const COLUMNS: &str = "id, kind, body, width, height, created, used, uses, pinned, (html IS NOT NULL OR rtf IS NOT NULL), collection, position";
 
 /// The app and the text, sealed together: one decryption per clip when listing.
 fn seal_body(source: &str, text: &str) -> Result<Vec<u8>, String> {
@@ -103,7 +113,23 @@ fn row_to_clip(r: &rusqlite::Row, bodies: &std::cell::RefCell<std::collections::
         uses: r.get(7)?,
         pinned: r.get::<_, i64>(8)? != 0,
         formatted: r.get::<_, i64>(9)? != 0,
+        collection: r.get(10)?,
+        position: r.get(11)?,
     }))
+}
+
+/// The unique key of row `position` of collection `id`.
+fn row_key(id: i64, position: i64) -> i64 {
+    ((0x7Au64 << 56) | ((id as u64 & 0xFF_FFFF_FFFF) << 16) | (position as u64 & 0xFFFF)) as i64
+}
+
+/// A named group of rows from Cropmark's Split into rows.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Collection {
+    pub id: i64,
+    pub name: String,
+    pub created: i64,
+    pub rows: usize,
 }
 
 /// What adding a clip did.
@@ -161,6 +187,12 @@ impl Store {
             db.execute_batch("ALTER TABLE clips RENAME TO clips_v1; DROP INDEX IF EXISTS clips_by_use;").map_err(fail)?;
         }
         db.execute_batch(SCHEMA).map_err(fail)?;
+        // Version 2 histories gain collections (Cropmark's split rows).
+        let has_collections = db.query_row("SELECT COUNT(*) FROM pragma_table_info('clips') WHERE name = 'collection'", [], |r| r.get::<_, i64>(0)).map_err(fail)? > 0;
+        if !has_collections {
+            db.execute_batch("ALTER TABLE clips ADD COLUMN collection INTEGER; ALTER TABLE clips ADD COLUMN position INTEGER NOT NULL DEFAULT 0;").map_err(fail)?;
+        }
+        db.execute_batch("CREATE INDEX IF NOT EXISTS clips_by_collection ON clips (collection, position);").map_err(fail)?;
         let key = Store::load_key(&db)?;
         let mut store = Store { db, key, bodies: Default::default() };
         if has_v1 {
@@ -276,11 +308,104 @@ impl Store {
         Ok(Added::New(self.db.last_insert_rowid()))
     }
 
-    /// Up to `limit` clips: pinned ones first, then most recently used first.
+    /// Up to `limit` clips of the history (pinned ones first, then most recently used first),
+    /// then every collection's rows (by collection, in their order).
     pub fn list(&self, limit: usize) -> Vec<Clip> {
-        let sql = format!("SELECT {COLUMNS} FROM clips ORDER BY pinned DESC, used DESC, id DESC LIMIT ?1");
-        let Ok(mut stmt) = self.db.prepare(&sql) else { return Vec::new() };
-        stmt.query_map([limit as i64], |r| row_to_clip(r, &self.bodies)).map(|rows| rows.flatten().flatten().collect()).unwrap_or_default()
+        let query = |sql: &str, params: &[&dyn rusqlite::ToSql]| -> Vec<Clip> {
+            let Ok(mut stmt) = self.db.prepare(sql) else { return Vec::new() };
+            stmt.query_map(params, |r| row_to_clip(r, &self.bodies)).map(|rows| rows.flatten().flatten().collect()).unwrap_or_default()
+        };
+        let mut clips = query(&format!("SELECT {COLUMNS} FROM clips WHERE collection IS NULL ORDER BY pinned DESC, used DESC, id DESC LIMIT ?1"), &[&(limit as i64)]);
+        clips.extend(query(&format!("SELECT {COLUMNS} FROM clips WHERE collection IS NOT NULL ORDER BY collection DESC, position"), &[]));
+        clips
+    }
+
+    /// Adds a collection named `name` holding `rows` in this order; returns its id. Rows are
+    /// kept until the collection is deleted (never pruned or cleared with the history).
+    pub fn add_collection(&mut self, name: &str, rows: &[NewClip]) -> Result<i64, String> {
+        let fail = |e: rusqlite::Error| format!("couldn't keep the rows: {e}");
+        let now = now_ms();
+        let tx = self.db.transaction().map_err(fail)?;
+        tx.execute("INSERT INTO collections (name, created) VALUES (?1, ?2)", params![protect(name.as_bytes())?, now]).map_err(fail)?;
+        let id = tx.last_insert_rowid();
+        for (position, clip) in rows.iter().enumerate() {
+            // Every row is kept, even two alike (a repeated or blank row): its key is its
+            // place, not its content. (History hashes are random-looking 64-bit values, so
+            // these can't meet one in practice.)
+            let hash = row_key(id, position as i64);
+            tx.execute(
+                "INSERT INTO clips (kind, body, image, thumb, html, rtf, width, height, hash, created, used, collection, position)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12)",
+                params![
+                    clip.kind.code(),
+                    seal_body(&clip.source, &clip.text)?,
+                    seal(clip.image_png.as_deref())?,
+                    seal(clip.thumb_png.as_deref())?,
+                    seal(clip.html.as_deref())?,
+                    seal(clip.rtf.as_deref())?,
+                    clip.width,
+                    clip.height,
+                    hash,
+                    now,
+                    id,
+                    position as i64
+                ],
+            )
+            .map_err(fail)?;
+        }
+        tx.commit().map_err(fail)?;
+        Ok(id)
+    }
+
+    /// Every collection, newest first.
+    pub fn collections(&self) -> Vec<Collection> {
+        let Ok(mut stmt) = self.db.prepare(
+            "SELECT c.id, c.name, c.created, (SELECT COUNT(*) FROM clips WHERE collection = c.id) FROM collections c ORDER BY c.created DESC, c.id DESC",
+        ) else {
+            return Vec::new();
+        };
+        stmt.query_map([], |r| {
+            let name: Vec<u8> = r.get(1)?;
+            Ok(Collection {
+                id: r.get(0)?,
+                name: unprotect(&name).map(|n| String::from_utf8_lossy(&n).into_owned()).unwrap_or_default(),
+                created: r.get(2)?,
+                rows: r.get::<_, i64>(3)? as usize,
+            })
+        })
+        .map(|rows| rows.flatten().collect())
+        .unwrap_or_default()
+    }
+
+    /// Deletes a collection and its rows.
+    pub fn delete_collection(&self, id: i64) {
+        let _ = self.db.execute("DELETE FROM clips WHERE collection = ?1", [id]);
+        let _ = self.db.execute("DELETE FROM collections WHERE id = ?1", [id]);
+        self.forget_deleted();
+    }
+
+    /// Moves a collection's row `by` places (−1 up, 1 down), swapping with the row there.
+    /// Returns whether it moved.
+    pub fn move_in_collection(&mut self, clip: i64, by: i64) -> bool {
+        let Ok(Some((collection, position))) = self
+            .db
+            .query_row("SELECT collection, position FROM clips WHERE id = ?1 AND collection IS NOT NULL", [clip], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))
+            .optional()
+        else {
+            return false;
+        };
+        let target = position + by;
+        let Ok(Some(other)) = self
+            .db
+            .query_row("SELECT id FROM clips WHERE collection = ?1 AND position = ?2", params![collection, target], |r| r.get::<_, i64>(0))
+            .optional()
+        else {
+            return false;
+        };
+        let Ok(tx) = self.db.transaction() else { return false };
+        let ok = tx.execute("UPDATE clips SET position = ?1 WHERE id = ?2", params![target, clip]).is_ok()
+            && tx.execute("UPDATE clips SET position = ?1 WHERE id = ?2", params![position, other]).is_ok();
+        ok && tx.commit().is_ok()
     }
 
     pub fn get(&self, id: i64) -> Option<Clip> {
@@ -323,7 +448,7 @@ impl Store {
 
     /// Deletes everything that isn't pinned.
     pub fn clear_unpinned(&self) -> usize {
-        let deleted = self.db.execute("DELETE FROM clips WHERE pinned = 0", []).unwrap_or(0);
+        let deleted = self.db.execute("DELETE FROM clips WHERE pinned = 0 AND collection IS NULL", []).unwrap_or(0);
         self.forget_deleted();
         deleted
     }
@@ -334,8 +459,8 @@ impl Store {
         let deleted = self
             .db
             .execute(
-                "DELETE FROM clips WHERE pinned = 0 AND id NOT IN
-                 (SELECT id FROM clips WHERE pinned = 0 ORDER BY used DESC, id DESC LIMIT ?1)",
+                "DELETE FROM clips WHERE pinned = 0 AND collection IS NULL AND id NOT IN
+                 (SELECT id FROM clips WHERE pinned = 0 AND collection IS NULL ORDER BY used DESC, id DESC LIMIT ?1)",
                 [keep as i64],
             )
             .unwrap_or(0);
@@ -524,6 +649,79 @@ mod tests {
         let again = std::time::Instant::now();
         s.list(2000);
         println!("AGAIN in {} ms", again.elapsed().as_millis());
+    }
+    fn row(text: &str) -> NewClip {
+        let mut c = NewClip::text(text, "Cropmark");
+        c.kind = Kind::Image;
+        c.image_png = Some(text.as_bytes().to_vec());
+        c.thumb_png = Some(vec![1]);
+        c
+    }
+
+    #[test]
+    fn collections_keep_their_order_apart_from_the_history() {
+        let mut s = Store::open_in_memory();
+        s.add(&NewClip::text("history clip", "notepad.exe")).unwrap();
+        let id = s.add_collection("Invoices", &[row("INV-1\tAcme"), row("INV-2\tBolt"), row("INV-3\tCore")]).unwrap();
+        let cols = s.collections();
+        assert_eq!((cols.len(), cols[0].name.as_str(), cols[0].rows), (1, "Invoices", 3));
+        let list = s.list(10);
+        assert_eq!(list[0].text, "history clip", "the history first");
+        let rows: Vec<&str> = list.iter().filter(|c| c.collection == Some(id)).map(|c| c.text.as_str()).collect();
+        assert_eq!(rows, ["INV-1\tAcme", "INV-2\tBolt", "INV-3\tCore"]);
+        // Two rows alike (a repeated or blank one) are both kept.
+        let twins = s.add_collection("Twins", &[row("same"), row("same")]).unwrap();
+        assert_eq!(s.list(20).iter().filter(|c| c.collection == Some(twins)).count(), 2);
+        // The same row in another collection is its own clip.
+        let again = s.add_collection("Again", &[row("INV-1\tAcme")]).unwrap();
+        assert_ne!(again, id);
+        assert_eq!(s.collections().len(), 3);
+    }
+
+    #[test]
+    fn pruning_and_clearing_leave_collections_alone() {
+        let mut s = Store::open_in_memory();
+        s.add_collection("Rows", &[row("a"), row("b")]).unwrap();
+        for i in 0..5 {
+            wait();
+            s.add(&NewClip::text(format!("clip {i}"), "")).unwrap();
+        }
+        s.prune(1);
+        assert_eq!(s.count(), 1 + 2);
+        s.clear_unpinned();
+        assert_eq!(s.count(), 2, "only the collection's rows are left");
+    }
+
+    #[test]
+    fn rows_move_within_their_collection_and_collections_delete_whole() {
+        let mut s = Store::open_in_memory();
+        let id = s.add_collection("Rows", &[row("a"), row("b"), row("c")]).unwrap();
+        let ids: Vec<i64> = s.list(10).iter().map(|c| c.id).collect();
+        assert!(s.move_in_collection(ids[2], -1), "c moves up");
+        assert!(!s.move_in_collection(ids[0], -1), "a is already first");
+        let order: Vec<String> = s.list(10).into_iter().map(|c| c.text).collect();
+        assert_eq!(order, ["a", "c", "b"]);
+        s.delete_collection(id);
+        assert_eq!((s.count(), s.collections().len()), (0, 0));
+    }
+
+    #[test]
+    fn a_version_2_history_gains_collections() {
+        let dir = tempdir("v2");
+        let path = dir.join("history.db");
+        std::fs::create_dir_all(&dir).unwrap();
+        {
+            let s = Store::open(&path).unwrap();
+            s.add(&NewClip::text("kept from before", "")).unwrap();
+            // Back to version 2's table, as the previous Clipmark made it.
+            s.db.execute_batch("DROP INDEX clips_by_collection; ALTER TABLE clips DROP COLUMN position; ALTER TABLE clips DROP COLUMN collection; PRAGMA user_version = 2;").unwrap();
+        }
+        let mut s = Store::open(&path).unwrap();
+        assert_eq!(s.list(5)[0].text, "kept from before");
+        s.add_collection("New", &[row("x")]).unwrap();
+        assert_eq!(s.collections()[0].rows, 1);
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
     fn a_file_database_reopens_with_its_clips() {

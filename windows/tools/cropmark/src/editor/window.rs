@@ -45,6 +45,7 @@ mod glyph {
     pub const DRAG: char = '\u{E7C9}';
     pub const SAVE: char = '\u{E74E}';
     pub const COPY: char = '\u{E8C8}';
+    pub const SPLIT: char = '\u{E8A9}';
 }
 
 /// Mac `sizeWindow`: the client size (physical pixels) that shows the image at 100% with the
@@ -138,6 +139,10 @@ enum Action {
     ZoomTo(f32),
     Fit,
     Close,
+    /// Start splitting the screenshot into rows.
+    Split,
+    SplitSend,
+    SplitCancel,
 }
 
 impl Action {
@@ -187,6 +192,10 @@ pub struct EditorWindow {
     /// A harness script, run one line per frame (`--script`).
     script: Option<ScriptRun>,
     frames: u64,
+    /// Split into rows, while it's open.
+    split: Option<super::split_ui::SplitMode>,
+    /// The harness asked to open in Split into rows.
+    debug_split: bool,
 }
 
 impl EditorWindow {
@@ -219,6 +228,8 @@ impl EditorWindow {
             dragged_out: false,
             script: None,
             frames: 0,
+            split: None,
+            debug_split: false,
         }
     }
 
@@ -319,7 +330,46 @@ impl EditorWindow {
             Action::ZoomTo(p) => self.zoom(p, None),
             Action::Fit => self.zoom_to_fit(),
             Action::Close => self.request_close(app),
+            Action::Split => self.start_split(app),
+            Action::SplitCancel => self.split = None,
+            Action::SplitSend => self.send_split(app),
         }
+    }
+
+    /// Opens Split into rows on the finished screenshot (Cropmark finds the rows; the person
+    /// adjusts them).
+    fn start_split(&mut self, app: &mut AppCtx) {
+        let image = self.canvas.render_final(app.fonts);
+        let plain = self.canvas.plain_image();
+        let t = drawer_win::files::LocalTime::now();
+        const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        let name = format!("Rows, {} {} {:02}:{:02}", t.day, MONTHS[(t.month as usize).clamp(1, 12) - 1], t.hour, t.minute);
+        self.split = Some(super::split_ui::SplitMode::new(image, plain, name));
+        self.zoom_to_fit();
+    }
+
+    /// Cuts the rows and reads their text on a worker thread; they reach Clipmark through the
+    /// app (`AppEvent::RowsReady`).
+    fn send_split(&mut self, app: &mut AppCtx) {
+        let Some(mode) = self.split.take() else { return };
+        let job = mode.job();
+        let n = job.rows();
+        if n == 0 {
+            app.events.push(AppEvent::Toast(ToastContent::new("No rows to send", glyphs::INFO)));
+            return;
+        }
+        let toast = ToastContent::new(format!("Reading {n} row{}…", if n == 1 { "" } else { "s" }), glyphs::TEXT).duration(Duration::from_secs(3));
+        app.events.push(AppEvent::Toast(toast));
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let batch = job.run(crate::capture::ocr::recognize_words);
+            let _ = proxy.send_event(AppEvent::RowsReady(batch));
+        });
+    }
+
+    /// Opens straight into Split into rows (the harness, `--split`).
+    pub fn set_debug_split(&mut self) {
+        self.debug_split = true;
     }
 
     /// Mac `copy(_:)`.
@@ -397,6 +447,15 @@ impl EditorWindow {
         if self.confirming || ctx.text_edit_focused() || self.canvas.text_edit().is_some() {
             return;
         }
+        if self.split.is_some() {
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+                actions.push(Action::SplitCancel);
+            }
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter)) {
+                actions.push(Action::SplitSend);
+            }
+            return;
+        }
         let popup_open = egui::Popup::is_any_open(ctx);
         for event in ctx.input(|i| i.events.clone()) {
             match event {
@@ -455,6 +514,14 @@ impl EditorWindow {
         let p = drawer_shell::style::palette(ui);
         let frame = egui::Frame::new().fill(p.window).inner_margin(egui::Margin::symmetric(12, 0));
         let response = egui::Panel::top("editor toolbar").exact_size(TOOLBAR_HEIGHT).resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| {
+            if let Some(split) = &mut self.split {
+                match split.bar(ui) {
+                    super::split_ui::SplitChoice::Send => actions.push(Action::SplitSend),
+                    super::split_ui::SplitChoice::Cancel => actions.push(Action::SplitCancel),
+                    super::split_ui::SplitChoice::None => {}
+                }
+                return;
+            }
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 let undo_tip = match self.canvas.history.undo_name() {
@@ -486,6 +553,9 @@ impl EditorWindow {
                 }
                 if ui.add(labelled(glyphs::TEXT, "Copy Text")).on_hover_text("Copy the text in this screenshot").clicked() {
                     actions.push(Action::CopyText);
+                }
+                if ui.add(labelled(glyph::SPLIT, "Split Rows")).on_hover_text("Cut a table into one image per row, for Clipmark").clicked() {
+                    actions.push(Action::Split);
                 }
                 ui.allocate_ui_with_layout(vec2(ui.available_width(), 32.0), Layout::right_to_left(Align::Center), |ui| {
                     self.zoom_control(ui, actions);
@@ -610,9 +680,13 @@ impl EditorWindow {
             // A soft shadow under the screenshot, so it reads as the document.
             let shadow = egui::Shadow { offset: [0, 6], blur: 24, spread: 0, color: Color32::from_black_alpha(if self.dark { 120 } else { 36 }) };
             ui.painter().add(shadow.as_shape(view.screen_rect(), 2.0));
-            self.pointer(&ctx, &response, &view);
-            self.track_ruler(&ctx, &response, &view);
-            if response.hovered() || self.pressing {
+            if let Some(split) = &mut self.split {
+                split.pointer(&ctx, &response, &view, region);
+            } else {
+                self.pointer(&ctx, &response, &view);
+                self.track_ruler(&ctx, &response, &view);
+            }
+            if self.split.is_none() && (response.hovered() || self.pressing) {
                 ctx.set_cursor_icon(match self.canvas.tool {
                     Tool::Select => egui::CursorIcon::Default,
                     Tool::Text => egui::CursorIcon::Text,
@@ -620,6 +694,9 @@ impl EditorWindow {
                 });
             }
             self.paint(ui, &view, app);
+            if let Some(split) = &self.split {
+                split.paint(ui, &view, region);
+            }
             view
         });
         self.viewport = output.inner_rect;
@@ -801,6 +878,9 @@ impl UiWindow<Cropmark> for EditorWindow {
         if let Some(path) = self.save_to.take() {
             self.write(path, app);
         }
+        if std::mem::take(&mut self.debug_split) {
+            self.start_split(app);
+        }
         self.frames += 1;
         // A harness script runs a line at the start of each frame after the first, so the
         // frame draws what it did.
@@ -835,7 +915,11 @@ impl UiWindow<Cropmark> for EditorWindow {
                 }
             }
         });
-        palette::palette(ui, &mut self.canvas, &mut self.hint);
+        if self.split.is_none() {
+            palette::palette(ui, &mut self.canvas, &mut self.hint);
+        } else {
+            split_hint(ui);
+        }
         self.discard_prompt(&ctx, app);
 
         for a in actions {
@@ -890,6 +974,19 @@ impl UiWindow<Cropmark> for EditorWindow {
 fn needs_confirmation(canvas: &mut Canvas, clean: u64) -> bool {
     canvas.commit_text();
     canvas.history.change_count() != clean
+}
+
+/// While splitting, a hint where the palette was.
+fn split_hint(ui: &egui::Ui) {
+    let ctx = ui.ctx();
+    let rect = ctx.content_rect();
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("split hint")));
+    let text = "Drag a line to move it  ·  Click to add one  ·  Right-click a line to remove it  ·  Enter sends  ·  Esc cancels";
+    let galley = painter.layout_no_wrap(text.to_string(), egui::FontId::proportional(12.5), Color32::WHITE);
+    let size = galley.size() + vec2(28.0, 14.0);
+    let pill = Rect::from_center_size(egui::pos2(rect.center().x, rect.bottom() - palette::MARGIN - size.y / 2.0), size);
+    painter.rect_filled(pill, size.y / 2.0, Color32::from_black_alpha(190));
+    painter.galley(pill.center() - galley.size() / 2.0, galley, Color32::WHITE);
 }
 
 /// A toolbar button: icon and label.

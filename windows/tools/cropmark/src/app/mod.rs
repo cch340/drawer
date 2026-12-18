@@ -66,6 +66,8 @@ pub struct App {
     menu_actions: HashMap<MenuId, TrayAction>,
     /// For Drawer (`take_requests`).
     requests: Vec<ToolRequest>,
+    /// Rows split from a table, for Drawer to hand to Clipmark (`take_row_batches`).
+    row_batches: Vec<crate::split::RowBatch>,
     /// Off in Drawer's Settings: no shortcuts, and links and menu items do nothing.
     enabled: bool,
     /// Settings is recording a shortcut: the global shortcuts are paused.
@@ -134,6 +136,7 @@ impl App {
             unavailable: Vec::new(),
             menu_actions: HashMap::new(),
             requests: Vec::new(),
+            row_batches: Vec::new(),
             enabled: true,
             shortcuts_paused: false,
             toasts: Toasts::default(),
@@ -194,6 +197,11 @@ impl App {
     /// Styles open windows again after the appearance changed (Drawer's Settings).
     pub fn restyle(&self) {
         self.host.restyle();
+    }
+
+    /// Rows split from tables since the last call, for Clipmark.
+    pub fn take_row_batches(&mut self) -> Vec<crate::split::RowBatch> {
+        std::mem::take(&mut self.row_batches)
     }
 
     /// What Cropmark asked of Drawer since the last call.
@@ -356,6 +364,13 @@ impl App {
             AppEvent::ScrollUpdate { outcome, height, problem } => self.scroll_update(outcome, height, problem),
             AppEvent::ScrollFinish { keep } => self.scroll_finish(keep),
             AppEvent::GpuLost(generation) => self.host.gpu_lost(generation),
+            AppEvent::RowsReady(batch) => {
+                if self.debug.is_some() {
+                    println!("ROWS {} {:?}", batch.rows.len(), batch.name);
+                } else {
+                    self.row_batches.push(batch);
+                }
+            }
         }
     }
 

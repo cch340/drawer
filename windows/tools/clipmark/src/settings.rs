@@ -12,6 +12,31 @@ pub const DEFAULT_SHORTCUT: Shortcut = Shortcut::new(0x56, MOD_CONTROL | MOD_ALT
 /// Win+V, which Windows uses for its own clipboard history unless told to leave it alone.
 pub const WIN_V: Shortcut = Shortcut::new(0x56, MOD_WIN);
 
+/// What pasting a table row (split by Cropmark) puts on the clipboard.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RowsAs {
+    /// The row's picture (the text stays searchable).
+    #[default]
+    Image,
+    /// The row's text, columns separated by tabs (lands in a spreadsheet's cells).
+    Text,
+    /// Both: each app takes what it prefers.
+    Both,
+}
+
+impl RowsAs {
+    pub const ALL: [RowsAs; 3] = [RowsAs::Image, RowsAs::Text, RowsAs::Both];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            RowsAs::Image => "As an image",
+            RowsAs::Text => "As text (columns separated by tabs)",
+            RowsAs::Both => "As both: each app takes what it prefers",
+        }
+    }
+}
+
 /// How many unpinned clips Settings offers to keep.
 pub const MAX_CLIPS_CHOICES: [usize; 6] = [100, 250, 500, 1000, 2000, 5000];
 
@@ -33,6 +58,8 @@ pub struct Settings {
     /// Copies from these apps (file names, case doesn't matter) are never kept. Password
     /// managers mostly mark their copies as private anyway; this catches the ones that don't.
     pub ignored_apps: Vec<String>,
+    /// What pasting a table row puts on the clipboard.
+    pub rows_as: RowsAs,
 }
 
 impl Default for Settings {
@@ -45,6 +72,7 @@ impl Default for Settings {
             paused: false,
             hide_from_capture: true,
             ignored_apps: default_ignored_apps(),
+            rows_as: RowsAs::Image,
         }
     }
 }

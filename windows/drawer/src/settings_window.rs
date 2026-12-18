@@ -117,6 +117,8 @@ pub struct SettingsWindow {
     ignored_apps: Option<String>,
     /// "Clear History" was clicked once: ask again.
     confirm_clear: bool,
+    /// A collection's Delete was clicked once: ask again.
+    confirm_delete: Option<i64>,
     /// Win+V was just turned off: say when Windows takes it back.
     win_v_turned_off: bool,
     /// The last thing that failed, shown on the page (cleared when the page changes).
@@ -134,6 +136,7 @@ impl SettingsWindow {
             icon: None,
             ignored_apps: None,
             confirm_clear: false,
+            confirm_delete: None,
             win_v_turned_off: false,
             problem: None,
         }
@@ -391,6 +394,47 @@ impl SettingsWindow {
         if clear {
             clipmark.clear_history();
             self.confirm_clear = false;
+        }
+        section(ui, "Table rows from Cropmark");
+        card(ui, |ui| {
+            ui.add_space(4.0);
+            for option in clipmark::settings::RowsAs::ALL {
+                if radio_row(ui, option.title(), clipmark.settings().rows_as == option, accent()) {
+                    clipmark.settings_mut().rows_as = option;
+                }
+            }
+            ui.add_space(4.0);
+        });
+        note(ui, "Pasting a row puts this on the clipboard. Shift+Enter always pastes its text. A row's text is what Cropmark read in it, so a search finds it either way.");
+        let collections = clipmark.collections().to_vec();
+        if !collections.is_empty() {
+            let mut delete = None;
+            section(ui, "Collections");
+            card(ui, |ui| {
+                for (i, c) in collections.iter().enumerate() {
+                    if i > 0 {
+                        divider(ui);
+                    }
+                    let what = format!("{} row{}, {}", c.rows, if c.rows == 1 { "" } else { "s" }, clipmark::model::age(clipmark::model::now_ms(), c.created));
+                    setting_row(ui, Some(glyph::CLIPBOARD), &c.name, Some(&what), |ui| {
+                        if self.confirm_delete == Some(c.id) {
+                            let danger = egui::Button::new(RichText::new("Delete").color(Color32::WHITE)).fill(Color32::from_rgb(0xC4, 0x2B, 0x1C)).min_size(vec2(0.0, 32.0));
+                            if ui.add(danger).clicked() {
+                                delete = Some(c.id);
+                            }
+                            if button(ui, None, "Cancel").clicked() {
+                                self.confirm_delete = None;
+                            }
+                        } else if button(ui, None, "Delete…").clicked() {
+                            self.confirm_delete = Some(c.id);
+                        }
+                    });
+                }
+            });
+            if let Some(id) = delete {
+                clipmark.delete_collection(id);
+                self.confirm_delete = None;
+            }
         }
         section(ui, "Don't keep copies from these apps");
         let text = self.ignored_apps.get_or_insert_with(|| clipmark.settings().ignored_apps_text());

@@ -34,7 +34,13 @@ pub fn run(args: &[String]) -> i32 {
         if args.iter().any(|a| a == "--dark" || a == "--accent") {
             drawer_shell::theme::set_appearance(drawer_shell::theme::Appearance { theme, accent });
         }
-        let filter = value("--filter").and_then(|f| crate::popup::Filter::ALL.into_iter().find(|x| x.title().eq_ignore_ascii_case(&f)));
+        // `--filter collection`: the first collection (its id is only known once it's made).
+        let filter = value("--filter").and_then(|f| {
+            if f.eq_ignore_ascii_case("collection") {
+                return Some(crate::popup::Filter::Collection(-1));
+            }
+            crate::popup::Filter::ALL.into_iter().find(|x| x.title().eq_ignore_ascii_case(&f))
+        });
         return popup(quit_after.unwrap_or(5.0), value("--query"), filter, value("--grab-to").map(PathBuf::from));
     }
     eprintln!("unknown debug flag; see src/debug.rs");
@@ -70,7 +76,7 @@ fn read() -> i32 {
 
 /// A history like a real one: text, a link, a color, a path, files, an image, a pinned clip.
 pub fn sample_store() -> Store {
-    let store = Store::open_in_memory();
+    let mut store = Store::open_in_memory();
     let gradient = image::RgbaImage::from_fn(640, 360, |x, y| image::Rgba([(x * 255 / 640) as u8, (y * 255 / 360) as u8, 200, 255]));
     let clips = [
         NewClip::text("Meeting notes:\n- ship Clipmark MVP\n- review Drawer layout\n- plan the Mac version", "ONENOTE.EXE"),
@@ -94,6 +100,30 @@ pub fn sample_store() -> Store {
         store.set_pinned(first.id, true);
         store.touch(first.id);
     }
+    // A collection of table rows, as Cropmark's Split into rows makes.
+    let rows = [
+        ("INV-1041", "Acme Ltd", "1,200.00"),
+        ("INV-1042", "Bolt Supplies", "3,480.50"),
+        ("INV-1043", "Core Systems", "915.00"),
+        ("INV-1044", "Delta Foods", "12,040.00"),
+    ];
+    let clips: Vec<NewClip> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, (a, b, c))| {
+            let shade = if i % 2 == 0 { 255 } else { 244 };
+            let picture = image::RgbaImage::from_fn(720, 44, |x, y| {
+                let ink = (y > 16 && y < 28) && ((x > 20 && x < 120) || (x > 260 && x < 420) || (x > 600 && x < 690));
+                if ink { image::Rgba([60, 60, 70, 255]) } else { image::Rgba([shade, shade, shade, 255]) }
+            });
+            let mut clip = image_clip(&picture, "Cropmark");
+            clip.text = format!("{a}\t{b}\t{c}");
+            clip
+        })
+        .collect();
+    if let Err(e) = store.add_collection("Invoices, 18 Dec", &clips) {
+        eprintln!("SAMPLE_COLLECTION_FAILED {e}");
+    }
     store
 }
 
@@ -113,6 +143,7 @@ fn popup(quit_after: f32, query: Option<String>, filter: Option<crate::popup::Fi
     app.report_window = true;
     app.start_query = query;
     app.start_filter = filter;
+    app.debug_queue = std::env::args().any(|a| a == "--queue");
     app.grab_to = grab_to;
     app.quit_at = Some(Instant::now() + Duration::from_secs_f32(quit_after));
     match event_loop.run_app(&mut app) {
@@ -131,7 +162,8 @@ mod tests {
     #[test]
     fn the_sample_history_has_every_kind_and_a_pin() {
         let clips = sample_store().list(100);
-        assert_eq!(clips.len(), 10);
+        assert_eq!(clips.iter().filter(|c| c.collection.is_none()).count(), 10);
+        assert_eq!(clips.iter().filter(|c| c.collection.is_some()).count(), 4, "a sample collection");
         assert!(clips.iter().any(|c| c.formatted), "a formatted clip");
         assert!(clips[0].pinned && clips[0].text.starts_with("Meeting"));
         for kind in [crate::model::Kind::Text, crate::model::Kind::Image, crate::model::Kind::Files] {

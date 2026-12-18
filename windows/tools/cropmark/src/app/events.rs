@@ -57,6 +57,8 @@ pub enum AppEvent {
     ScrollUpdate { outcome: crate::scrolling::stitcher::Outcome, height: u32, problem: Option<String> },
     /// The scrolling capture is over: keep the stitched image or drop it.
     ScrollFinish { keep: bool },
+    /// Split into rows finished reading the rows: for Clipmark (through Drawer).
+    RowsReady(crate::split::RowBatch),
     /// wgpu reported this graphics device lost (a driver update or a GPU reset): the host makes
     /// a new one if it's still the current one.
     GpuLost(u64),

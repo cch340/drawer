@@ -33,7 +33,8 @@ impl Kind {
 pub struct Clip {
     pub id: i64,
     pub kind: Kind,
-    /// The text; for files, their paths, one per line; for images, empty.
+    /// The text; for files, their paths, one per line; for images, empty, or for a table row
+    /// split by Cropmark, the row's text (columns separated by tabs).
     pub text: String,
     /// Image size in pixels (0 × 0 for text and files).
     pub width: u32,
@@ -47,6 +48,9 @@ pub struct Clip {
     pub pinned: bool,
     /// The text came with formatting (HTML or RTF), which Enter pastes and Shift+Enter leaves out.
     pub formatted: bool,
+    /// The collection it belongs to (rows split by Cropmark), if any, and its place in it.
+    pub collection: Option<i64>,
+    pub position: i64,
 }
 
 impl Clip {
@@ -67,7 +71,8 @@ impl Clip {
     /// The first non-blank line, trimmed and cut to `max` characters (with "…").
     pub fn title(&self, max: usize) -> String {
         match self.kind {
-            Kind::Image => format!("Image, {} × {}", self.width, self.height),
+            Kind::Image if self.text.trim().is_empty() => format!("Image, {} × {}", self.width, self.height),
+            Kind::Image => one_line(&self.text, max),
             Kind::Files => {
                 let files = self.files();
                 let first = files.first().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -76,18 +81,22 @@ impl Clip {
                     n => format!("{first} and {} more", n - 1),
                 }
             }
-            Kind::Text => {
-                let line = self.text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
-                let line: String = line.chars().map(|c| if c == '\t' { ' ' } else { c }).collect();
-                if line.chars().count() > max {
-                    format!("{}…", line.chars().take(max.saturating_sub(1)).collect::<String>().trim_end())
-                } else if line.is_empty() {
-                    "(blank)".into()
-                } else {
-                    line
-                }
-            }
+            Kind::Text => one_line(&self.text, max),
         }
+    }
+}
+
+/// The first non-blank line of `text`, trimmed and cut to `max` characters (with "…"); tabs
+/// (between a row's columns) read as " · ".
+fn one_line(text: &str, max: usize) -> String {
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    let line = line.split('\t').map(str::trim).filter(|c| !c.is_empty()).collect::<Vec<_>>().join(" · ");
+    if line.chars().count() > max {
+        format!("{}…", line.chars().take(max.saturating_sub(1)).collect::<String>().trim_end())
+    } else if line.is_empty() {
+        "(blank)".into()
+    } else {
+        line
     }
 }
 
@@ -236,7 +245,7 @@ mod tests {
     use super::*;
 
     fn clip(kind: Kind, text: &str) -> Clip {
-        Clip { id: 1, kind, text: text.into(), width: 0, height: 0, source: String::new(), created: 0, used: 0, uses: 0, pinned: false, formatted: false }
+        Clip { id: 1, kind, text: text.into(), width: 0, height: 0, source: String::new(), created: 0, used: 0, uses: 0, pinned: false, formatted: false, collection: None, position: 0 }
     }
 
     #[test]

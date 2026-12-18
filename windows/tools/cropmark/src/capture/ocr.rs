@@ -20,10 +20,51 @@ pub fn recognize(image: &RgbaImage) -> TextResult {
     TextResult { text: super::reading_order::choose(en, zh), codes }
 }
 
+/// The words in `image` (one row of a table), with where each is: English or Chinese,
+/// whichever reads more of it. Blocking; call it from a worker thread.
+pub fn recognize_words(image: &RgbaImage) -> Vec<crate::split::Word> {
+    let (en, zh) = std::thread::scope(|s| {
+        let en = s.spawn(|| read_words(image, "en-US"));
+        let zh = s.spawn(|| read_words(image, "zh-Hans-CN"));
+        (en.join().ok().flatten().unwrap_or_default(), zh.join().ok().flatten().unwrap_or_default())
+    });
+    let text = |words: &[crate::split::Word]| words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ");
+    let zh_text = text(&zh);
+    if super::reading_order::cjk_ratio(&zh_text) > 0.2 { zh } else { en }
+}
+
+fn read_words(image: &RgbaImage, language: &str) -> Option<Vec<crate::split::Word>> {
+    let lines = recognize_lines(image, language)?;
+    Some(
+        lines
+            .into_iter()
+            .flat_map(|(_, words)| words)
+            .map(|(rect, text)| crate::split::Word { left: rect.min.x, right: rect.max.x, text: super::reading_order::join_cjk(&text) })
+            .collect(),
+    )
+}
+
 /// The text one OCR language finds, arranged in reading order. `None` when that language
 /// isn't installed or recognition fails.
 fn read_text(image: &RgbaImage, language: &str) -> Option<String> {
     use super::reading_order::{Piece, arrange, join_cjk};
+    let mut pieces = Vec::new();
+    for (text, words) in recognize_lines(image, language)? {
+        let text = join_cjk(&text);
+        let rect = words.iter().map(|(r, _)| *r).reduce(|a, b| a.union(b));
+        if let Some(rect) = rect
+            && !text.trim().is_empty()
+        {
+            pieces.push(Piece { rect, text });
+        }
+    }
+    Some(arrange(pieces))
+}
+
+/// Each line one OCR language finds: its text, and each word with its rect (image pixels).
+type Line = (String, Vec<(egui::Rect, String)>);
+
+fn recognize_lines(image: &RgbaImage, language: &str) -> Option<Vec<Line>> {
     use windows::Globalization::Language;
     use windows::Graphics::Imaging::{BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap};
     use windows::Media::Ocr::OcrEngine;
@@ -66,26 +107,20 @@ fn read_text(image: &RgbaImage, language: &str) -> Option<String> {
     )
     .ok()?;
     let result = engine.RecognizeAsync(&bitmap).ok()?.join().ok()?;
-
-    let mut pieces = Vec::new();
+    let mut lines = Vec::new();
     for line in result.Lines().ok()? {
-        let text = join_cjk(&line.Text().map(|t| t.to_string()).unwrap_or_default());
-        let mut rect: Option<egui::Rect> = None;
+        let text = line.Text().map(|t| t.to_string()).unwrap_or_default();
+        let mut words = Vec::new();
         for word in line.Words().ok()? {
             if let Ok(r) = word.BoundingRect() {
-                let wr = egui::Rect::from_min_size(egui::pos2(r.X / factor, r.Y / factor), egui::vec2(r.Width / factor, r.Height / factor));
-                rect = Some(rect.map_or(wr, |acc| acc.union(wr)));
+                let rect = egui::Rect::from_min_size(egui::pos2(r.X / factor, r.Y / factor), egui::vec2(r.Width / factor, r.Height / factor));
+                words.push((rect, word.Text().map(|t| t.to_string()).unwrap_or_default()));
             }
         }
-        if let Some(rect) = rect
-            && !text.trim().is_empty()
-        {
-            pieces.push(Piece { rect, text });
-        }
+        lines.push((text, words));
     }
-    Some(arrange(pieces))
+    Some(lines)
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,6 +151,14 @@ mod tests {
     fn reads_chinese() {
         let r = recognize(&text_image("你好世界", 48.0));
         assert!(r.text.contains("你好世界"), "{:?}", r.text);
+    }
+
+    #[test]
+    fn words_come_with_their_place() {
+        let words = recognize_words(&text_image("Acme invoice 1042", 48.0));
+        let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(texts, ["Acme", "invoice", "1042"], "{words:?}");
+        assert!(words.windows(2).all(|p| p[0].right <= p[1].left + 1.0), "left to right: {words:?}");
     }
 
     #[test]

@@ -89,6 +89,8 @@ Change these in **Settings › Shortcuts**.
 
 The clipboard history's keys are in [tools/clipmark/README.md](tools/clipmark/README.md).
 
+**Split a table into rows** (for sending rows one at a time, without capturing each): capture the table (an area, or a scrolling capture for a long one), then **Split Rows** in the editor's toolbar. Cropmark finds the rows from the table's gridlines, its striped background, or the gaps between lines of text, and draws a line at each cut: drag a line to move it, click to add one, right-click (or drag it off the picture) to remove it. **Repeat header** puts the first row (the column titles) on top of every row. **Send to Clipmark** reads each row's text and keeps the rows in Clipmark as a collection you can search, reorder and paste in order (see Clipmark's README).
+
 ## Links
 
 Anything that can open a link can start a capture, for example `start cropmark://area` in a terminal, or a mouse button set to open a URL.
@@ -161,5 +163,6 @@ Not yet checked on the installed copy, because it needs a person at the keyboard
 - [ ] Settings › Appearance: Dark and Light change every open window (Settings, an editor, the clipboard history) at once; Windows' setting follows Windows when you flip its mode; a new accent shows on switches, the editor's tool palette and selection, the capture overlay and the history's selected row.
 - [ ] Open at login: turn it on, sign out, sign in, and check Drawer is in the tray.
 - [ ] Typing Chinese (Microsoft Pinyin) into a text annotation.
+- [ ] Split Rows on an Excel sheet and on a web table: the cut lines land between rows (move, add and remove a few), Repeat header puts the titles on each row, Send to Clipmark says how many rows it sent.
 - [ ] Explorer shows the drawer icon on `Drawer.exe`, and Properties › Details shows the version from `drawer\assets\drawer.rc` (for example 1.1.0.0).
 - [ ] The clipboard history's own checklist in [tools/clipmark/README.md](tools/clipmark/README.md).

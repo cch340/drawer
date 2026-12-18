@@ -57,13 +57,14 @@ pub fn run(args: &[String]) -> i32 {
         }
         "--debug-editor" => {
             let zoom = arg(args, "--zoom").and_then(|s| s.parse().ok());
+            let split = args.iter().any(|a| a == "--split");
             let scroll = arg(args, "--scroll").and_then(|s| s.parse().ok());
             let script = match arg(args, "--script") {
                 Some(path) => std::fs::read_to_string(&path).map(Some).map_err(|e| format!("couldn't read {path}: {e}")),
                 None => Ok(None),
             };
             script.and_then(|script| {
-                image_arg(args, "--debug-editor").and_then(|image| editor(image, zoom, scroll, script, options.quit_after))
+                image_arg(args, "--debug-editor").and_then(|image| editor(image, zoom, scroll, script, split, options.quit_after))
             })
         }
         "--debug-render" => render(args, &options),
@@ -101,7 +102,7 @@ fn save(image: &RgbaImage, path: &str) -> Result<(), String> {
     image.save(path).map_err(|e| format!("couldn't write {path}: {e}"))
 }
 
-/// `--debug-editor img.png [--zoom P] [--scroll F] [--script steps.txt]`: the editor on an
+/// `--debug-editor img.png [--zoom P] [--scroll F] [--script steps.txt] [--split]`: the editor on an
 /// image, as if captured on the monitor under the pointer (its scale), placed as the app places
 /// it. `--zoom` starts at P% instead of fitting; `--scroll` starts F (0–1) of the way down.
 /// `--script` runs one line per frame (see `editor::script`), printing `OK` or `FAIL …` and
@@ -109,7 +110,7 @@ fn save(image: &RgbaImage, path: &str) -> Result<(), String> {
 /// Once shown it prints `VISIBLE yes`, or `VISIBLE no (why)` if anything but Cropmark shows in
 /// its area; with a script, again as `SCRIPT DONE VISIBLE …` when the script ends. Grab it with
 /// `--debug-grab --hwnd` (the `HWND` on its `WINDOW` line), which renders only this window.
-fn editor(image: RgbaImage, zoom: Option<f32>, scroll: Option<f32>, script: Option<String>, quit_after: Option<f32>) -> Result<(), String> {
+fn editor(image: RgbaImage, zoom: Option<f32>, scroll: Option<f32>, script: Option<String>, split: bool, quit_after: Option<f32>) -> Result<(), String> {
     use crate::app::host::{WindowKind, WindowSpec};
     use crate::editor::window::{EditorWindow, initial_rect, min_size};
     let mut shown_at: Option<std::time::Instant> = None;
@@ -155,6 +156,9 @@ fn editor(image: RgbaImage, zoom: Option<f32>, scroll: Option<f32>, script: Opti
             }
             if let Some(text) = &script {
                 content.set_script(text);
+            }
+            if split {
+                content.set_debug_split();
             }
             let spec = WindowSpec { title: content.title(), rect, kind: WindowKind::Normal { min_size: min_size(m.scale), resizable: true }, focus: false };
             h.open(el, spec, Box::new(content));

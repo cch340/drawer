@@ -30,6 +30,16 @@ pub enum ClipEvent {
     SendPaste,
     SetPinned(i64, bool),
     Delete(i64),
+    /// Move a collection's row up (-1) or down (1).
+    MoveInCollection { id: i64, by: i64 },
+    /// Paste in order: paste this row, then each Ctrl+V pastes the next one in its collection.
+    StartQueue { from: i64 },
+    /// The keyboard hook saw a paste (or Esc) while pasting in order.
+    QueueKey(drawer_win::keyhook::HookKey),
+    /// Put the next row on the clipboard.
+    QueueNext,
+    /// Stop pasting in order.
+    StopQueue,
 }
 
 impl From<HostSignal> for ClipEvent {

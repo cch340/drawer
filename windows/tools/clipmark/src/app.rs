@@ -12,6 +12,7 @@
 use crate::capture::{Decision, OWN_MARKER, decide};
 use crate::events::ClipEvent;
 use crate::host::{GpuPool, Host, Shared, WindowKind, WindowSpec, hwnd_of, new_host};
+use crate::model::{Clip, NewClip};
 use crate::popup::{Popup, SIZE as POPUP_SIZE};
 use crate::settings::{Settings, WIN_V};
 use crate::store::{Added, Store};
@@ -43,6 +44,16 @@ const PASTE_DELAY: Duration = Duration::from_millis(80);
 const READ_RETRY: Duration = Duration::from_millis(60);
 const READ_ATTEMPTS: u32 = 5;
 
+/// How long after a paste before the next row goes on the clipboard.
+const QUEUE_SETTLE: Duration = Duration::from_millis(250);
+
+/// Paste in order: the collection's rows, which one is on the clipboard, its name.
+struct Queue {
+    ids: Vec<i64>,
+    index: usize,
+    name: String,
+}
+
 /// The shortcuts that open the history.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HistoryKey {
@@ -65,6 +76,13 @@ pub struct App {
     unavailable: Vec<HistoryKey>,
     scheduler: Scheduler<ClipEvent>,
     pub(crate) popup: Option<WindowId>,
+    /// For the keyboard hook's events (paste in order).
+    proxy: Proxy<ClipEvent>,
+    /// Paste in order, while it runs.
+    queue: Option<Queue>,
+    /// Watches for Ctrl+V and Esc while pasting in order.
+    hook: Option<drawer_win::keyhook::KeyHook>,
+    queue_panel: Option<WindowId>,
     popup_visible: bool,
     /// The window the popup opened over: where pastes go.
     target: Option<HWND>,
@@ -93,6 +111,8 @@ pub struct App {
     pub(crate) start_query: Option<String>,
     /// Harness: the filter to start with.
     pub(crate) start_filter: Option<crate::popup::Filter>,
+    /// Harness: show the paste-in-order panel (with sample progress) and grab it.
+    pub(crate) debug_queue: bool,
     /// Harness: save an image of the popup here, at `grab_at` (set once it's shown).
     pub(crate) grab_to: Option<PathBuf>,
     grab_at: Option<Instant>,
@@ -114,7 +134,11 @@ impl App {
         });
         let hotkeys = HotKeys::new(message_window.hwnd());
         App {
-            host: new_host(proxy, pool),
+            host: new_host(proxy.clone(), pool),
+            proxy,
+            queue: None,
+            hook: None,
+            queue_panel: None,
             saved_settings: settings.clone(),
             shared: Shared::new(store, settings),
             settings_path,
@@ -139,6 +163,7 @@ impl App {
             report_window: false,
             start_query: None,
             start_filter: None,
+            debug_queue: false,
             grab_to: None,
             grab_at: None,
         }
@@ -190,7 +215,7 @@ impl App {
         let state = MenuState {
             shortcut: shortcut.map(|s| s.display()),
             paused: self.shared.settings.paused,
-            clips: self.shared.clips.iter().filter(|c| !c.pinned).count(),
+            clips: self.shared.clips.iter().filter(|c| !c.pinned && c.collection.is_none()).count(),
         };
         self.menu_actions = crate::tray::append_menu(menu, &state);
     }
@@ -255,9 +280,9 @@ impl App {
         self.requests.push(ToolRequest::MenuChanged);
     }
 
-    /// Unpinned clips in the history.
+    /// Unpinned clips in the history (not counting collections, which Clear leaves alone).
     pub fn unpinned_clips(&self) -> usize {
-        self.shared.clips.iter().filter(|c| !c.pinned).count()
+        self.shared.clips.iter().filter(|c| !c.pinned && c.collection.is_none()).count()
     }
 
     pub fn enabled(&self) -> bool {
@@ -271,6 +296,7 @@ impl App {
             self.enabled = on;
             if !on {
                 self.hide_popup(false);
+                self.stop_queue();
             }
             self.apply_enabled();
         }
@@ -393,7 +419,126 @@ impl App {
                 self.reload();
                 self.requests.push(ToolRequest::MenuChanged);
             }
+            ClipEvent::MoveInCollection { id, by } => {
+                if self.shared.store.move_in_collection(id, by) {
+                    self.reload();
+                }
+            }
+            ClipEvent::StartQueue { from } => self.start_queue(from, el),
+            ClipEvent::QueueKey(drawer_win::keyhook::HookKey::Paste) => {
+                // The app has read the clipboard by the time the V comes up; give it a moment more.
+                if self.queue.is_some() {
+                    self.scheduler.add(Instant::now() + QUEUE_SETTLE, ClipEvent::QueueNext);
+                }
+            }
+            ClipEvent::QueueKey(drawer_win::keyhook::HookKey::Escape) | ClipEvent::StopQueue => self.stop_queue(),
+            ClipEvent::QueueNext => self.queue_next(),
         }
+    }
+
+    /// Paste in order from row `from`: pastes it now, then each Ctrl+V the person presses
+    /// pastes the next row of its collection, until the last one or Esc.
+    fn start_queue(&mut self, from: i64, el: &ActiveEventLoop) {
+        let Some(clip) = self.shared.clips.iter().find(|c| c.id == from).cloned() else { return };
+        let Some(collection) = clip.collection else { return };
+        let mut rows: Vec<&Clip> = self.shared.clips.iter().filter(|c| c.collection == Some(collection)).collect();
+        rows.sort_by_key(|c| c.position);
+        let ids: Vec<i64> = rows.iter().map(|c| c.id).collect();
+        let Some(start) = ids.iter().position(|id| *id == from) else { return };
+        let name = self.shared.collections.iter().find(|c| c.id == collection).map(|c| c.name.clone()).unwrap_or_default();
+        self.stop_queue();
+        self.queue = Some(Queue { ids, index: start, name });
+        self.paste(from, false);
+        if self.live {
+            let proxy = self.proxy.clone();
+            match drawer_win::keyhook::install(move |key| {
+                let _ = proxy.send_event(ClipEvent::QueueKey(key));
+            }) {
+                Ok(hook) => self.hook = Some(hook),
+                Err(e) => eprintln!("{e}"),
+            }
+        }
+        // The next row goes on once Clipmark's own Ctrl+V has been read.
+        self.scheduler.add(Instant::now() + PASTE_DELAY + QUEUE_SETTLE * 2, ClipEvent::QueueNext);
+        self.update_queue_status();
+        self.open_queue_panel(el);
+    }
+
+    /// The next row onto the clipboard; past the last one, paste in order ends.
+    fn queue_next(&mut self) {
+        let Some(q) = &mut self.queue else { return };
+        q.index += 1;
+        let Some(&id) = q.ids.get(q.index) else {
+            self.stop_queue();
+            return;
+        };
+        if let Some(clip) = self.shared.store.get(id)
+            && let Err(e) = crate::paste::put_on_clipboard(&self.shared.store, &clip, false, self.shared.settings.rows_as)
+        {
+            eprintln!("couldn't put the next row on the clipboard: {e}");
+        }
+        self.update_queue_status();
+    }
+
+    fn stop_queue(&mut self) {
+        self.queue = None;
+        self.hook = None;
+        self.shared.queue = None;
+        if let Some(id) = self.queue_panel.take() {
+            self.host.close(id);
+        }
+    }
+
+    fn update_queue_status(&mut self) {
+        self.shared.queue = self.queue.as_ref().map(|q| crate::host::QueueStatus { collection: q.name.clone(), row: q.index + 1, total: q.ids.len() });
+        if let Some(id) = self.queue_panel {
+            self.host.request_repaint(id);
+        }
+    }
+
+    /// The panel at the bottom of the screen under the pointer, without taking the focus.
+    fn open_queue_panel(&mut self, el: &ActiveEventLoop) {
+        if self.queue_panel.is_some_and(|id| self.host.is_open(id)) {
+            return;
+        }
+        let (x, y) = input::cursor_position();
+        let (area, scale) = input::work_area_at(x, y);
+        let (w, h) = ((crate::queue_panel::SIZE.0 * scale).round() as i32, (crate::queue_panel::SIZE.1 * scale).round() as i32);
+        let rect = PixelRect { x: area.left + (area.right - area.left - w) / 2, y: area.bottom - h - (24.0 * scale) as i32, w: w as u32, h: h as u32 };
+        let spec = WindowSpec { title: "Clipmark: pasting in order".into(), rect, kind: WindowKind::Panel, focus: false };
+        match self.host.open(el, spec, Box::new(crate::queue_panel::QueuePanel::default()), &mut self.shared, &mut self.events) {
+            Ok(id) => self.queue_panel = Some(id),
+            Err(e) => eprintln!("couldn't show the paste-in-order panel: {e}"),
+        }
+    }
+
+    /// Keeps the rows Cropmark split from a table as a new collection named `name`. Each row
+    /// is an image with the row's text (searchable, and pasted as the settings say). Returns
+    /// how many were kept.
+    pub fn add_collection(&mut self, name: &str, rows: Vec<(image::RgbaImage, String)>) -> Result<usize, String> {
+        let clips: Vec<NewClip> = rows
+            .iter()
+            .map(|(img, text)| {
+                let mut c = crate::capture::image_clip(img, "Cropmark");
+                c.text = text.clone();
+                c
+            })
+            .collect();
+        self.shared.store.add_collection(name, &clips)?;
+        self.reload();
+        self.requests.push(ToolRequest::MenuChanged);
+        Ok(clips.len())
+    }
+
+    /// Deletes a collection and its rows (Drawer's Settings).
+    pub fn delete_collection(&mut self, id: i64) {
+        self.shared.store.delete_collection(id);
+        self.reload();
+    }
+
+    /// The collections, newest first.
+    pub fn collections(&self) -> &[crate::store::Collection] {
+        &self.shared.collections
     }
 
     fn read_clipboard(&mut self, attempt: u32) {
@@ -509,7 +654,7 @@ impl App {
     fn paste(&mut self, id: i64, plain: bool) {
         let Some(clip) = self.shared.store.get(id) else { return };
         self.hide_popup(false);
-        if let Err(e) = crate::paste::put_on_clipboard(&self.shared.store, &clip, plain) {
+        if let Err(e) = crate::paste::put_on_clipboard(&self.shared.store, &clip, plain, self.shared.settings.rows_as) {
             eprintln!("couldn't paste: {e}");
             return;
         }
@@ -616,7 +761,11 @@ impl ApplicationHandler<ClipEvent> for App {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if !self.started {
             self.start();
-            if let Some(rect) = self.open_at_start.take() {
+            if self.debug_queue {
+                self.shared.queue = Some(crate::host::QueueStatus { collection: "Invoices, 18 Dec".into(), row: 4, total: 100 });
+                self.open_queue_panel(el);
+                self.popup = self.queue_panel;
+            } else if let Some(rect) = self.open_at_start.take() {
                 self.show_popup(el, Some(rect));
                 let (query, filter) = (self.start_query.take(), self.start_filter.take());
                 if let Some(id) = self.popup
@@ -626,6 +775,11 @@ impl ApplicationHandler<ClipEvent> for App {
                         popup.set_query(&query);
                     }
                     if let Some(filter) = filter {
+                        // `Collection(-1)`: the first collection.
+                        let filter = match filter {
+                            crate::popup::Filter::Collection(-1) => self.shared.collections.first().map_or(crate::popup::Filter::All, |c| crate::popup::Filter::Collection(c.id)),
+                            f => f,
+                        };
                         popup.set_filter(filter);
                     }
                     self.host.request_repaint(id);

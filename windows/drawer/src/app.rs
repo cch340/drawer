@@ -336,6 +336,28 @@ impl Drawer {
         self.tools.clipmark.restyle();
     }
 
+    /// Rows Cropmark split from a table go to Clipmark as a collection.
+    fn hand_over_rows(&mut self) {
+        use cropmark::ui::toast::{ToastContent, glyphs};
+        for batch in self.tools.cropmark.take_row_batches() {
+            if !self.tools.settings.clipmark {
+                self.tools.cropmark.toast(ToastContent::new("Clipmark is off", glyphs::INFO).detail("Turn it on in Settings › General to keep rows"));
+                continue;
+            }
+            let name = batch.name.clone();
+            let toast = match self.tools.clipmark.add_collection(&batch.name, batch.rows) {
+                Ok(n) => {
+                    let shortcut = self.tools.clipmark.settings().shortcut.map(|s| s.display()).unwrap_or_else(|| "the tray menu".into());
+                    ToastContent::new(format!("Sent {n} row{} to Clipmark", if n == 1 { "" } else { "s" }), glyphs::COPY)
+                        .detail(format!("Open the history ({shortcut}) and choose “{name}”"))
+                        .duration(Duration::from_secs(4))
+                }
+                Err(e) => ToastContent::new("Couldn't keep the rows", glyphs::WARNING).detail(e),
+            };
+            self.tools.cropmark.toast(toast);
+        }
+    }
+
     fn take_requests(&mut self, el: &ActiveEventLoop) {
         let crop = self.tools.cropmark.take_requests().into_iter().map(|r| (r, Page::Cropmark));
         let clip: Vec<_> = self.tools.clipmark.take_requests().into_iter().map(|r| (r, Page::Clipmark)).collect();
@@ -358,6 +380,7 @@ impl Drawer {
             }
             tool_wake = [self.tools.cropmark.update(el), self.tools.clipmark.update(el)];
             self.take_requests(el);
+            self.hand_over_rows();
             if self.events.is_empty() {
                 break;
             }

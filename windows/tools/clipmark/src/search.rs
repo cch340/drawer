@@ -143,7 +143,7 @@ mod tests {
     use super::*;
 
     fn clip(id: i64, kind: Kind, text: &str, source: &str, pinned: bool) -> Clip {
-        Clip { id, kind, text: text.into(), width: 0, height: 0, source: source.into(), created: 0, used: 0, uses: 0, pinned, formatted: false }
+        Clip { id, kind, text: text.into(), width: 0, height: 0, source: source.into(), created: 0, used: 0, uses: 0, pinned, formatted: false, collection: None, position: 0 }
     }
 
     fn texts(clips: &[Clip], q: &str) -> Vec<String> {

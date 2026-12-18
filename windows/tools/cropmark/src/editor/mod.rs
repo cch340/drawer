@@ -9,12 +9,14 @@
 //! - `palette`: the floating tool palette
 //! - `text_field`: the field text is typed into, Pinyin included
 //! - `script`: scripted input for the harness (`--script`)
+//! - `split_ui`: Split into rows (cut lines on the screenshot, sent to Clipmark)
 //! - `window`: the editor window itself
 
 pub mod canvas;
 pub mod history;
 pub mod palette;
 pub mod script;
+pub mod split_ui;
 pub mod text_field;
 pub mod tiles;
 pub mod view;

@@ -17,6 +17,7 @@ pub mod overlay;
 pub mod screenshot;
 pub mod scrolling;
 pub mod settings;
+pub mod split;
 pub mod ui;
 
 pub use screenshot::{PixelRect, Screenshot};

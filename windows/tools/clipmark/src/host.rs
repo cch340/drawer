@@ -28,11 +28,24 @@ pub struct Shared {
     pub clips: Vec<Clip>,
     /// Goes up whenever `clips` is reloaded, so windows know to search again.
     pub revision: u64,
+    /// The collections of table rows (from Cropmark), newest first.
+    pub collections: Vec<crate::store::Collection>,
+    /// Paste in order, while it runs: what the panel shows.
+    pub queue: Option<QueueStatus>,
+}
+
+/// Paste in order's progress.
+#[derive(Clone, PartialEq, Debug)]
+pub struct QueueStatus {
+    pub collection: String,
+    /// The row on the clipboard now (from 1), and how many there are.
+    pub row: usize,
+    pub total: usize,
 }
 
 impl Shared {
     pub fn new(store: Store, settings: Settings) -> Shared {
-        let mut shared = Shared { store, settings, clips: Vec::new(), revision: 0 };
+        let mut shared = Shared { store, settings, clips: Vec::new(), revision: 0, collections: Vec::new(), queue: None };
         shared.reload();
         shared
     }
@@ -41,6 +54,7 @@ impl Shared {
     pub fn reload(&mut self) {
         // Room for every pinned clip too, within reason.
         self.clips = self.store.list(self.settings.max_clips + 1000);
+        self.collections = self.store.collections();
         self.revision += 1;
     }
 }

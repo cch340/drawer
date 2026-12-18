@@ -12,6 +12,7 @@ pub mod grab;
 pub mod hotkeys;
 pub mod input;
 pub mod instance;
+pub mod keyhook;
 pub mod png;
 pub mod protect;
 pub mod registry;
