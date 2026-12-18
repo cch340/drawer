@@ -25,6 +25,35 @@ impl ScrollSession {
         ScrollSession { stop, worker: Some(worker) }
     }
 
+    /// Starts a Full Page Capture of rea: Cropmark scrolls the page itself.
+    pub fn start_auto(area: PixelRect, proxy: Proxy<AppEvent>) -> ScrollSession {
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let worker = std::thread::spawn(move || {
+            let mut page = super::auto::ScreenPage::new(area);
+            let mut last = None;
+            super::auto::run(
+                &mut page,
+                &flag,
+                |progress| match progress {
+                    super::auto::Progress::Rewinding => {}
+                    super::auto::Progress::Step { outcome, height, problem } => {
+                        let state = (outcome, height, problem.clone());
+                        if last.as_ref() != Some(&state) {
+                            last = Some(state);
+                            let _ = proxy.send_event(AppEvent::ScrollUpdate { outcome, height, problem });
+                        }
+                    }
+                    super::auto::Progress::Finished => {
+                        let _ = proxy.send_event(AppEvent::ScrollFinish { keep: true });
+                    }
+                },
+                std::thread::sleep,
+            )
+        });
+        ScrollSession { stop, worker: Some(worker) }
+    }
+
     /// Stops the loop and, if keeping, joins the frames into one tall image.
     pub fn finish(mut self, keep: bool) -> Option<RgbaImage> {
         self.stop.store(true, Ordering::SeqCst);

@@ -34,12 +34,18 @@ pub struct ScrollStatus {
     pub pixels: u32,
     pub lost_track: bool,
     pub problem: Option<String>,
+    /// Full Page Capture: Cropmark scrolls, so the wording is about waiting, not scrolling.
+    pub auto: bool,
 }
 
 impl ScrollStatus {
     pub fn title(&self) -> &'static str {
         if self.problem.is_some() {
             "Can't capture"
+        } else if self.auto && self.pixels == 0 {
+            "Going to the top"
+        } else if self.auto {
+            "Capturing the page"
         } else if self.lost_track {
             "Lost track"
         } else {
@@ -50,6 +56,10 @@ impl ScrollStatus {
     pub fn detail(&self) -> String {
         if let Some(problem) = &self.problem {
             problem.clone()
+        } else if self.auto && self.pixels == 0 {
+            "Hands off the mouse for a moment".into()
+        } else if self.auto {
+            format!("{} px · hands off the mouse", with_thousands(self.pixels))
         } else if self.lost_track {
             "Scroll back a little, then go slower".into()
         } else {
@@ -58,7 +68,7 @@ impl ScrollStatus {
     }
 
     pub fn failing(&self) -> bool {
-        self.lost_track || self.problem.is_some()
+        (self.lost_track && !self.auto) || self.problem.is_some()
     }
 }
 
@@ -84,7 +94,11 @@ pub struct ScrollPanel {
 
 impl ScrollPanel {
     pub fn new() -> ScrollPanel {
-        ScrollPanel { status: ScrollStatus::default(), sent: false, dark: crate::ui::theme::dark_mode() }
+        Self::with_status(ScrollStatus::default())
+    }
+
+    pub fn with_status(status: ScrollStatus) -> ScrollPanel {
+        ScrollPanel { status, sent: false, dark: crate::ui::theme::dark_mode() }
     }
 
     pub fn set_status(&mut self, status: ScrollStatus) {
@@ -194,6 +208,10 @@ mod tests {
         assert_eq!((s.title(), s.detail().as_str()), ("Lost track", "Scroll back a little, then go slower"));
         s.problem = Some("Capture failed: x".into());
         assert_eq!((s.title(), s.detail().as_str()), ("Can't capture", "Capture failed: x"));
+        let auto = ScrollStatus { auto: true, lost_track: true, ..Default::default() };
+        assert_eq!((auto.title(), auto.detail().as_str(), auto.failing()), ("Going to the top", "Hands off the mouse for a moment", false));
+        let auto = ScrollStatus { pixels: 4200, ..auto };
+        assert_eq!((auto.title(), auto.detail().as_str()), ("Capturing the page", "4,200 px · hands off the mouse"));
         assert_eq!(with_thousands(0), "0");
         assert_eq!(with_thousands(999), "999");
         assert_eq!(with_thousands(1000), "1,000");

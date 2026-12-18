@@ -206,6 +206,30 @@ pub fn row_image(img: &RgbaImage, (top, bottom): (u32, u32), header: Option<(u32
 pub struct RowBatch {
     pub name: String,
     pub rows: Vec<(RgbaImage, String)>,
+    /// Add to the end of this existing collection instead of making a new one.
+    pub into: Option<i64>,
+}
+
+/// A collection Clipmark already has, offered in the split bar to add rows to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Collection {
+    pub id: i64,
+    pub name: String,
+    pub rows: usize,
+}
+
+static COLLECTIONS: std::sync::Mutex<Vec<Collection>> = std::sync::Mutex::new(Vec::new());
+
+/// Drawer keeps this up to date with Clipmark's collections (newest first); empty when
+/// Clipmark is off.
+pub fn set_collections(list: Vec<Collection>) {
+    if let Ok(mut c) = COLLECTIONS.lock() {
+        *c = list;
+    }
+}
+
+pub fn collections() -> Vec<Collection> {
+    COLLECTIONS.lock().map(|c| c.clone()).unwrap_or_default()
 }
 
 /// A word the OCR found, with where it is in the row (pixels).

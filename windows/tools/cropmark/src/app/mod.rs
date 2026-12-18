@@ -437,7 +437,7 @@ impl App {
 
     /// Shows the border and the panel for `area` (virtual-screen pixels on monitor `m`), then
     /// starts the capture worker.
-    fn start_scrolling(&mut self, area: crate::PixelRect, m: &MonitorInfo, el: &ActiveEventLoop) {
+    fn start_scrolling(&mut self, area: crate::PixelRect, m: &MonitorInfo, auto: bool, el: &ActiveEventLoop) {
         use crate::scrolling::{border, panel, session::ScrollSession};
         let margin = border::margin_px(m.scale) as i32;
         let pixmap = border::render_border((area.w, area.h), m.scale);
@@ -454,12 +454,13 @@ impl App {
         let size = ((panel::SIZE.0 * m.scale).round() as u32, (panel::SIZE.1 * m.scale).round() as u32);
         let (x, y) = panel::panel_position(area, size, m.work, (12.0 * m.scale).round() as u32, m.scale);
         let spec = WindowSpec {
-            title: "Cropmark scrolling capture".into(),
+            title: if auto { "Cropmark full page capture" } else { "Cropmark scrolling capture" }.into(),
             rect: crate::PixelRect { x, y, w: size.0, h: size.1 },
             kind: WindowKind::Panel,
             focus: self.debug.as_ref().is_none_or(|d| d.focus),
         };
-        let content = panel::ScrollPanel::new();
+        let status = panel::ScrollStatus { auto, ..Default::default() };
+        let content = panel::ScrollPanel::with_status(status.clone());
         let panel_id = match self.host.open(el, spec, Box::new(content), &mut self.settings, &mut self.events) {
             Ok(id) => Some(id),
             Err(e) => {
@@ -472,9 +473,8 @@ impl App {
             println!("SCROLL_WINDOWS area {area:?} BORDER_HWND {} PANEL_HWND {panel_hwnd}", layered.hwnd().0 as isize);
         }
         self.busy.scrolling = true;
-        let session = ScrollSession::start(area, self.proxy.clone());
-        self.scrolling =
-            Some(ScrollingRun { session, border: layered, panel: panel_id, scale: m.scale, status: Default::default() });
+        let session = if auto { ScrollSession::start_auto(area, self.proxy.clone()) } else { ScrollSession::start(area, self.proxy.clone()) };
+        self.scrolling = Some(ScrollingRun { session, border: layered, panel: panel_id, scale: m.scale, status });
     }
 
     /// Floats `shot` above other windows, centred on the monitor under the pointer.
@@ -539,6 +539,7 @@ impl App {
         let hint = match command {
             Command::Text => "Drag over the text to copy",
             Command::Scrolling => "Select the area to scroll-capture",
+            Command::FullPage => "Select the page: Cropmark scrolls it for you",
             _ => "Drag to select an area",
         };
         let focus = self.debug.as_ref().is_none_or(|d| d.focus);
@@ -579,7 +580,8 @@ impl App {
                 let shot = Screenshot { image: cropped, scale: m.scale };
                 match session.command {
                     Command::Text => self.events.push(AppEvent::CopyText(shot)),
-                    Command::Scrolling => self.start_scrolling(rect.translate(m.rect.x, m.rect.y), m, el),
+                    Command::Scrolling => self.start_scrolling(rect.translate(m.rect.x, m.rect.y), m, false, el),
+                    Command::FullPage => self.start_scrolling(rect.translate(m.rect.x, m.rect.y), m, true, el),
                     _ => self.events.push(AppEvent::Deliver(shot)),
                 }
             }
@@ -658,17 +660,18 @@ impl App {
                 let m = &monitors[i];
                 capture(rect.translate(m.rect.x, m.rect.y), m.scale)
             }
-            Command::Scrolling if self.debug.is_some() => {
+            Command::Scrolling | Command::FullPage if self.debug.is_some() => {
                 // The harness skips the overlay: a 600×400 (× scale) area around the pointer.
                 let Some(m) = monitors.get(screen::monitor_under_cursor(&monitors)) else { return };
                 let (px, py) = screen::cursor_position();
                 let (w, h) = ((600.0 * m.scale) as u32, (400.0 * m.scale) as u32);
                 let x = (px - w as i32 / 2).clamp(m.rect.x, (m.rect.right() - w as i32).max(m.rect.x));
                 let y = (py - h as i32 / 2).clamp(m.rect.y, (m.rect.bottom() - h as i32).max(m.rect.y));
-                self.start_scrolling(crate::PixelRect { x, y, w: w.min(m.rect.w), h: h.min(m.rect.h) }, m, el);
+                let auto = command == Command::FullPage;
+                self.start_scrolling(crate::PixelRect { x, y, w: w.min(m.rect.w), h: h.min(m.rect.h) }, m, auto, el);
                 return;
             }
-            Command::Area | Command::Text | Command::Scrolling => {
+            Command::Area | Command::Text | Command::Scrolling | Command::FullPage => {
                 self.show_overlay(command, el);
                 return;
             }

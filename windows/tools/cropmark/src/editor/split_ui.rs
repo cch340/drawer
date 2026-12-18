@@ -22,10 +22,14 @@ pub struct SplitMode {
     pub cuts: Vec<u32>,
     /// The table's vertical gridlines: where its columns split.
     pub columns: Vec<u32>,
-    /// Put the first row (the column titles) on top of every row.
-    pub header: bool,
-    /// What Clipmark calls the collection.
+    /// What to do with the first row (the column titles).
+    pub header: Header,
+    /// What Clipmark calls a new collection.
     pub name: String,
+    /// Add to this existing collection instead (the next page of a table).
+    pub into: Option<i64>,
+    /// Clipmark's collections, to offer.
+    collections: Vec<split::Collection>,
     drag: Option<usize>,
     hover: Option<usize>,
 }
@@ -34,17 +38,23 @@ impl SplitMode {
     pub fn new(image: RgbaImage, plain: RgbaImage, name: String) -> SplitMode {
         let cuts = split::find_cuts(&plain);
         let columns = split::vertical_lines(&plain);
-        SplitMode { image, plain, cuts, columns, header: false, name, drag: None, hover: None }
+        let collections = split::collections();
+        SplitMode { image, plain, cuts, columns, header: Header::Row, name, into: None, collections, drag: None, hover: None }
     }
 
     fn height(&self) -> u32 {
         self.image.height()
     }
 
-    /// The rows sent: every strip, or all but the first when it's the repeated header.
+    /// The rows sent: every strip, or all but the first when it's the header.
     pub fn row_count(&self) -> usize {
         let n = split::rows(&self.cuts, self.height()).len();
-        if self.header { n.saturating_sub(1) } else { n }
+        if self.header == Header::Row { n } else { n.saturating_sub(1) }
+    }
+
+    /// The collection rows are added to, if it still exists.
+    fn target(&self) -> Option<&split::Collection> {
+        self.into.and_then(|id| self.collections.iter().find(|c| c.id == id))
     }
 
     /// The image's row (pixels, from the top of the shown area) under a screen point.
@@ -128,12 +138,19 @@ impl SplitMode {
                 continue;
             }
             let label = match (self.header, i) {
-                (true, 0) => "Header".to_string(),
-                (true, n) => n.to_string(),
-                (false, n) => (n + 1).to_string(),
+                (Header::Repeat, 0) => "Header".to_string(),
+                (Header::Skip, 0) => "Left out".to_string(),
+                (Header::Row, n) => (n + 1).to_string(),
+                (_, n) => n.to_string(),
             };
-            if self.header && i == 0 {
-                painter.rect_filled(Rect::from_min_max(pos2(screen.left(), t), pos2(screen.right(), b)), 0.0, Color32::from_rgba_unmultiplied(a.r(), a.g(), a.b(), 28));
+            let band = Rect::from_min_max(pos2(screen.left(), t), pos2(screen.right(), b));
+            let shade = match (self.header, i) {
+                (Header::Repeat, 0) => Some(Color32::from_rgba_unmultiplied(a.r(), a.g(), a.b(), 28)),
+                (Header::Skip, 0) => Some(Color32::from_black_alpha(110)),
+                _ => None,
+            };
+            if let Some(shade) = shade {
+                painter.rect_filled(band, 0.0, shade);
             }
             let galley = painter.layout_no_wrap(label, FontId::proportional(11.0), Color32::WHITE);
             let pill = Rect::from_min_size(pos2(screen.left() + 4.0, (t + b) / 2.0 - 9.0), vec2(galley.size().x + 12.0, 18.0));
@@ -156,22 +173,68 @@ impl SplitMode {
     /// The bar over the canvas while splitting: how many rows, the header switch, the name,
     /// Cancel and Send. Returns what was chosen.
     pub fn bar(&mut self, ui: &mut egui::Ui) -> SplitChoice {
-        use drawer_shell::widgets::{accent_button, button, switch};
+        use drawer_shell::widgets::{accent_button, button};
         let p = palette(ui);
         let mut choice = SplitChoice::None;
+        // A narrow editor leaves out the labels (the menus say what they are when pointed at).
+        let roomy = ui.available_width() >= 1080.0;
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            ui.label(drawer_shell::theme::semibold("Split into rows", 14.0).color(p.text));
+            if roomy {
+                ui.label(drawer_shell::theme::semibold("Split into rows", 14.0).color(p.text));
+            }
             let n = self.row_count();
             ui.label(egui::RichText::new(if n == 1 { "1 row".to_string() } else { format!("{n} rows") }).size(13.0).color(p.text_secondary));
+            ui.add_space(6.0);
+            if roomy {
+                ui.label(egui::RichText::new("First row").size(13.0).color(p.text_secondary));
+            }
+            egui::ComboBox::from_id_salt("split header")
+                .width(if roomy { 140.0 } else { 120.0 })
+                .selected_text(self.header.title())
+                .show_ui(ui, |ui| {
+                    for h in Header::ALL {
+                        ui.selectable_value(&mut self.header, h, h.title()).on_hover_text(h.hint());
+                    }
+                })
+                .response
+                .on_hover_text(self.header.hint());
+            ui.add_space(6.0);
+            self.collections = split::collections();
+            if self.target().is_none() {
+                self.into = None;
+            }
+            if roomy {
+                ui.label(egui::RichText::new("Into").size(13.0).color(p.text_secondary));
+            }
+            let chosen = self.target().map_or_else(|| "New collection".to_string(), |c| c.name.clone());
+            egui::ComboBox::from_id_salt("split into")
+                .width(if roomy { 160.0 } else { 130.0 })
+                .selected_text(chosen)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.into, None, "New collection");
+                    if !self.collections.is_empty() {
+                        ui.separator();
+                    }
+                    for c in &self.collections {
+                        let label = format!("{} · {} row{}", c.name, c.rows, if c.rows == 1 { "" } else { "s" });
+                        ui.selectable_value(&mut self.into, Some(c.id), label).on_hover_text("Add these rows after the ones it has");
+                    }
+                })
+                .response
+                .on_hover_text("A new collection, or one you made before (the next page of the same table)");
+            if self.into.is_none() {
+                let width = if roomy { 150.0 } else { 110.0 };
+                ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(width).hint_text("Name"));
+            }
             ui.add_space(8.0);
-            switch(ui, &mut self.header, accent());
-            ui.label(egui::RichText::new("Repeat header").size(13.0).color(p.text)).on_hover_text("Put the first row (the column titles) on top of every row");
-            ui.add_space(8.0);
-            ui.label(egui::RichText::new("Name").size(13.0).color(p.text_secondary));
-            ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(180.0));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if accent_button(ui, None, "Send to Clipmark").on_hover_text("Each row becomes a clip in Clipmark (Enter)").clicked() {
+                let (label, hint) = if self.into.is_some() {
+                    ("Add to Clipmark", "The rows go on the end of the collection (Enter)")
+                } else {
+                    ("Send to Clipmark", "Each row becomes a clip in Clipmark (Enter)")
+                };
+                if accent_button(ui, None, label).on_hover_text(hint).clicked() {
                     choice = SplitChoice::Send;
                 }
                 if button(ui, None, "Cancel").on_hover_text("Esc").clicked() {
@@ -191,6 +254,38 @@ impl SplitMode {
             columns: self.columns.clone(),
             header: self.header,
             name: if self.name.trim().is_empty() { "Rows".to_string() } else { self.name.trim().to_string() },
+            into: self.target().map(|c| c.id),
+        }
+    }
+}
+
+/// What to do with the table's first row (usually the column titles).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Header {
+    /// It's a row like the others.
+    Row,
+    /// Put it on top of every row's picture, and don't send it alone.
+    Repeat,
+    /// Leave it out: the next page of a table you already have the titles for.
+    Skip,
+}
+
+impl Header {
+    pub const ALL: [Header; 3] = [Header::Row, Header::Repeat, Header::Skip];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Header::Row => "Keep as a row",
+            Header::Repeat => "Repeat on each row",
+            Header::Skip => "Leave out",
+        }
+    }
+
+    pub fn hint(self) -> &'static str {
+        match self {
+            Header::Row => "The first row is sent like the others",
+            Header::Repeat => "The column titles go on top of every row's picture",
+            Header::Skip => "Don't send the first row (the titles again, on the next page of a table)",
         }
     }
 }
@@ -209,26 +304,28 @@ pub struct SplitJob {
     plain: RgbaImage,
     cuts: Vec<u32>,
     columns: Vec<u32>,
-    header: bool,
+    header: Header,
     name: String,
+    into: Option<i64>,
 }
 
 impl SplitJob {
     pub fn rows(&self) -> usize {
         let n = split::rows(&self.cuts, self.image.height()).len();
-        if self.header { n.saturating_sub(1) } else { n }
+        if self.header == Header::Row { n } else { n.saturating_sub(1) }
     }
 
     /// Cuts the rows and reads each one's text (OCR: slow, so off the UI thread). `read` reads
     /// a row's words (the real OCR, or a stand-in for tests).
     pub fn run(self, read: impl Fn(&RgbaImage) -> Vec<split::Word>) -> RowBatch {
         let strips = split::rows(&self.cuts, self.image.height());
-        let header = self.header.then(|| strips.first().copied()).flatten();
+        let first = if self.header == Header::Row { None } else { strips.first().copied() };
+        let header = if self.header == Header::Repeat { first } else { None };
         let w = self.image.width();
         let gap = (w as f32 * 0.02).max(16.0);
         let rows = strips
             .iter()
-            .skip(usize::from(header.is_some()))
+            .skip(usize::from(first.is_some()))
             .map(|&(top, bottom)| {
                 let picture = split::row_image(&self.image, (top, bottom), header);
                 let plain = image::imageops::crop_imm(&self.plain, 0, top, w, bottom - top).to_image();
@@ -236,7 +333,7 @@ impl SplitJob {
                 (picture, text)
             })
             .collect();
-        RowBatch { name: self.name, rows }
+        RowBatch { name: self.name, rows, into: self.into }
     }
 }
 
@@ -261,7 +358,7 @@ mod tests {
         let mut mode = SplitMode::new(img.clone(), img, "Invoices".into());
         assert_eq!(mode.cuts, vec![30, 60, 90]);
         assert_eq!(mode.row_count(), 4);
-        mode.header = true;
+        mode.header = Header::Repeat;
         assert_eq!(mode.row_count(), 3, "the header isn't a row of its own");
         let batch = mode.job().run(|_| vec![split::Word { left: 10.0, right: 40.0, text: "x".into() }]);
         assert_eq!(batch.name, "Invoices");
@@ -303,6 +400,29 @@ mod tests {
         let texts: Vec<&str> = batch.rows.iter().map(|(_, t)| t.as_str()).collect();
         assert_eq!(texts, ["Acme\t1200", "Bolt\t3400", "Core\t5600"]);
     }
+    #[test]
+    fn a_left_out_header_is_neither_a_row_nor_on_top() {
+        let img = table();
+        let mut mode = SplitMode::new(img.clone(), img, "Page 2".into());
+        mode.header = Header::Skip;
+        assert_eq!(mode.row_count(), 3);
+        let batch = mode.job().run(|_| Vec::new());
+        assert_eq!(batch.rows.len(), 3);
+        assert_eq!(batch.rows[0].0.height(), 30, "just the row");
+        assert_eq!(batch.into, None);
+    }
+
+    #[test]
+    fn rows_go_into_a_chosen_collection_while_it_exists() {
+        let img = table();
+        let mut mode = SplitMode::new(img.clone(), img, "Page 2".into());
+        mode.collections = vec![split::Collection { id: 7, name: "Orders".into(), rows: 50 }];
+        mode.into = Some(7);
+        assert_eq!(mode.job().into, Some(7));
+        mode.collections.clear(); // deleted in the meantime
+        assert_eq!(mode.job().into, None, "a new collection instead");
+    }
+
     #[test]
     fn an_empty_name_becomes_rows() {
         let img = table();

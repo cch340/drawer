@@ -86,6 +86,40 @@ pub fn caret_position() -> Option<(i32, i32, i32)> {
     }
 }
 
+/// Moves the mouse pointer to (x, y), in screen pixels.
+pub fn move_cursor(x: i32, y: i32) {
+    unsafe {
+        let _ = windows::Win32::UI::WindowsAndMessaging::SetCursorPos(x, y);
+    }
+}
+
+/// The wheel turns for `notches` (positive scrolls down), one input per notch: some apps
+/// read a big turn as a single notch.
+pub fn wheel_inputs(notches: i32) -> Vec<INPUT> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT_MOUSE, MOUSEEVENTF_WHEEL, MOUSEINPUT};
+    // Windows counts a turn away from the user (scrolling up) as positive.
+    let delta = if notches > 0 { -120i32 } else { 120 };
+    (0..notches.unsigned_abs())
+        .map(|_| INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: delta as u32, dwFlags: MOUSEEVENTF_WHEEL, time: 0, dwExtraInfo: 0 },
+            },
+        })
+        .collect()
+}
+
+/// Turns the mouse wheel `notches` over (x, y): the pointer moves there first, because
+/// Windows scrolls whatever is under it.
+pub fn send_wheel(x: i32, y: i32, notches: i32) -> bool {
+    if notches == 0 {
+        return true;
+    }
+    move_cursor(x, y);
+    let inputs = wheel_inputs(notches);
+    unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) as usize == inputs.len() }
+}
+
 pub fn cursor_position() -> (i32, i32) {
     let mut p = POINT::default();
     unsafe {
@@ -154,6 +188,15 @@ mod tests {
         let keys = ctrl_combo(VK_V, |k| k == VK_SHIFT || k == VK_MENU);
         assert_eq!(keys, [(VK_SHIFT, false), (VK_MENU, false), (VK_CONTROL, true), (VK_V, true), (VK_V, false), (VK_CONTROL, false)]);
         assert_eq!(ctrl_combo(VK_V, |_| false).len(), 4);
+    }
+
+    #[test]
+    fn a_wheel_turn_down_is_one_negative_input_per_notch() {
+        let down = wheel_inputs(3);
+        assert_eq!(down.len(), 3);
+        assert_eq!(unsafe { down[0].Anonymous.mi.mouseData } as i32, -120);
+        assert_eq!(unsafe { wheel_inputs(-2)[1].Anonymous.mi.mouseData } as i32, 120);
+        assert!(wheel_inputs(0).is_empty());
     }
 
     #[test]

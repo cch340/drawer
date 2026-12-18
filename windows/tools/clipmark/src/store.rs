@@ -123,6 +123,38 @@ fn row_key(id: i64, position: i64) -> i64 {
     ((0x7Au64 << 56) | ((id as u64 & 0xFF_FFFF_FFFF) << 16) | (position as u64 & 0xFFFF)) as i64
 }
 
+/// Writes `rows` into collection `id` at positions `first`, `first + 1`, …
+fn insert_rows(tx: &rusqlite::Transaction, id: i64, first: i64, rows: &[NewClip], now: i64) -> Result<(), String> {
+    let fail = |e: rusqlite::Error| format!("couldn't keep the rows: {e}");
+    for (i, clip) in rows.iter().enumerate() {
+        let position = first + i as i64;
+        // Every row is kept, even two alike (a repeated or blank row): its key is its
+        // place, not its content. (History hashes are random-looking 64-bit values, so
+        // these can't meet one in practice.)
+        let hash = row_key(id, position);
+        tx.execute(
+            "INSERT INTO clips (kind, body, image, thumb, html, rtf, width, height, hash, created, used, collection, position)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12)",
+            params![
+                clip.kind.code(),
+                seal_body(&clip.source, &clip.text)?,
+                seal(clip.image_png.as_deref())?,
+                seal(clip.thumb_png.as_deref())?,
+                seal(clip.html.as_deref())?,
+                seal(clip.rtf.as_deref())?,
+                clip.width,
+                clip.height,
+                hash,
+                now,
+                id,
+                position
+            ],
+        )
+        .map_err(fail)?;
+    }
+    Ok(())
+}
+
 /// A named group of rows from Cropmark's Split into rows.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Collection {
@@ -328,33 +360,25 @@ impl Store {
         let tx = self.db.transaction().map_err(fail)?;
         tx.execute("INSERT INTO collections (name, created) VALUES (?1, ?2)", params![protect(name.as_bytes())?, now]).map_err(fail)?;
         let id = tx.last_insert_rowid();
-        for (position, clip) in rows.iter().enumerate() {
-            // Every row is kept, even two alike (a repeated or blank row): its key is its
-            // place, not its content. (History hashes are random-looking 64-bit values, so
-            // these can't meet one in practice.)
-            let hash = row_key(id, position as i64);
-            tx.execute(
-                "INSERT INTO clips (kind, body, image, thumb, html, rtf, width, height, hash, created, used, collection, position)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12)",
-                params![
-                    clip.kind.code(),
-                    seal_body(&clip.source, &clip.text)?,
-                    seal(clip.image_png.as_deref())?,
-                    seal(clip.thumb_png.as_deref())?,
-                    seal(clip.html.as_deref())?,
-                    seal(clip.rtf.as_deref())?,
-                    clip.width,
-                    clip.height,
-                    hash,
-                    now,
-                    id,
-                    position as i64
-                ],
-            )
-            .map_err(fail)?;
-        }
+        insert_rows(&tx, id, 0, rows, now)?;
         tx.commit().map_err(fail)?;
         Ok(id)
+    }
+
+    /// Adds `rows` to the end of collection `id` (the next page of a table, say); returns how
+    /// many rows it holds now.
+    pub fn append_to_collection(&mut self, id: i64, rows: &[NewClip]) -> Result<usize, String> {
+        let fail = |e: rusqlite::Error| format!("couldn't keep the rows: {e}");
+        let tx = self.db.transaction().map_err(fail)?;
+        let exists: bool = tx.query_row("SELECT EXISTS (SELECT 1 FROM collections WHERE id = ?1)", [id], |r| r.get(0)).map_err(fail)?;
+        if !exists {
+            return Err("that collection was deleted".into());
+        }
+        let next: i64 = tx.query_row("SELECT COALESCE(MAX(position) + 1, 0) FROM clips WHERE collection = ?1", [id], |r| r.get(0)).map_err(fail)?;
+        insert_rows(&tx, id, next, rows, now_ms())?;
+        let total: i64 = tx.query_row("SELECT COUNT(*) FROM clips WHERE collection = ?1", [id], |r| r.get(0)).map_err(fail)?;
+        tx.commit().map_err(fail)?;
+        Ok(total as usize)
     }
 
     /// Every collection, newest first.
@@ -676,6 +700,22 @@ mod tests {
         let again = s.add_collection("Again", &[row("INV-1\tAcme")]).unwrap();
         assert_ne!(again, id);
         assert_eq!(s.collections().len(), 3);
+    }
+
+    #[test]
+    fn the_next_page_of_rows_goes_on_the_end() {
+        let mut s = Store::open_in_memory();
+        let id = s.add_collection("Orders", &[row("1"), row("2")]).unwrap();
+        let other = s.add_collection("Other", &[row("x")]).unwrap();
+        // Moving a row first, so positions aren't simply 0..n.
+        let first = s.list(10).iter().find(|c| c.text == "2").unwrap().id;
+        assert!(s.move_in_collection(first, -1));
+        assert_eq!(s.append_to_collection(id, &[row("3"), row("4"), row("2")]).unwrap(), 5);
+        let rows: Vec<String> = s.list(20).into_iter().filter(|c| c.collection == Some(id)).map(|c| c.text).collect();
+        assert_eq!(rows, ["2", "1", "3", "4", "2"], "after the existing rows, in order; a repeat is kept");
+        assert_eq!(s.collections().iter().find(|c| c.id == other).unwrap().rows, 1, "other collections are untouched");
+        s.delete_collection(other);
+        assert!(s.append_to_collection(other, &[row("y")]).is_err(), "a deleted collection can't take rows");
     }
 
     #[test]

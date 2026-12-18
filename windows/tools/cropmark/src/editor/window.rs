@@ -194,8 +194,8 @@ pub struct EditorWindow {
     frames: u64,
     /// Split into rows, while it's open.
     split: Option<super::split_ui::SplitMode>,
-    /// The harness asked to open in Split into rows.
-    debug_split: bool,
+    /// The harness asked to open in Split into rows (and to add to an existing collection).
+    debug_split: Option<bool>,
 }
 
 impl EditorWindow {
@@ -229,7 +229,7 @@ impl EditorWindow {
             script: None,
             frames: 0,
             split: None,
-            debug_split: false,
+            debug_split: None,
         }
     }
 
@@ -367,9 +367,10 @@ impl EditorWindow {
         });
     }
 
-    /// Opens straight into Split into rows (the harness, `--split`).
-    pub fn set_debug_split(&mut self) {
-        self.debug_split = true;
+    /// Opens straight into Split into rows (the harness, `--split`); `into` adds to the first
+    /// collection, leaving out the first row (`--into`).
+    pub fn set_debug_split(&mut self, into: bool) {
+        self.debug_split = Some(into);
     }
 
     /// Mac `copy(_:)`.
@@ -878,8 +879,12 @@ impl UiWindow<Cropmark> for EditorWindow {
         if let Some(path) = self.save_to.take() {
             self.write(path, app);
         }
-        if std::mem::take(&mut self.debug_split) {
+        if let Some(into) = self.debug_split.take() {
             self.start_split(app);
+            if into && let Some(split) = &mut self.split {
+                split.into = crate::split::collections().first().map(|c| c.id);
+                split.header = super::split_ui::Header::Skip;
+            }
         }
         self.frames += 1;
         // A harness script runs a line at the start of each frame after the first, so the

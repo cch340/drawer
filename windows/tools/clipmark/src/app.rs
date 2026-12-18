@@ -516,18 +516,20 @@ impl App {
     /// is an image with the row's text (searchable, and pasted as the settings say). Returns
     /// how many were kept.
     pub fn add_collection(&mut self, name: &str, rows: Vec<(image::RgbaImage, String)>) -> Result<usize, String> {
-        let clips: Vec<NewClip> = rows
-            .iter()
-            .map(|(img, text)| {
-                let mut c = crate::capture::image_clip(img, "Cropmark");
-                c.text = text.clone();
-                c
-            })
-            .collect();
+        let clips = row_clips(&rows);
         self.shared.store.add_collection(name, &clips)?;
         self.reload();
         self.requests.push(ToolRequest::MenuChanged);
         Ok(clips.len())
+    }
+
+    /// Adds rows to the end of an existing collection (Cropmark's Split into rows, for the
+    /// next page of a table); returns how many rows it holds now.
+    pub fn append_to_collection(&mut self, id: i64, rows: Vec<(image::RgbaImage, String)>) -> Result<usize, String> {
+        let clips = row_clips(&rows);
+        let total = self.shared.store.append_to_collection(id, &clips)?;
+        self.reload();
+        Ok(total)
     }
 
     /// Deletes a collection and its rows (Drawer's Settings).
@@ -802,6 +804,17 @@ impl ApplicationHandler<ClipEvent> for App {
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         self.after(el);
     }
+}
+
+/// Clips for table rows: each row's picture, with its text to search and paste.
+fn row_clips(rows: &[(image::RgbaImage, String)]) -> Vec<NewClip> {
+    rows.iter()
+        .map(|(img, text)| {
+            let mut c = crate::capture::image_clip(img, "Cropmark");
+            c.text = text.clone();
+            c
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -125,6 +125,8 @@ pub struct Drawer {
     /// False for the harness: no tray, message window, saved settings or shortcuts.
     live: bool,
     menu_dirty: bool,
+    /// The collections last given to Cropmark (share_collections).
+    shared_collections: Vec<cropmark::split::Collection>,
     /// Harness: open Settings on this page at start, at this position.
     pub(crate) open_at_start: Option<(Page, (i32, i32))>,
     /// Harness: print Settings' `WINDOW` line once it's shown.
@@ -184,6 +186,7 @@ impl Drawer {
             started: false,
             live,
             menu_dirty: false,
+            shared_collections: Vec::new(),
             open_at_start: None,
             report_window: false,
             grab_to: None,
@@ -344,17 +347,38 @@ impl Drawer {
                 self.tools.cropmark.toast(ToastContent::new("Clipmark is off", glyphs::INFO).detail("Turn it on in Settings › General to keep rows"));
                 continue;
             }
-            let name = batch.name.clone();
-            let toast = match self.tools.clipmark.add_collection(&batch.name, batch.rows) {
-                Ok(n) => {
-                    let shortcut = self.tools.clipmark.settings().shortcut.map(|s| s.display()).unwrap_or_else(|| "the tray menu".into());
-                    ToastContent::new(format!("Sent {n} row{} to Clipmark", if n == 1 { "" } else { "s" }), glyphs::COPY)
-                        .detail(format!("Open the history ({shortcut}) and choose “{name}”"))
-                        .duration(Duration::from_secs(4))
-                }
-                Err(e) => ToastContent::new("Couldn't keep the rows", glyphs::WARNING).detail(e),
+            let shortcut = self.tools.clipmark.settings().shortcut.map(|s| s.display()).unwrap_or_else(|| "the tray menu".into());
+            let plural = |n: usize| if n == 1 { "" } else { "s" };
+            let sent = batch.rows.len();
+            let into = batch.into.and_then(|id| self.tools.clipmark.collections().iter().find(|c| c.id == id).map(|c| (id, c.name.clone())));
+            let result = match &into {
+                Some((id, _)) => self.tools.clipmark.append_to_collection(*id, batch.rows),
+                None => self.tools.clipmark.add_collection(&batch.name, batch.rows),
+            };
+            let toast = match (result, into) {
+                (Ok(total), Some((_, name))) => ToastContent::new(format!("Added {sent} row{} to “{name}”", plural(sent)), glyphs::COPY)
+                    .detail(format!("It has {total} row{} now · open the history ({shortcut})", plural(total)))
+                    .duration(Duration::from_secs(4)),
+                (Ok(n), None) => ToastContent::new(format!("Sent {n} row{} to Clipmark", plural(n)), glyphs::COPY)
+                    .detail(format!("Open the history ({shortcut}) and choose “{}”", batch.name))
+                    .duration(Duration::from_secs(4)),
+                (Err(e), _) => ToastContent::new("Couldn't keep the rows", glyphs::WARNING).detail(e),
             };
             self.tools.cropmark.toast(toast);
+        }
+        self.share_collections();
+    }
+
+    /// Tells Cropmark's Split into rows which collections it can add to.
+    fn share_collections(&mut self) {
+        let list: Vec<cropmark::split::Collection> = if self.tools.settings.clipmark {
+            self.tools.clipmark.collections().iter().map(|c| cropmark::split::Collection { id: c.id, name: c.name.clone(), rows: c.rows }).collect()
+        } else {
+            Vec::new()
+        };
+        if list != self.shared_collections {
+            cropmark::split::set_collections(list.clone());
+            self.shared_collections = list;
         }
     }
 

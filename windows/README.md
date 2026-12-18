@@ -67,6 +67,7 @@ Change these in **Settings › Shortcuts**.
 | Ctrl+Shift+3 | Copy the text in an area (English and Simplified Chinese) |
 | Ctrl+Shift+4 | Scrolling capture |
 | Ctrl+Shift+5 | Capture the last area again |
+| Ctrl+Shift+6 | Full page capture (Cropmark scrolls for you) |
 | Ctrl+Alt+V | Show the clipboard history |
 
 **Win+V** can open the clipboard history too: turn on **Win+V opens it too** under Settings › Shortcuts › Clipmark. Windows normally keeps Win+V for its own clipboard history, so Drawer tells File Explorer to leave it alone (it adds `V` to `DisabledHotkeys` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced`). Explorer only reads that when it starts, so until File Explorer restarts (Settings offers a button; its open windows close) or you sign in again, Settings says Windows still has Win+V. Turning it off removes the `V` again, and Windows gets Win+V back at Explorer's next start.
@@ -89,7 +90,7 @@ Change these in **Settings › Shortcuts**.
 
 The clipboard history's keys are in [tools/clipmark/README.md](tools/clipmark/README.md).
 
-**Split a table into rows** (for sending rows one at a time, without capturing each): capture the table (an area, or a scrolling capture for a long one), then **Split Rows** in the editor's toolbar. Cropmark finds the rows from the table's gridlines, its striped background, or the gaps between lines of text, and draws a line at each cut: drag a line to move it, click to add one, right-click (or drag it off the picture) to remove it. **Repeat header** puts the first row (the column titles) on top of every row. **Send to Clipmark** reads each row's text and keeps the rows in Clipmark as a collection you can search, reorder and paste in order (see Clipmark's README).
+**Split a table into rows** (for sending rows one at a time, without capturing each): capture the table (an area, or a scrolling capture for a long one), then **Split Rows** in the editor's toolbar. Cropmark finds the rows from the table's gridlines, its striped background, or the gaps between lines of text, and draws a line at each cut: drag a line to move it, click to add one, right-click (or drag it off the picture) to remove it. **First row** says what to do with the column titles: keep them as a row, repeat them on top of every row, or leave them out. **Into** sends the rows to a new collection, or adds them to the end of one you made before: for a table split over pages (50 rows a page, say), split each page into the same collection, leaving the first row out after the first page. **Send to Clipmark** reads each row's text and keeps the rows in Clipmark as a collection you can search, reorder and paste in order (see Clipmark's README).
 
 ## Links
 
@@ -101,6 +102,7 @@ Anything that can open a link can start a capture, for example `start cropmark:/
 | `cropmark://fullscreen` | Capture the full screen |
 | `cropmark://text` | Copy the text in an area |
 | `cropmark://scrolling` | Scrolling capture |
+| `cropmark://fullpage` | Full page capture |
 | `cropmark://lastarea` | Capture the last area again |
 | `cropmark://settings` | Open Settings on the Cropmark page |
 
@@ -135,6 +137,7 @@ The window-opening flags print `WINDOW x,y,w,h "title"` lines.
 - All tools share one process: if one crashes, Drawer quits.
 - Tested on one monitor. Multi-monitor and mixed-DPI setups are built for but not checked.
 - A selection can't span two monitors.
+- **Full page capture** selects an area the same way, then scrolls it for you with the mouse wheel: to the top first, then down to the end (the pointer moves over the area while it runs, so leave the mouse alone; Done or Esc stops early). It works in any app that scrolls with the wheel, not only browsers, but unlike Edge's own full-page screenshot it sees the page as it's shown, so a header that stays at the top of the page can repeat in the picture.
 - Scrolling capture works scrolling down only. Fixed footers and lists of identical rows can confuse it.
 - Only QR codes are read, not other barcodes.
 - No installer, no auto-update, not signed.
@@ -159,10 +162,11 @@ Not yet checked on the installed copy, because it needs a person at the keyboard
 - [ ] Copy Text on a Chinese passage gives readable Chinese, and on a QR code gives its contents.
 - [ ] A pin: drag, scroll to resize, right-click menu, ✕, Close All Pins.
 - [ ] A scrolling capture of a long page, scrolled by hand.
+- [ ] Full page capture (Ctrl+Shift+6) of a long web page and of an Excel sheet: it goes to the top, scrolls to the end by itself, and the picture has no gaps or repeats; Done stops it early; the pointer goes back where it was.
 - [ ] Toasts, pins and the editor never show up in a new capture.
 - [ ] Settings › Appearance: Dark and Light change every open window (Settings, an editor, the clipboard history) at once; Windows' setting follows Windows when you flip its mode; a new accent shows on switches, the editor's tool palette and selection, the capture overlay and the history's selected row.
 - [ ] Open at login: turn it on, sign out, sign in, and check Drawer is in the tray.
 - [ ] Typing Chinese (Microsoft Pinyin) into a text annotation.
-- [ ] Split Rows on an Excel sheet and on a web table: the cut lines land between rows (move, add and remove a few), Repeat header puts the titles on each row, Send to Clipmark says how many rows it sent.
+- [ ] Split Rows on an Excel sheet and on a web table: the cut lines land between rows (move, add and remove a few), Repeat header puts the titles on each row, Send to Clipmark says how many rows it sent. Split a second page **Into** the same collection with the first row left out: the rows follow on in order. Paste a row into Telegram: it arrives as a photo.
 - [ ] Explorer shows the drawer icon on `Drawer.exe`, and Properties › Details shows the version from `drawer\assets\drawer.rc` (for example 1.1.0.0).
 - [ ] The clipboard history's own checklist in [tools/clipmark/README.md](tools/clipmark/README.md).

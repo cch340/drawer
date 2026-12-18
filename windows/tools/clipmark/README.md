@@ -38,7 +38,7 @@ Double-clicking a row pastes it. The history closes when you click elsewhere.
 | In a collection | Does |
 |---|---|
 | Type | Search the rows (a search from All finds rows in every collection too) |
-| Enter | Paste the row (as an image, text or both: Settings › Clipmark › Table rows) |
+| Enter | Paste the row (as an image, text or both: Settings › Clipmark › Table rows). A long thin row is pasted with a little blank margin above and below, so chat apps such as Telegram send it as a photo, not a file |
 | Shift+Enter | Paste the row's text: its columns separated by tabs, so it lands in a spreadsheet's cells |
 | Alt+Up, Alt+Down | Move the row up or down (for pasting in a different order) |
 | Ctrl+Enter | **Paste in order** from this row: it's pasted now, and each time you press Ctrl+V in any app the next row is ready. A small panel at the bottom of the screen says which row is next; Esc (or its Stop) ends it, and so does the last row |
