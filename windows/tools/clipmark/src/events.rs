@@ -1,0 +1,58 @@
+//! Everything that happens in Clipmark arrives as a `ClipEvent` on the winit event loop.
+
+use drawer_shell::host::HostSignal;
+use winit::window::WindowId;
+
+#[derive(Debug)]
+pub enum ClipEvent {
+    /// Wake the loop so it re-checks timers and repaints.
+    Wake,
+    CloseWindow(WindowId),
+    Repaint(WindowId),
+    GpuLost(u64),
+    /// The history shortcut was pressed (its registration id).
+    HotKey(i32),
+    /// An older standalone Clipmark.exe was started while Drawer runs: show the history.
+    AlreadyRunning,
+    ThemeChanged,
+    /// The clipboard changed; read it.
+    ClipboardChanged,
+    /// The clipboard was busy: read it again (attempt number).
+    ReadAgain(u32),
+    /// A menu item was chosen (Clipmark's are in Drawer's tray menu).
+    Menu(tray_icon::menu::MenuId),
+    ShowPopup,
+    /// Hide the history; `refocus` gives the focus back to the app it opened over.
+    HidePopup { refocus: bool },
+    /// Paste clip `id` into the app the history opened over. `plain`: text only.
+    Paste { id: i64, plain: bool },
+    /// Type Ctrl+V, once the target app has the focus again.
+    SendPaste,
+    SetPinned(i64, bool),
+    Delete(i64),
+    /// Move a collection's row up (-1) or down (1).
+    MoveInCollection { id: i64, by: i64 },
+    /// Paste in order: paste this row, then each Ctrl+V pastes the next one in its collection.
+    StartQueue { from: i64 },
+    /// The keyboard hook saw a paste (or Esc) while pasting in order.
+    QueueKey(drawer_win::keyhook::HookKey),
+    /// Put the next row on the clipboard.
+    QueueNext,
+    /// Stop pasting in order.
+    StopQueue,
+}
+
+impl From<HostSignal> for ClipEvent {
+    fn from(signal: HostSignal) -> ClipEvent {
+        match signal {
+            HostSignal::CloseWindow(id) => ClipEvent::CloseWindow(id),
+            HostSignal::Repaint(id) => ClipEvent::Repaint(id),
+            HostSignal::GpuLost(generation) => ClipEvent::GpuLost(generation),
+        }
+    }
+}
+
+const _: () = {
+    const fn assert_send<T: Send>() {}
+    assert_send::<ClipEvent>();
+};

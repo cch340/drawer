@@ -36,7 +36,7 @@ integrations/CropmarkPlugin/install.sh
 
 For quick development, a plain `dotnet build` is enough: the link plus the reload make the change live straight away. Remember to remove the link afterwards.
 
-`scripts/release.sh` packs the same plugin as `dist/Cropmark-Logi-Plugin-<version>.lplug4` for the GitHub release.
+`macos/scripts/release.sh` packs the same plugin as `dist/Cropmark-Logi-Plugin-<version>.lplug4` for the GitHub release.
 
 ## Checking it loaded
 

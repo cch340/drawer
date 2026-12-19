@@ -30,7 +30,7 @@ The five capture actions are `CommandID` cases (defined in `Preferences.swift`).
 | `cropmark://…` link | `application(_:open:)` |
 | Logi Options+ plugin | opens a `cropmark://` link (see [Logi plugin](logi-plugin.md)) |
 
-**Links.** The host is lowercased and hyphens are removed, then matched against `CommandID.rawValue.lowercased()`. So `cropmark://lastarea` and `cropmark://last-area` both work. `settings` opens Settings. Anything else shows an "Unknown Cropmark link" toast. The scheme is declared under `CFBundleURLTypes` in `Resources/Info.plist`. macOS learns about it when the app is first opened, or via `lsregister -f build/Cropmark.app`.
+**Links.** The host is lowercased and hyphens are removed, then matched against `CommandID.rawValue.lowercased()`. So `cropmark://lastarea` and `cropmark://last-area` both work. `settings` opens Settings. Anything else shows an "Unknown Cropmark link" toast. The scheme is declared under `CFBundleURLTypes` in `macos/Resources/Info.plist`. macOS learns about it when the app is first opened, or via `lsregister -f macos/build/Cropmark.app`.
 
 **Adding a command:**
 1. Add a `CommandID` case with a `title` and `defaultShortcut`.

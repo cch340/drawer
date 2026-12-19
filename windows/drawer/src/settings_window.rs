@@ -1,0 +1,781 @@
+//! Drawer's Settings window: General (sign-in, which tools are on), Appearance (theme and
+//! accent, for every tool), Cropmark, Clipmark, Shortcuts (every tool's, with the recorder),
+//! About.
+//!
+//! Windows 11 Settings is the model: a sidebar of pages, then each setting as its own row in
+//! a card (an icon, a title, a one-line description, its control on the right). The accent
+//! marks only switches, radio buttons, the chosen page and the shortcut being recorded.
+
+use crate::events::ShellEvent;
+use crate::host::{DrawerCtx, DrawerUi, UiWindow};
+use clipmark::app::HistoryKey;
+use clipmark::settings::{DEFAULT_SHORTCUT, MAX_CLIPS_CHOICES, WIN_V};
+use cropmark::app::commands::Command;
+use cropmark::settings::AfterCapture;
+use cropmark::settings::shortcuts::{PRINT_SCREEN_WARNING, Shortcut, shortcut_warning};
+use drawer_shell::Proxy;
+use crate::settings::AccentChoice;
+use drawer_shell::recorder::{Recorded, Recorder, RecorderResult};
+use drawer_shell::theme::{ThemeChoice, accent};
+use drawer_shell::style::palette;
+use drawer_shell::theme::semibold;
+use drawer_shell::widgets::{accent_button, button, card, divider, glyph, nav_item, note, page_title, radio_mark, radio_row, section, selected_fill, setting_row, shortcut_keys, switch};
+use egui::{Color32, RichText, Sense, Stroke, StrokeKind, Ui, vec2};
+use std::path::PathBuf;
+use winit::event::WindowEvent;
+
+/// Client size in points when it opens; the window scales it by the monitor's scale. It can
+/// be resized; pages scroll.
+pub const WIDTH: f32 = 900.0;
+pub const HEIGHT: f32 = 640.0;
+/// The smallest it can be made.
+pub const MIN_SIZE: (f32, f32) = (720.0, 460.0);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    General,
+    Appearance,
+    Cropmark,
+    Clipmark,
+    Shortcuts,
+    About,
+}
+
+impl Page {
+    pub const ALL: [Page; 6] = [Page::General, Page::Appearance, Page::Cropmark, Page::Clipmark, Page::Shortcuts, Page::About];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Page::General => "General",
+            Page::Appearance => "Appearance",
+            Page::Cropmark => "Cropmark",
+            Page::Clipmark => "Clipmark",
+            Page::Shortcuts => "Shortcuts",
+            Page::About => "About",
+        }
+    }
+
+    /// The page's icon in the sidebar (Segoe Fluent Icons).
+    pub fn glyph(self) -> char {
+        match self {
+            Page::General => glyph::SETTINGS,
+            Page::Appearance => glyph::COLOR,
+            Page::Cropmark => glyph::CROP,
+            Page::Clipmark => glyph::CLIPBOARD,
+            Page::Shortcuts => glyph::KEYBOARD,
+            Page::About => glyph::INFO,
+        }
+    }
+
+    /// Whether the page is shown: a tool's page only while that tool is on.
+    pub fn shown(self, cropmark: bool, clipmark: bool) -> bool {
+        match self {
+            Page::Cropmark => cropmark,
+            Page::Clipmark => clipmark,
+            _ => true,
+        }
+    }
+}
+
+/// A shortcut row in Settings.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Row {
+    Cropmark(Command),
+    /// Clipmark's history shortcut.
+    Clipmark,
+}
+
+
+/// Records `s` for `row`, taking the same combination away from any other row (in either
+/// tool), as Cropmark always did between its own commands.
+pub fn assign_shortcut(tools: &mut crate::host::Tools, row: Row, s: Option<Shortcut>) {
+    if let Some(s) = s {
+        for c in Command::ALL {
+            if Row::Cropmark(c) != row && tools.cropmark.settings().shortcut(c) == Some(s) {
+                tools.cropmark.settings_mut().set_shortcut(c, None);
+            }
+        }
+        if row != Row::Clipmark && tools.clipmark.settings().shortcut == Some(s) {
+            tools.clipmark.settings_mut().shortcut = None;
+        }
+    }
+    match row {
+        Row::Cropmark(c) => tools.cropmark.settings_mut().set_shortcut(c, s),
+        Row::Clipmark => tools.clipmark.settings_mut().shortcut = s,
+    }
+    tools.shortcuts_changed();
+}
+
+pub struct SettingsWindow {
+    page: Page,
+    recorder: Recorder<Row>,
+    print_screen_setting: Option<u32>,
+    proxy: Option<Proxy<ShellEvent>>,
+    choosing_folder: bool,
+    icon: Option<(u32, egui::TextureHandle)>,
+    /// The ignored apps being edited, one per line.
+    ignored_apps: Option<String>,
+    /// "Clear History" was clicked once: ask again.
+    confirm_clear: bool,
+    /// A collection's Delete was clicked once: ask again.
+    confirm_delete: Option<i64>,
+    /// Win+V was just turned off: say when Windows takes it back.
+    win_v_turned_off: bool,
+    /// The last thing that failed, shown on the page (cleared when the page changes).
+    problem: Option<String>,
+}
+
+impl SettingsWindow {
+    pub fn new(page: Page) -> Self {
+        SettingsWindow {
+            page,
+            recorder: Recorder::default(),
+            print_screen_setting: cropmark::app::registry::print_screen_setting(),
+            proxy: None,
+            choosing_folder: false,
+            icon: None,
+            ignored_apps: None,
+            confirm_clear: false,
+            confirm_delete: None,
+            win_v_turned_off: false,
+            problem: None,
+        }
+    }
+
+    /// Needed for the folder picker's answer to find its way back.
+    pub fn with_proxy(mut self, proxy: Proxy<ShellEvent>) -> Self {
+        self.proxy = Some(proxy);
+        self
+    }
+
+    pub fn page(&self) -> Page {
+        self.page
+    }
+
+    pub fn set_page(&mut self, page: Page) {
+        if self.page != page {
+            self.page = page;
+            self.print_screen_setting = cropmark::app::registry::print_screen_setting();
+            self.confirm_clear = false;
+            self.problem = None;
+        }
+    }
+
+    pub fn recording(&self) -> Option<Row> {
+        self.recorder.recording()
+    }
+
+    pub fn folder_picked(&mut self, path: Option<PathBuf>, settings: &mut cropmark::settings::Settings) {
+        self.choosing_folder = false;
+        if let Some(path) = path {
+            settings.save_folder = path;
+        }
+    }
+
+    fn start_recording(&mut self, row: Row, app: &mut DrawerCtx) {
+        if self.recorder.start(row) {
+            app.tools.pause_shortcuts(true);
+        }
+    }
+
+    fn stop_recording(&mut self, app: &mut DrawerCtx) {
+        if self.recorder.stop() {
+            app.tools.pause_shortcuts(false);
+        }
+    }
+
+    /// Recording belongs to the Shortcuts page: leaving it ends the recording, so the global
+    /// shortcuts come back.
+    fn stop_recording_off_shortcuts(&mut self, app: &mut DrawerCtx) {
+        if self.page != Page::Shortcuts {
+            self.stop_recording(app);
+        }
+    }
+
+    /// The page shown, moved to General if its tool was switched off.
+    fn visible_page(&mut self, app: &DrawerCtx) {
+        let (crop, clip) = (app.tools.settings.cropmark, app.tools.settings.clipmark);
+        if !self.page.shown(crop, clip) {
+            self.set_page(Page::General);
+        }
+    }
+
+    fn choose_folder(&mut self, app: &mut DrawerCtx) {
+        let Some(proxy) = self.proxy.clone() else { return };
+        if self.choosing_folder {
+            return;
+        }
+        self.choosing_folder = true;
+        let window = app.window;
+        let folder = app.tools.cropmark.settings().save_folder.clone();
+        std::thread::spawn(move || {
+            // On Windows a winit window id is its HWND.
+            let parent = Parent(u64::from(window) as isize);
+            let dialog = rfd::AsyncFileDialog::new().set_directory(&folder).set_parent(&parent);
+            let path = pollster::block_on(dialog.pick_folder()).map(|f| f.path().to_path_buf());
+            let _ = proxy.send_event(ShellEvent::FolderChosen { window, path });
+        });
+    }
+
+    // ---- drawing ----
+
+    /// The sidebar: one item per page shown.
+    fn sidebar(&mut self, ui: &mut Ui, app: &DrawerCtx) {
+        let (crop, clip) = (app.tools.settings.cropmark, app.tools.settings.clipmark);
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.add_space(4.0);
+        for page in Page::ALL.into_iter().filter(|p| p.shown(crop, clip)) {
+            if nav_item(ui, page.glyph(), page.title(), self.page == page).clicked() {
+                self.set_page(page);
+            }
+        }
+    }
+
+    fn problem_line(&self, ui: &mut Ui) {
+        if let Some(p) = &self.problem {
+            ui.label(RichText::new(p).size(12.0).color(palette(ui).warning));
+        }
+    }
+
+    fn general(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
+        page_title(ui, "General");
+        card(ui, |ui| {
+            let mut login = app.tools.login.get();
+            let clicked = setting_row(ui, Some(glyph::POWER), "Open at login", Some("Start Drawer when you sign in to Windows"), |ui| switch(ui, &mut login, accent()));
+            if clicked && let Err(e) = app.tools.login.set(login) {
+                self.problem = Some(format!("Couldn't change Open at login: {e}"));
+            }
+        });
+        section(ui, "Tools");
+        card(ui, |ui| {
+            let mut crop = app.tools.settings.cropmark;
+            if setting_row(ui, Some(glyph::CROP), "Cropmark", Some("Screenshots and markup"), |ui| switch(ui, &mut crop, accent())) {
+                app.tools.set_cropmark_enabled(crop);
+            }
+            divider(ui);
+            let mut clip = app.tools.settings.clipmark;
+            if setting_row(ui, Some(glyph::CLIPBOARD), "Clipmark", Some("Clipboard history"), |ui| switch(ui, &mut clip, accent())) {
+                app.tools.set_clipmark_enabled(clip);
+            }
+        });
+        note(ui, "A tool that's off has no shortcuts or menu items, and Clipmark stops keeping what you copy. Settings and history are kept.");
+        self.problem_line(ui);
+    }
+
+    fn appearance(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
+        let settings = &mut app.tools.settings;
+        page_title(ui, "Appearance");
+        section(ui, "Theme");
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            let width = ((ui.available_width() - 24.0) / 3.0).floor();
+            for (choice, title) in [(ThemeChoice::System, "Use Windows' setting"), (ThemeChoice::Light, "Light"), (ThemeChoice::Dark, "Dark")] {
+                if theme_card(ui, choice, title, settings.theme == choice, width) {
+                    settings.theme = choice;
+                }
+            }
+        });
+        ui.add_space(6.0);
+        section(ui, "Accent color");
+        card(ui, |ui| {
+            setting_row(ui, Some(glyph::COLOR), "One color for every tool", Some("Switches, selections and the shortcut being recorded"), |_| {});
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(30.0);
+                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                for choice in AccentChoice::ALL {
+                    if swatch(ui, choice, settings.accent == choice) {
+                        settings.accent = choice;
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.add_space(30.0);
+                note(ui, settings.accent.title());
+            });
+            ui.add_space(8.0);
+        });
+        card(ui, |ui| {
+            setting_row(ui, Some(glyph::VIEW), "Preview", Some("How the accent looks on controls"), |ui| {
+                let mut on = true;
+                switch(ui, &mut on, accent());
+                ui.add_space(4.0);
+                accent_button(ui, None, "Copy");
+                ui.add_space(4.0);
+                let text = RichText::new("Selected row").size(13.0).color(palette(ui).text);
+                ui.add(egui::Button::new(text).fill(selected_fill(ui)).stroke(Stroke::NONE).corner_radius(4));
+            });
+        });
+        note(ui, "Annotation colors in Cropmark's editor don't change.");
+    }
+
+    fn capture(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
+        page_title(ui, "Cropmark");
+        let settings = app.tools.cropmark.settings_mut();
+        section(ui, "After capturing");
+        card(ui, |ui| {
+            ui.add_space(4.0);
+            for option in AfterCapture::ALL {
+                if radio_row(ui, option.title(), settings.after_capture == option, accent()) {
+                    settings.after_capture = option;
+                }
+            }
+            ui.add_space(4.0);
+        });
+        note(ui, "Applies to area, full-screen, last-area and scrolling captures. Copy Text always copies text.");
+        section(ui, "Options");
+        card(ui, |ui| {
+            setting_row(ui, Some(glyph::SOUND), "Play shutter sound", None, |ui| switch(ui, &mut settings.play_sound, accent()));
+            divider(ui);
+            setting_row(ui, Some(glyph::EDIT), "Close the editor after copying", None, |ui| switch(ui, &mut settings.close_editor_after_copy, accent()));
+        });
+        section(ui, "Save folder");
+        let path = settings.save_folder.display().to_string();
+        let choosing = self.choosing_folder;
+        let choose = card(ui, |ui| {
+            setting_row(ui, Some(glyph::FOLDER), &path, Some("Saved screenshots go here; Save… in the editor starts here"), |ui| {
+                ui.add_enabled_ui(!choosing, |ui| button(ui, None, "Choose…")).inner.clicked()
+            })
+        });
+        if choose {
+            self.choose_folder(app);
+        }
+    }
+
+    fn clipboard(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
+        page_title(ui, "Clipmark");
+        let clipmark = &mut app.tools.clipmark;
+        card(ui, |ui| {
+            let mut keep = !clipmark.settings().paused;
+            if setting_row(ui, Some(glyph::HISTORY), "Keep clipboard history", Some("Off pauses it: nothing new is kept"), |ui| switch(ui, &mut keep, accent())) {
+                clipmark.settings_mut().paused = !keep;
+            }
+            divider(ui);
+            let hide = &mut clipmark.settings_mut().hide_from_capture;
+            setting_row(
+                ui,
+                Some(glyph::HIDE),
+                "Hide from screenshots and screen sharing",
+                Some("Others see a blank area where the history is (Teams, Zoom, recordings). You still see it."),
+                |ui| switch(ui, hide, accent()),
+            );
+        });
+        section(ui, "History");
+        let unpinned = clipmark.unpinned_clips();
+        let mut clear = false;
+        card(ui, |ui| {
+            setting_row(ui, Some(glyph::CLIPBOARD), "Clips to keep", Some("Older clips are deleted. Pinned clips are always kept."), |ui| {
+                let max = &mut clipmark.settings_mut().max_clips;
+                egui::ComboBox::from_id_salt("max-clips").selected_text(max.to_string()).width(96.0).show_ui(ui, |ui| {
+                    for n in MAX_CLIPS_CHOICES {
+                        ui.selectable_value(max, n, n.to_string());
+                    }
+                });
+            });
+            divider(ui);
+            let what = match unpinned {
+                0 => "Nothing to clear".to_string(),
+                1 => "1 clip, not counting pinned ones".to_string(),
+                n => format!("{n} clips, not counting pinned ones"),
+            };
+            setting_row(ui, Some(glyph::DELETE), "Clear history", Some(&what), |ui| {
+                if self.confirm_clear {
+                    let danger = egui::Button::new(RichText::new("Clear").color(Color32::WHITE)).fill(Color32::from_rgb(0xC4, 0x2B, 0x1C)).min_size(vec2(0.0, 32.0));
+                    if ui.add(danger).clicked() {
+                        clear = true;
+                    }
+                    if button(ui, None, "Cancel").clicked() {
+                        self.confirm_clear = false;
+                    }
+                } else if ui.add_enabled_ui(unpinned > 0, |ui| button(ui, None, "Clear…")).inner.clicked() {
+                    self.confirm_clear = true;
+                }
+            });
+        });
+        if clear {
+            clipmark.clear_history();
+            self.confirm_clear = false;
+        }
+        section(ui, "Table rows from Cropmark");
+        card(ui, |ui| {
+            ui.add_space(4.0);
+            for option in clipmark::settings::RowsAs::ALL {
+                if radio_row(ui, option.title(), clipmark.settings().rows_as == option, accent()) {
+                    clipmark.settings_mut().rows_as = option;
+                }
+            }
+            ui.add_space(4.0);
+        });
+        note(ui, "Pasting a row puts this on the clipboard. Shift+Enter always pastes its text. A row's text is what Cropmark read in it, so a search finds it either way.");
+        let collections = clipmark.collections().to_vec();
+        if !collections.is_empty() {
+            let mut delete = None;
+            section(ui, "Collections");
+            card(ui, |ui| {
+                for (i, c) in collections.iter().enumerate() {
+                    if i > 0 {
+                        divider(ui);
+                    }
+                    let what = format!("{} row{}, {}", c.rows, if c.rows == 1 { "" } else { "s" }, clipmark::model::age(clipmark::model::now_ms(), c.created));
+                    setting_row(ui, Some(glyph::CLIPBOARD), &c.name, Some(&what), |ui| {
+                        if self.confirm_delete == Some(c.id) {
+                            let danger = egui::Button::new(RichText::new("Delete").color(Color32::WHITE)).fill(Color32::from_rgb(0xC4, 0x2B, 0x1C)).min_size(vec2(0.0, 32.0));
+                            if ui.add(danger).clicked() {
+                                delete = Some(c.id);
+                            }
+                            if button(ui, None, "Cancel").clicked() {
+                                self.confirm_delete = None;
+                            }
+                        } else if button(ui, None, "Delete…").clicked() {
+                            self.confirm_delete = Some(c.id);
+                        }
+                    });
+                }
+            });
+            if let Some(id) = delete {
+                clipmark.delete_collection(id);
+                self.confirm_delete = None;
+            }
+        }
+        section(ui, "Don't keep copies from these apps");
+        let text = self.ignored_apps.get_or_insert_with(|| clipmark.settings().ignored_apps_text());
+        card(ui, |ui| {
+            ui.add_space(8.0);
+            let edit = egui::TextEdit::multiline(text).desired_rows(4).desired_width(f32::INFINITY).frame(egui::Frame::NONE);
+            if ui.add(edit).changed() {
+                clipmark.settings_mut().set_ignored_apps_text(text);
+            }
+            ui.add_space(8.0);
+        });
+        note(ui, "One app per line, by its file name (KeePassXC.exe). Password managers mark most copies as private, and those are never kept; this catches the ones that don't.");
+    }
+
+    fn shortcuts(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
+        page_title(ui, "Shortcuts");
+        let mut clicked: Option<Row> = None;
+        let mut show_print_screen_button = false;
+        let (crop_on, clip_on) = (app.tools.settings.cropmark, app.tools.settings.clipmark);
+        if crop_on {
+            section(ui, "Cropmark");
+            card(ui, |ui| {
+                for (i, c) in Command::ALL.into_iter().enumerate() {
+                    if i > 0 {
+                        divider(ui);
+                    }
+                    let shortcut = app.tools.cropmark.settings().shortcut(c);
+                    let taken = app.tools.cropmark.unavailable().contains(&c);
+                    let warning = shortcut_warning(shortcut, taken, self.print_screen_setting);
+                    show_print_screen_button |= warning == Some(PRINT_SCREEN_WARNING);
+                    if self.shortcut_row(ui, Row::Cropmark(c), c.title(), shortcut, warning) {
+                        clicked = Some(Row::Cropmark(c));
+                    }
+                }
+            });
+        }
+        let mut restart_explorer = false;
+        if clip_on {
+            section(ui, "Clipmark");
+            card(ui, |ui| {
+                let clipmark = &app.tools.clipmark;
+                let shortcut = clipmark.settings().shortcut;
+                let warning = clipmark.is_taken(HistoryKey::Main).then_some("Another app or Windows already uses this shortcut.");
+                if self.shortcut_row(ui, Row::Clipmark, "Show clipboard history", shortcut, warning) {
+                    clicked = Some(Row::Clipmark);
+                }
+                divider(ui);
+                let mut win_v = clipmark.settings().win_v;
+                let taken = win_v && clipmark.is_taken(HistoryKey::WinV);
+                let description = if taken {
+                    "Windows still has Win+V. It lets go when File Explorer restarts, or after you sign in again."
+                } else if win_v {
+                    "Windows' own clipboard history no longer opens with Win+V"
+                } else if self.win_v_turned_off {
+                    "Windows gets Win+V back when File Explorer restarts, or after you sign in again"
+                } else {
+                    "Instead of Windows' own clipboard history"
+                };
+                if setting_row(ui, None, "Win+V opens it too", Some(description), |ui| switch(ui, &mut win_v, accent())) {
+                    match app.tools.clipmark.set_win_v(win_v) {
+                        Ok(()) => self.win_v_turned_off = !win_v,
+                        Err(e) => self.problem = Some(format!("Couldn't change Win+V: {e}")),
+                    }
+                }
+                if taken {
+                    divider(ui);
+                    setting_row(ui, Some(glyph::WARNING), "Restart File Explorer", Some("So Windows lets go of Win+V now. Its open windows close."), |ui| {
+                        restart_explorer = button(ui, None, "Restart").clicked();
+                    });
+                }
+            });
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if button(ui, None, "Restore defaults").clicked() {
+                self.stop_recording(app);
+                app.tools.cropmark.settings_mut().restore_default_shortcuts();
+                app.tools.clipmark.settings_mut().shortcut = Some(DEFAULT_SHORTCUT);
+                app.tools.shortcuts_changed();
+            }
+            if show_print_screen_button && button(ui, None, "Open keyboard settings").clicked() {
+                open_keyboard_settings();
+            }
+            ui.add_space(6.0);
+            note(ui, "Click a shortcut, then press the new keys. Delete removes it.");
+        });
+        self.problem_line(ui);
+        if restart_explorer {
+            app.events.push(ShellEvent::RestartExplorer);
+        }
+        if let Some(row) = clicked {
+            if self.recorder.is_recording(row) {
+                self.stop_recording(app);
+            } else {
+                self.start_recording(row, app);
+            }
+        }
+    }
+
+    /// One shortcut: its title (and any warning) on the left, its keys on the right, which
+    /// record new ones when clicked. True when they were clicked.
+    fn shortcut_row(&self, ui: &mut Ui, row: Row, title: &str, shortcut: Option<Shortcut>, warning: Option<&str>) -> bool {
+        let recording = self.recorder.is_recording(row);
+        let description = if recording { Some("Press the new keys. Esc keeps the old one, Delete removes it.") } else { warning };
+        let display = shortcut.map(|s| s.display());
+        let warn = warning.is_some() && !recording;
+        setting_row(ui, None, title, description, |ui| shortcut_keys(ui, display.as_deref(), recording, warn).clicked())
+    }
+
+    fn about(&mut self, ui: &mut Ui) {
+        page_title(ui, "About");
+        let ppp = ui.ctx().pixels_per_point();
+        let size_px = (80.0 * ppp).round() as u32;
+        if self.icon.as_ref().is_none_or(|(s, _)| *s != size_px) {
+            let image = egui::ColorImage::from_rgba_unmultiplied([size_px as usize, size_px as usize], &crate::icon::app_rgba(size_px));
+            let tex = ui.ctx().load_texture("about-icon", image, egui::TextureOptions::LINEAR);
+            self.icon = Some((size_px, tex));
+        }
+        card(ui, |ui| {
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if let Some((_, tex)) = &self.icon {
+                    ui.image((tex.id(), vec2(80.0, 80.0)));
+                }
+                ui.add_space(12.0);
+                ui.vertical(|ui| {
+                    ui.add_space(10.0);
+                    ui.label(semibold("Drawer", 24.0).color(palette(ui).text));
+                    note(ui, &format!("Version {}", env!("CARGO_PKG_VERSION")));
+                });
+            });
+            ui.add_space(12.0);
+        });
+        card(ui, |ui| {
+            setting_row(ui, Some(glyph::CROP), "Cropmark", Some("Screenshots and markup"), |_| {});
+            divider(ui);
+            setting_row(ui, Some(glyph::CLIPBOARD), "Clipmark", Some("Clipboard history"), |_| {});
+        });
+    }
+}
+
+impl UiWindow<DrawerUi> for SettingsWindow {
+    fn ui(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
+        self.visible_page(app);
+        self.stop_recording_off_shortcuts(app);
+        let p = palette(ui);
+        egui::Panel::left("settings nav")
+            .exact_size(232.0)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(p.window).inner_margin(egui::Margin { left: 12, right: 8, top: 8, bottom: 8 }))
+            .show(ui, |ui| self.sidebar(ui, app));
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(p.window).inner_margin(egui::Margin { left: 16, right: 8, top: 4, bottom: 0 })).show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                ui.set_max_width(ui.available_width() - 24.0);
+                ui.spacing_mut().item_spacing.y = 6.0;
+                match self.page {
+                    Page::General => self.general(ui, app),
+                    Page::Appearance => self.appearance(ui, app),
+                    Page::Cropmark => self.capture(ui, app),
+                    Page::Clipmark => self.clipboard(ui, app),
+                    Page::Shortcuts => self.shortcuts(ui, app),
+                    Page::About => self.about(ui),
+                }
+                ui.add_space(24.0);
+            });
+        });
+    }
+
+    fn raw_event(&mut self, event: &WindowEvent, app: &mut DrawerCtx) -> bool {
+        match event {
+            WindowEvent::Focused(false) => {
+                self.stop_recording(app);
+                return false;
+            }
+            WindowEvent::Focused(true) => {
+                self.print_screen_setting = cropmark::app::registry::print_screen_setting();
+                // Explorer may have let go of Win+V since: try it again.
+                if app.tools.clipmark.settings().win_v && app.tools.clipmark.is_taken(HistoryKey::WinV) {
+                    app.tools.clipmark.shortcuts_changed();
+                }
+                return false;
+            }
+            _ => {}
+        }
+        match self.recorder.event(event) {
+            Recorded::Pass => false,
+            Recorded::Consumed => true,
+            Recorded::Done(row, result) => {
+                app.tools.pause_shortcuts(false);
+                match result {
+                    RecorderResult::Keep | RecorderResult::Reject => {}
+                    RecorderResult::Remove => assign_shortcut(app.tools, row, None),
+                    RecorderResult::Set(s) => assign_shortcut(app.tools, row, Some(s)),
+                }
+                true
+            }
+        }
+    }
+
+    fn close_requested(&mut self, app: &mut DrawerCtx) -> bool {
+        self.stop_recording(app);
+        true
+    }
+
+    fn gpu_reset(&mut self) {
+        self.icon = None;
+    }
+}
+
+/// One accent color to choose: a filled circle, ringed when chosen. Windows' accent has a
+/// small Windows-logo-like square in it. True when clicked.
+fn swatch(ui: &mut Ui, choice: AccentChoice, selected: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(30.0, 30.0), egui::Sense::click());
+    let center = rect.center();
+    let color = choice.color();
+    let p = ui.painter();
+    p.circle_filled(center, 11.0, color);
+    if selected {
+        p.circle_stroke(center, 14.0, Stroke::new(2.0, palette(ui).text));
+    }
+    if choice == AccentChoice::Windows {
+        let s = 3.2;
+        for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            let c = center + vec2(dx * (s / 2.0 + 0.6), dy * (s / 2.0 + 0.6));
+            p.rect_filled(egui::Rect::from_center_size(c, vec2(s, s)), 0.0, Color32::WHITE);
+        }
+    }
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response.on_hover_text(choice.title()).clicked()
+}
+
+/// A theme to choose: a small picture of a window in it, and a radio button with its name.
+/// True when clicked.
+fn theme_card(ui: &mut Ui, choice: ThemeChoice, title: &str, selected: bool, width: f32) -> bool {
+    use drawer_shell::style::{DARK, LIGHT, Palette};
+    let p = palette(ui);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 136.0), Sense::click());
+    let painter = ui.painter();
+    let fill = if response.hovered() { p.control_hover } else { p.card };
+    painter.rect(rect, 8.0, fill, Stroke::new(1.0, p.card_border), StrokeKind::Inside);
+    if selected {
+        painter.rect_stroke(rect, 8.0, Stroke::new(2.0, accent()), StrokeKind::Inside);
+    }
+    let preview = egui::Rect::from_min_size(rect.min + vec2(8.0, 8.0), vec2(width - 16.0, 88.0));
+    let mini = |area: egui::Rect, corners: egui::CornerRadius, pal: &Palette| {
+        painter.rect_filled(area, corners, pal.window);
+        let inner = area.shrink(10.0);
+        painter.rect_filled(egui::Rect::from_min_size(inner.min, vec2(inner.width() * 0.5, 8.0)), 4.0, pal.text_disabled);
+        for i in 0..2 {
+            let row = egui::Rect::from_min_size(inner.min + vec2(0.0, 16.0 + i as f32 * 24.0), vec2(inner.width(), 18.0));
+            painter.rect(row, 4.0, pal.card, Stroke::new(1.0, pal.card_border), StrokeKind::Inside);
+        }
+    };
+    match choice {
+        ThemeChoice::Light => mini(preview, egui::CornerRadius::same(6), &LIGHT),
+        ThemeChoice::Dark => mini(preview, egui::CornerRadius::same(6), &DARK),
+        ThemeChoice::System => {
+            let (left, right) = preview.split_left_right_at_fraction(0.5);
+            mini(left, egui::CornerRadius { nw: 6, sw: 6, ne: 0, se: 0 }, &LIGHT);
+            mini(right, egui::CornerRadius { nw: 0, sw: 0, ne: 6, se: 6 }, &DARK);
+        }
+    }
+    painter.rect_stroke(preview, 6.0, Stroke::new(1.0, p.card_border), StrokeKind::Inside);
+    radio_mark(ui, egui::pos2(rect.left() + 20.0, rect.bottom() - 20.0), selected, accent());
+    ui.painter().text(egui::pos2(rect.left() + 38.0, rect.bottom() - 20.0), egui::Align2::LEFT_CENTER, title, egui::FontId::proportional(14.0), p.text);
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response.clicked()
+}
+fn open_keyboard_settings() {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::w;
+    unsafe {
+        ShellExecuteW(None, w!("open"), w!("ms-settings:easeofaccess-keyboard"), None, None, SW_SHOWNORMAL);
+    }
+}
+
+/// The settings window's HWND as a dialog parent, for rfd on a worker thread.
+struct Parent(isize);
+
+impl winit::raw_window_handle::HasWindowHandle for Parent {
+    fn window_handle(&self) -> Result<winit::raw_window_handle::WindowHandle<'_>, winit::raw_window_handle::HandleError> {
+        use winit::raw_window_handle::{HandleError, RawWindowHandle, Win32WindowHandle, WindowHandle};
+        let hwnd = std::num::NonZeroIsize::new(self.0).ok_or(HandleError::Unavailable)?;
+        // SAFETY: nothing is borrowed: rfd copies the raw HWND out at once (`set_parent`), and
+        // a window that has since closed only makes Windows show the dialog without an owner.
+        Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::Win32(Win32WindowHandle::new(hwnd))) })
+    }
+}
+
+impl winit::raw_window_handle::HasDisplayHandle for Parent {
+    fn display_handle(&self) -> Result<winit::raw_window_handle::DisplayHandle<'_>, winit::raw_window_handle::HandleError> {
+        Ok(winit::raw_window_handle::DisplayHandle::windows())
+    }
+}
+
+/// `WIN_V` is what "Win+V opens it too" registers.
+const _: Shortcut = WIN_V;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::{LoginStore, Tools};
+
+    #[test]
+    fn pages_have_titles_and_heights_and_follow_the_tools() {
+        for page in Page::ALL {
+            assert!(!page.title().is_empty());
+            let _ = page.glyph();
+        }
+        assert!(!Page::Cropmark.shown(false, true) && Page::Cropmark.shown(true, false));
+        assert!(!Page::Clipmark.shown(true, false) && Page::Clipmark.shown(false, true));
+        assert!(Page::Shortcuts.shown(false, false) && Page::General.shown(false, false));
+    }
+
+    /// Tools for tests: the debug settings files, an in-memory history, and a local
+    /// "Open at login". Never started, so nothing is registered or watched.
+    fn tools() -> Tools {
+        let dir = std::env::temp_dir().join("drawer-tests").join(format!("window-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        crate::app::harness_tools(Default::default(), &dir)
+    }
+
+    #[test]
+    fn a_shortcut_moves_between_tools() {
+        let mut tools = tools();
+        let ctrl_alt_v = DEFAULT_SHORTCUT;
+        assign_shortcut(&mut tools, Row::Cropmark(Command::Area), Some(ctrl_alt_v));
+        assert_eq!(tools.cropmark.settings().shortcut(Command::Area), Some(ctrl_alt_v));
+        assert_eq!(tools.clipmark.settings().shortcut, None, "taken from Clipmark");
+        let ctrl_shift_1 = Command::FullScreen.default_shortcut();
+        assign_shortcut(&mut tools, Row::Clipmark, Some(ctrl_shift_1));
+        assert_eq!(tools.clipmark.settings().shortcut, Some(ctrl_shift_1));
+        assert_eq!(tools.cropmark.settings().shortcut(Command::FullScreen), None, "taken from Cropmark");
+        assign_shortcut(&mut tools, Row::Clipmark, None);
+        assert_eq!(tools.clipmark.settings().shortcut, None);
+        let _ = LoginStore::Local(false);
+    }
+}

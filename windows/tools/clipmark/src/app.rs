@@ -1,0 +1,833 @@
+//! The app: watching the clipboard, keeping the history, and the popup.
+//!
+//! - A clipboard change is read, judged (`capture::decide`) and kept in the store.
+//! - The shortcut opens the popup over the app in front, remembering that app.
+//! - Pasting puts the clip on the clipboard, gives the focus back to that app, then types
+//!   Ctrl+V once it has the focus.
+//!
+//! Clipmark runs inside Drawer: Drawer owns the event loop, the tray icon (Clipmark adds its
+//! items, `append_menu`), the Settings window and single-instance handling, and passes
+//! Clipmark its events. The debug harness runs `App` on an event loop of its own.
+
+use crate::capture::{Decision, OWN_MARKER, decide};
+use crate::events::ClipEvent;
+use crate::host::{GpuPool, Host, Shared, WindowKind, WindowSpec, hwnd_of, new_host};
+use crate::model::{Clip, NewClip};
+use crate::popup::{Popup, SIZE as POPUP_SIZE};
+use crate::settings::{Settings, WIN_V};
+use crate::store::{Added, Store};
+use crate::tray::{MenuState, TrayAction};
+use drawer_shell::PixelRect;
+use drawer_shell::Proxy;
+use drawer_shell::tool::ToolRequest;
+use drawer_win::hotkeys::HotKeys;
+use drawer_win::instance::{self, MessageWindow, ShellMessage};
+use drawer_win::scheduler::Scheduler;
+use drawer_win::winkeys::{self, EXPLORER_ADVANCED};
+use drawer_win::{clipboard, input};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+use tray_icon::menu::{Menu, MenuId};
+use windows::Win32::Foundation::HWND;
+use winit::application::ApplicationHandler;
+use winit::event::WindowEvent;
+use winit::event_loop::{ActiveEventLoop, ControlFlow};
+use winit::window::WindowId;
+
+/// The class of Clipmark's message window. An older standalone Clipmark.exe, started while
+/// Drawer runs, finds it and hands over (which shows the history).
+const WINDOW_CLASS: &str = "ClipmarkMessageWindow";
+/// How long the app gets to take the focus back before Ctrl+V is typed.
+const PASTE_DELAY: Duration = Duration::from_millis(80);
+/// Reading a busy clipboard is tried again this often, this many times.
+const READ_RETRY: Duration = Duration::from_millis(60);
+const READ_ATTEMPTS: u32 = 5;
+
+/// How long after a paste before the next row goes on the clipboard.
+const QUEUE_SETTLE: Duration = Duration::from_millis(250);
+
+/// Paste in order: the collection's rows, which one is on the clipboard, its name.
+struct Queue {
+    ids: Vec<i64>,
+    index: usize,
+    name: String,
+}
+
+/// The shortcuts that open the history.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HistoryKey {
+    /// The one in Settings (Ctrl+Alt+V unless changed).
+    Main,
+    /// Win+V, when turned on.
+    WinV,
+}
+
+pub struct App {
+    pub(crate) host: Host,
+    pub(crate) shared: Shared,
+    settings_path: PathBuf,
+    saved_settings: Settings,
+    pub(crate) events: Vec<ClipEvent>,
+    /// Receives the shortcut, clipboard changes, and launches of an older Clipmark.exe.
+    message_window: MessageWindow,
+    hotkeys: HotKeys<HistoryKey>,
+    /// The shortcuts another app (or Windows) already has.
+    unavailable: Vec<HistoryKey>,
+    scheduler: Scheduler<ClipEvent>,
+    pub(crate) popup: Option<WindowId>,
+    /// For the keyboard hook's events (paste in order).
+    proxy: Proxy<ClipEvent>,
+    /// Paste in order, while it runs.
+    queue: Option<Queue>,
+    /// Watches for Ctrl+V and Esc while pasting in order.
+    hook: Option<drawer_win::keyhook::KeyHook>,
+    queue_panel: Option<WindowId>,
+    popup_visible: bool,
+    /// The window the popup opened over: where pastes go.
+    target: Option<HWND>,
+    /// The last clipboard change handled (Windows can report one twice).
+    last_sequence: u32,
+    /// Watching the clipboard (`clipboard::add_listener`).
+    listening: bool,
+    started: bool,
+    /// False for the debug harness: no shortcut, clipboard watching or saved settings.
+    live: bool,
+    /// Off in Drawer's Settings: not watching the clipboard, no shortcut, no menu items.
+    enabled: bool,
+    /// Settings is recording a shortcut: the global shortcuts are paused.
+    shortcuts_paused: bool,
+    /// What Clipmark's tray menu items do (`append_menu`).
+    menu_actions: HashMap<MenuId, TrayAction>,
+    /// For Drawer (`take_requests`).
+    requests: Vec<ToolRequest>,
+    /// Harness: quit at this time.
+    pub(crate) quit_at: Option<Instant>,
+    /// Harness: open the popup at start, at this rect.
+    pub(crate) open_at_start: Option<PixelRect>,
+    /// Harness: print the popup's `WINDOW` line once it's shown.
+    pub(crate) report_window: bool,
+    /// Harness: the search to start with.
+    pub(crate) start_query: Option<String>,
+    /// Harness: the filter to start with.
+    pub(crate) start_filter: Option<crate::popup::Filter>,
+    /// Harness: show the paste-in-order panel (with sample progress) and grab it.
+    pub(crate) debug_queue: bool,
+    /// Harness: save an image of the popup here, at `grab_at` (set once it's shown).
+    pub(crate) grab_to: Option<PathBuf>,
+    grab_at: Option<Instant>,
+}
+
+impl App {
+    /// Clipmark with the history in `store` and the settings in `settings_path`. `live` is
+    /// false for the harness. Its windows draw with `pool`'s device.
+    pub fn new(proxy: Proxy<ClipEvent>, pool: GpuPool, store: Store, settings_path: PathBuf, live: bool) -> App {
+        let settings = Settings::load(&settings_path);
+        let window_proxy = proxy.clone();
+        let message_window = instance::create_message_window(WINDOW_CLASS, "Clipmark", move |message| {
+            let _ = window_proxy.send_event(match message {
+                ShellMessage::HotKey(id) => ClipEvent::HotKey(id),
+                ShellMessage::Link(_) | ShellMessage::AlreadyRunning => ClipEvent::AlreadyRunning,
+                ShellMessage::ThemeChanged => ClipEvent::ThemeChanged,
+                ShellMessage::ClipboardChanged => ClipEvent::ClipboardChanged,
+            });
+        });
+        let hotkeys = HotKeys::new(message_window.hwnd());
+        App {
+            host: new_host(proxy.clone(), pool),
+            proxy,
+            queue: None,
+            hook: None,
+            queue_panel: None,
+            saved_settings: settings.clone(),
+            shared: Shared::new(store, settings),
+            settings_path,
+            events: Vec::new(),
+            message_window,
+            hotkeys,
+            unavailable: Vec::new(),
+            scheduler: Scheduler::new(),
+            popup: None,
+            popup_visible: false,
+            target: None,
+            last_sequence: 0,
+            listening: false,
+            started: false,
+            live,
+            enabled: true,
+            shortcuts_paused: false,
+            menu_actions: HashMap::new(),
+            requests: Vec::new(),
+            quit_at: None,
+            open_at_start: None,
+            report_window: false,
+            start_query: None,
+            start_filter: None,
+            debug_queue: false,
+            grab_to: None,
+            grab_at: None,
+        }
+    }
+
+    /// Clipmark with its real history and settings. Fails if the history can't be opened.
+    pub fn open(proxy: Proxy<ClipEvent>, pool: GpuPool) -> Result<App, String> {
+        let store = Store::open(&Store::default_path())?;
+        Ok(App::new(proxy, pool, store, Settings::path(false), true))
+    }
+
+    /// Starts watching the clipboard and registers the shortcuts. Call once, from the event loop.
+    pub fn start(&mut self) {
+        self.started = true;
+        self.host.warm_up();
+        self.apply_enabled();
+        self.prune();
+    }
+
+    // ---- what Drawer uses ----
+
+    /// Whether `id` is one of Clipmark's windows.
+    pub fn owns(&self, id: WindowId) -> bool {
+        self.host.is_open(id)
+    }
+
+    /// An event for one of Clipmark's windows.
+    pub fn window_event(&mut self, id: WindowId, event: WindowEvent) {
+        self.host.window_event(id, event, &mut self.shared, &mut self.events);
+    }
+
+    /// Queues an event; it's handled at the next `update`.
+    pub fn push(&mut self, event: ClipEvent) {
+        self.events.push(event);
+    }
+
+    /// Appends Clipmark's items to Drawer's tray menu (nothing while it's off).
+    pub fn append_menu(&mut self, menu: &Menu) {
+        if !self.enabled {
+            self.menu_actions.clear();
+            return;
+        }
+        let shortcut = self
+            .shared
+            .settings
+            .shortcut
+            .filter(|_| self.hotkeys.registered(HistoryKey::Main))
+            .or(self.hotkeys.registered(HistoryKey::WinV).then_some(WIN_V));
+        let state = MenuState {
+            shortcut: shortcut.map(|s| s.display()),
+            paused: self.shared.settings.paused,
+            clips: self.shared.clips.iter().filter(|c| !c.pinned && c.collection.is_none()).count(),
+        };
+        self.menu_actions = crate::tray::append_menu(menu, &state);
+    }
+
+    /// Styles open windows again after the appearance changed (Drawer's Settings).
+    pub fn restyle(&self) {
+        self.host.restyle();
+    }
+
+    /// What Clipmark asked of Drawer since the last call.
+    pub fn take_requests(&mut self) -> Vec<ToolRequest> {
+        std::mem::take(&mut self.requests)
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.shared.settings
+    }
+
+    /// Changes are saved, and take effect, at the next `update`. After changing the shortcut,
+    /// call `shortcuts_changed`.
+    pub fn settings_mut(&mut self) -> &mut Settings {
+        &mut self.shared.settings
+    }
+
+    /// Whether another app (or Windows) already has `key`, so it couldn't be registered.
+    pub fn is_taken(&self, key: HistoryKey) -> bool {
+        self.unavailable.contains(&key)
+    }
+
+    /// Pauses the global shortcuts while Settings records one, or brings them back.
+    pub fn pause_shortcuts(&mut self, paused: bool) {
+        self.shortcuts_paused = paused;
+        self.register_hotkeys();
+    }
+
+    /// The shortcut in the settings changed: register it again and update the tray menu.
+    pub fn shortcuts_changed(&mut self) {
+        self.save_if_changed();
+        self.register_hotkeys();
+    }
+
+    /// Turns Win+V on or off: tells Explorer to leave Win+V alone (or to take it back, from
+    /// its next start), then registers the shortcuts again.
+    pub fn set_win_v(&mut self, on: bool) -> std::io::Result<()> {
+        if self.live {
+            winkeys::set_released_in(EXPLORER_ADVANCED, 'V', on)?;
+        }
+        self.shared.settings.win_v = on;
+        self.shortcuts_changed();
+        Ok(())
+    }
+
+    /// Whether Explorer is told to leave Win+V alone (so it's free after Explorer restarts).
+    pub fn win_v_released(&self) -> bool {
+        winkeys::is_released_in(EXPLORER_ADVANCED, 'V')
+    }
+
+    /// Deletes every unpinned clip.
+    pub fn clear_history(&mut self) {
+        self.shared.store.clear_unpinned();
+        self.reload();
+        self.requests.push(ToolRequest::MenuChanged);
+    }
+
+    /// Unpinned clips in the history (not counting collections, which Clear leaves alone).
+    pub fn unpinned_clips(&self) -> usize {
+        self.shared.clips.iter().filter(|c| !c.pinned && c.collection.is_none()).count()
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// Switches Clipmark on or off (Drawer's Settings). Off, it doesn't watch the clipboard,
+    /// has no shortcut and no menu items, and the history is hidden. The history is kept.
+    pub fn set_enabled(&mut self, on: bool) {
+        if self.enabled != on {
+            self.enabled = on;
+            if !on {
+                self.hide_popup(false);
+                self.stop_queue();
+            }
+            self.apply_enabled();
+        }
+    }
+
+    // ---- inside ----
+
+    /// Watches the clipboard and registers the shortcuts while on; stops both while off.
+    fn apply_enabled(&mut self) {
+        if !self.live || !self.started {
+            return;
+        }
+        let hwnd = self.message_window.hwnd();
+        if self.enabled && !self.listening {
+            match clipboard::add_listener(hwnd) {
+                Ok(()) => self.listening = true,
+                Err(e) => eprintln!("{e}"),
+            }
+            // Changes while off aren't kept.
+            self.last_sequence = clipboard::sequence_number();
+        } else if !self.enabled && self.listening {
+            clipboard::remove_listener(hwnd);
+            self.listening = false;
+        }
+        self.register_hotkeys();
+    }
+
+    /// Registers the shortcuts as the settings say (none while off or paused), and asks
+    /// Drawer to rebuild the tray menu, which shows them.
+    fn register_hotkeys(&mut self) {
+        if !self.live || !self.started {
+            return;
+        }
+        if self.enabled && !self.shortcuts_paused {
+            let settings = &self.shared.settings;
+            let wanted = [(HistoryKey::Main, settings.shortcut.map(|s| s.key())), (HistoryKey::WinV, settings.win_v.then(|| WIN_V.key()))];
+            self.unavailable = self.hotkeys.register_all(wanted);
+        } else {
+            self.hotkeys.unregister_all();
+            if !self.enabled {
+                self.unavailable.clear();
+            }
+        }
+        self.requests.push(ToolRequest::MenuChanged);
+    }
+
+    fn prune(&mut self) {
+        self.shared.store.prune(self.shared.settings.max_clips);
+        self.reload();
+    }
+
+    /// Reads the list again and repaints the popup.
+    fn reload(&mut self) {
+        self.shared.reload();
+        if let Some(id) = self.popup {
+            self.host.request_repaint(id);
+        }
+    }
+
+    fn process(&mut self, el: &ActiveEventLoop) {
+        while !self.events.is_empty() {
+            for event in std::mem::take(&mut self.events) {
+                self.handle(event, el);
+            }
+        }
+    }
+
+    fn handle(&mut self, event: ClipEvent, el: &ActiveEventLoop) {
+        match event {
+            ClipEvent::Wake => {}
+            ClipEvent::CloseWindow(id) => {
+                self.host.close(id);
+                if self.popup == Some(id) {
+                    self.popup = None;
+                    self.popup_visible = false;
+                }
+            }
+            ClipEvent::Repaint(id) => self.host.request_repaint(id),
+            ClipEvent::GpuLost(generation) => self.host.gpu_lost(generation),
+            ClipEvent::HotKey(_) | ClipEvent::AlreadyRunning | ClipEvent::ShowPopup => {
+                if !self.enabled {
+                    return;
+                }
+                if self.popup_visible {
+                    self.hide_popup(true);
+                } else {
+                    self.show_popup(el, None);
+                }
+            }
+            // Drawer redraws the tray icon; the popup follows the theme when it opens.
+            ClipEvent::ThemeChanged => {}
+            ClipEvent::ClipboardChanged => self.read_clipboard(1),
+            ClipEvent::ReadAgain(attempt) => self.read_clipboard(attempt),
+            ClipEvent::Menu(id) => match self.menu_actions.get(&id).copied() {
+                Some(TrayAction::Show) => self.show_popup(el, None),
+                Some(TrayAction::TogglePause) => {
+                    self.shared.settings.paused = !self.shared.settings.paused;
+                    self.requests.push(ToolRequest::MenuChanged);
+                }
+                Some(TrayAction::Clear) => self.clear_history(),
+                None => {}
+            },
+            ClipEvent::HidePopup { refocus } => self.hide_popup(refocus),
+            ClipEvent::Paste { id, plain } => self.paste(id, plain),
+            ClipEvent::SendPaste => {
+                // Only into the app the popup opened over; otherwise the clip just stays on the clipboard.
+                if let Some(target) = self.target
+                    && input::foreground_window() == Some(target)
+                {
+                    input::send_paste();
+                }
+            }
+            ClipEvent::SetPinned(id, pinned) => {
+                self.shared.store.set_pinned(id, pinned);
+                self.reload();
+                self.requests.push(ToolRequest::MenuChanged);
+            }
+            ClipEvent::Delete(id) => {
+                self.shared.store.delete(id);
+                self.reload();
+                self.requests.push(ToolRequest::MenuChanged);
+            }
+            ClipEvent::MoveInCollection { id, by } => {
+                if self.shared.store.move_in_collection(id, by) {
+                    self.reload();
+                }
+            }
+            ClipEvent::StartQueue { from } => self.start_queue(from, el),
+            ClipEvent::QueueKey(drawer_win::keyhook::HookKey::Paste) => {
+                // The app has read the clipboard by the time the V comes up; give it a moment more.
+                if self.queue.is_some() {
+                    self.scheduler.add(Instant::now() + QUEUE_SETTLE, ClipEvent::QueueNext);
+                }
+            }
+            ClipEvent::QueueKey(drawer_win::keyhook::HookKey::Escape) | ClipEvent::StopQueue => self.stop_queue(),
+            ClipEvent::QueueNext => self.queue_next(),
+        }
+    }
+
+    /// Paste in order from row `from`: pastes it now, then each Ctrl+V the person presses
+    /// pastes the next row of its collection, until the last one or Esc.
+    fn start_queue(&mut self, from: i64, el: &ActiveEventLoop) {
+        let Some(clip) = self.shared.clips.iter().find(|c| c.id == from).cloned() else { return };
+        let Some(collection) = clip.collection else { return };
+        let mut rows: Vec<&Clip> = self.shared.clips.iter().filter(|c| c.collection == Some(collection)).collect();
+        rows.sort_by_key(|c| c.position);
+        let ids: Vec<i64> = rows.iter().map(|c| c.id).collect();
+        let Some(start) = ids.iter().position(|id| *id == from) else { return };
+        let name = self.shared.collections.iter().find(|c| c.id == collection).map(|c| c.name.clone()).unwrap_or_default();
+        self.stop_queue();
+        self.queue = Some(Queue { ids, index: start, name });
+        self.paste(from, false);
+        if self.live {
+            let proxy = self.proxy.clone();
+            match drawer_win::keyhook::install(move |key| {
+                let _ = proxy.send_event(ClipEvent::QueueKey(key));
+            }) {
+                Ok(hook) => self.hook = Some(hook),
+                Err(e) => eprintln!("{e}"),
+            }
+        }
+        // The next row goes on once Clipmark's own Ctrl+V has been read.
+        self.scheduler.add(Instant::now() + PASTE_DELAY + QUEUE_SETTLE * 2, ClipEvent::QueueNext);
+        self.update_queue_status();
+        self.open_queue_panel(el);
+    }
+
+    /// The next row onto the clipboard; past the last one, paste in order ends.
+    fn queue_next(&mut self) {
+        let Some(q) = &mut self.queue else { return };
+        q.index += 1;
+        let Some(&id) = q.ids.get(q.index) else {
+            self.stop_queue();
+            return;
+        };
+        if let Some(clip) = self.shared.store.get(id)
+            && let Err(e) = crate::paste::put_on_clipboard(&self.shared.store, &clip, false, self.shared.settings.rows_as)
+        {
+            eprintln!("couldn't put the next row on the clipboard: {e}");
+        }
+        self.update_queue_status();
+    }
+
+    fn stop_queue(&mut self) {
+        self.queue = None;
+        self.hook = None;
+        self.shared.queue = None;
+        if let Some(id) = self.queue_panel.take() {
+            self.host.close(id);
+        }
+    }
+
+    fn update_queue_status(&mut self) {
+        self.shared.queue = self.queue.as_ref().map(|q| crate::host::QueueStatus { collection: q.name.clone(), row: q.index + 1, total: q.ids.len() });
+        if let Some(id) = self.queue_panel {
+            self.host.request_repaint(id);
+        }
+    }
+
+    /// The panel at the bottom of the screen under the pointer, without taking the focus.
+    fn open_queue_panel(&mut self, el: &ActiveEventLoop) {
+        if self.queue_panel.is_some_and(|id| self.host.is_open(id)) {
+            return;
+        }
+        let (x, y) = input::cursor_position();
+        let (area, scale) = input::work_area_at(x, y);
+        let (w, h) = ((crate::queue_panel::SIZE.0 * scale).round() as i32, (crate::queue_panel::SIZE.1 * scale).round() as i32);
+        let rect = PixelRect { x: area.left + (area.right - area.left - w) / 2, y: area.bottom - h - (24.0 * scale) as i32, w: w as u32, h: h as u32 };
+        let spec = WindowSpec { title: "Clipmark: pasting in order".into(), rect, kind: WindowKind::Panel, focus: false };
+        match self.host.open(el, spec, Box::new(crate::queue_panel::QueuePanel::default()), &mut self.shared, &mut self.events) {
+            Ok(id) => self.queue_panel = Some(id),
+            Err(e) => eprintln!("couldn't show the paste-in-order panel: {e}"),
+        }
+    }
+
+    /// Keeps the rows Cropmark split from a table as a new collection named `name`. Each row
+    /// is an image with the row's text (searchable, and pasted as the settings say). Returns
+    /// how many were kept.
+    pub fn add_collection(&mut self, name: &str, rows: Vec<(image::RgbaImage, String)>) -> Result<usize, String> {
+        let clips = row_clips(&rows);
+        self.shared.store.add_collection(name, &clips)?;
+        self.reload();
+        self.requests.push(ToolRequest::MenuChanged);
+        Ok(clips.len())
+    }
+
+    /// Adds rows to the end of an existing collection (Cropmark's Split into rows, for the
+    /// next page of a table); returns how many rows it holds now.
+    pub fn append_to_collection(&mut self, id: i64, rows: Vec<(image::RgbaImage, String)>) -> Result<usize, String> {
+        let clips = row_clips(&rows);
+        let total = self.shared.store.append_to_collection(id, &clips)?;
+        self.reload();
+        Ok(total)
+    }
+
+    /// Deletes a collection and its rows (Drawer's Settings).
+    pub fn delete_collection(&mut self, id: i64) {
+        self.shared.store.delete_collection(id);
+        self.reload();
+    }
+
+    /// The collections, newest first.
+    pub fn collections(&self) -> &[crate::store::Collection] {
+        &self.shared.collections
+    }
+
+    fn read_clipboard(&mut self, attempt: u32) {
+        if self.shared.settings.paused || !self.enabled {
+            return;
+        }
+        let sequence = clipboard::sequence_number();
+        if attempt == 1 && sequence == self.last_sequence {
+            return;
+        }
+        let max_bytes = self.shared.settings.max_image_mb as usize * 1024 * 1024;
+        let snap = match clipboard::read(Some(OWN_MARKER), max_bytes) {
+            Ok(snap) => snap,
+            // Another app has the clipboard open: try again shortly.
+            Err(_) if attempt < READ_ATTEMPTS => {
+                self.scheduler.add(Instant::now() + READ_RETRY, ClipEvent::ReadAgain(attempt + 1));
+                return;
+            }
+            Err(e) => {
+                eprintln!("couldn't read the clipboard: {e}");
+                return;
+            }
+        };
+        self.last_sequence = sequence;
+        let source = clipboard::owner_app().or_else(|| input::foreground_window().and_then(input::process_name)).unwrap_or_default();
+        match decide(&snap, &source, &self.shared.settings) {
+            Decision::Keep(clip) => match self.shared.store.add(&clip) {
+                Ok(Added::New(_)) => {
+                    self.prune();
+                    self.requests.push(ToolRequest::MenuChanged);
+                }
+                Ok(Added::Again(_)) => self.reload(),
+                Err(e) => eprintln!("couldn't keep the clip: {e}"),
+            },
+            Decision::Skip(_) => {}
+        }
+    }
+
+    /// Hides the popup from captures, or not, as the settings say.
+    fn apply_capture_setting(&self) {
+        if let Some(hwnd) = self.popup.and_then(|id| self.host.hwnd(id)) {
+            drawer_win::exclude::set_excluded(hwnd, self.shared.settings.hide_from_capture);
+        }
+    }
+
+    /// Opens the popup over the app in front, centered on the screen under the mouse pointer
+    /// (always in the same place, like Cropmark's editor). `at` places it exactly (the harness).
+    pub(crate) fn show_popup(&mut self, el: &ActiveEventLoop, at: Option<PixelRect>) {
+        let popup_hwnd = self.popup.and_then(|id| self.host.winit(id)).and_then(hwnd_of);
+        self.target = input::foreground_window().filter(|fg| Some(*fg) != popup_hwnd);
+        let rect = at.unwrap_or_else(|| {
+            let (x, y) = input::cursor_position();
+            let (area, scale) = input::work_area_at(x, y);
+            let (w, h) = ((POPUP_SIZE.0 * scale).round() as i32, (POPUP_SIZE.1 * scale).round() as i32);
+            let (left, top) = centered(w, h, (area.left, area.top, area.right, area.bottom));
+            PixelRect { x: left, y: top, w: w as u32, h: h as u32 }
+        });
+        match self.popup.filter(|id| self.host.is_open(*id)) {
+            Some(id) => {
+                if let Some(popup) = self.host.content_mut::<Popup>(id) {
+                    popup.reset();
+                }
+                self.apply_capture_setting();
+                if let Some(window) = self.host.winit(id) {
+                    window.set_outer_position(winit::dpi::PhysicalPosition::new(rect.x, rect.y));
+                    let _ = window.request_inner_size(winit::dpi::PhysicalSize::new(rect.w, rect.h));
+                    window.set_visible(true);
+                }
+                if let Some(hwnd) = self.host.hwnd(id) {
+                    input::bring_to_front(hwnd);
+                }
+                self.host.request_repaint(id);
+            }
+            None => {
+                // Hidden from captures before it's first shown, if the settings say so.
+                let spec = WindowSpec { title: "Clipmark".into(), rect, kind: WindowKind::Panel, focus: true };
+                let hide = self.shared.settings.hide_from_capture;
+                let content = Box::new(Popup::new());
+                match self.host.open_with(el, spec, content, &mut self.shared, &mut self.events, |hwnd| {
+                    drawer_win::exclude::set_excluded(hwnd, hide)
+                }) {
+                    Ok(id) => {
+                        self.popup = Some(id);
+                        if let Some(hwnd) = self.host.hwnd(id) {
+                            input::bring_to_front(hwnd);
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("couldn't open the history: {e}");
+                        return;
+                    }
+                }
+            }
+        }
+        self.popup_visible = true;
+    }
+
+    fn hide_popup(&mut self, refocus: bool) {
+        if !self.popup_visible {
+            return;
+        }
+        self.popup_visible = false;
+        if let Some(window) = self.popup.and_then(|id| self.host.winit(id)) {
+            window.set_visible(false);
+        }
+        if refocus
+            && let Some(target) = self.target.filter(|t| input::is_window(*t))
+        {
+            input::bring_to_front(target);
+        }
+    }
+
+    fn paste(&mut self, id: i64, plain: bool) {
+        let Some(clip) = self.shared.store.get(id) else { return };
+        self.hide_popup(false);
+        if let Err(e) = crate::paste::put_on_clipboard(&self.shared.store, &clip, plain, self.shared.settings.rows_as) {
+            eprintln!("couldn't paste: {e}");
+            return;
+        }
+        self.shared.store.touch(id);
+        self.reload();
+        if let Some(target) = self.target.filter(|t| input::is_window(*t))
+            && input::bring_to_front(target)
+        {
+            self.scheduler.add(Instant::now() + PASTE_DELAY, ClipEvent::SendPaste);
+        }
+    }
+
+    /// Saves changed settings and applies the ones that take effect at once.
+    fn save_if_changed(&mut self) {
+        if self.shared.settings == self.saved_settings {
+            return;
+        }
+        let before = std::mem::replace(&mut self.saved_settings, self.shared.settings.clone());
+        let now = self.shared.settings.clone();
+        if now.hide_from_capture != before.hide_from_capture {
+            self.apply_capture_setting();
+        }
+        if now.max_clips < before.max_clips {
+            self.prune();
+        }
+        if now.paused != before.paused {
+            self.requests.push(ToolRequest::MenuChanged);
+        }
+        if self.live
+            && let Err(e) = self.shared.settings.save(&self.settings_path)
+        {
+            eprintln!("couldn't save settings: {e}");
+        }
+    }
+
+    /// Handles what's queued (and timers that are due), saves changed settings, and repaints
+    /// windows that asked. Returns when it wants to run again.
+    pub fn update(&mut self, el: &ActiveEventLoop) -> Option<Instant> {
+        let due = self.scheduler.pop_due(Instant::now());
+        self.events.extend(due);
+        self.process(el);
+        self.save_if_changed();
+        self.host.repaint_due();
+        if self.report_window
+            && let Some(id) = self.popup
+            && let Some(shown) = self.host.shown_after(id)
+        {
+            self.report_window = false;
+            let r = self.host.outer_rect(id).unwrap_or_default();
+            let hwnd = self.host.hwnd(id).map_or(0, |h| h.0 as isize);
+            println!("WINDOW {},{},{},{} \"Clipmark\" SHOWN_MS {} HWND {hwnd}", r.x, r.y, r.w, r.h, shown.as_millis());
+            if self.grab_to.is_some() {
+                // A few frames later, once textures and the search are drawn.
+                self.grab_at = Some(Instant::now() + Duration::from_millis(600));
+            }
+        }
+        if let Some(at) = self.grab_at
+            && Instant::now() >= at
+        {
+            self.grab_at = None;
+            if let (Some(path), Some(hwnd)) = (self.grab_to.take(), self.popup.and_then(|id| self.host.hwnd(id))) {
+                match drawer_win::grab::own_window(hwnd).and_then(|img| img.save(&path).map_err(|e| e.to_string())) {
+                    Ok(()) => println!("GRABBED {}", path.display()),
+                    Err(e) => println!("GRAB_FAILED {e}"),
+                }
+            }
+        }
+        let mut wake = [self.host.next_repaint(), self.scheduler.next(), self.grab_at].into_iter().flatten().min();
+        if let Some(quit) = self.quit_at {
+            if Instant::now() >= quit {
+                el.exit();
+            }
+            wake = Some(wake.map_or(quit, |w| w.min(quit)));
+        }
+        wake
+    }
+
+    /// The harness's own loop: `update`, then wait until it wants to run again.
+    fn after(&mut self, el: &ActiveEventLoop) {
+        let wake = self.update(el);
+        el.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+    }
+}
+
+/// The top-left of a `w` × `h` window centered in `area` (left, top, right, bottom), a little
+/// above the middle as Settings sits, and never above or left of the area.
+pub fn centered(w: i32, h: i32, area: (i32, i32, i32, i32)) -> (i32, i32) {
+    let (left, top, right, bottom) = area;
+    let x = left + ((right - left - w) / 2).max(0);
+    let y = top + ((bottom - top - h) / 2 - (bottom - top) / 20).max(0);
+    (x, y)
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        if self.listening {
+            clipboard::remove_listener(self.message_window.hwnd());
+        }
+    }
+}
+
+/// Only the harness runs `App` on a loop of its own; in Drawer, Drawer's loop calls it.
+impl ApplicationHandler<ClipEvent> for App {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if !self.started {
+            self.start();
+            if self.debug_queue {
+                self.shared.queue = Some(crate::host::QueueStatus { collection: "Invoices, 18 Dec".into(), row: 4, total: 100 });
+                self.open_queue_panel(el);
+                self.popup = self.queue_panel;
+            } else if let Some(rect) = self.open_at_start.take() {
+                self.show_popup(el, Some(rect));
+                let (query, filter) = (self.start_query.take(), self.start_filter.take());
+                if let Some(id) = self.popup
+                    && let Some(popup) = self.host.content_mut::<Popup>(id)
+                {
+                    if let Some(query) = query {
+                        popup.set_query(&query);
+                    }
+                    if let Some(filter) = filter {
+                        // `Collection(-1)`: the first collection.
+                        let filter = match filter {
+                            crate::popup::Filter::Collection(-1) => self.shared.collections.first().map_or(crate::popup::Filter::All, |c| crate::popup::Filter::Collection(c.id)),
+                            f => f,
+                        };
+                        popup.set_filter(filter);
+                    }
+                    self.host.request_repaint(id);
+                }
+            }
+        }
+        self.after(el);
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        App::window_event(self, id, event);
+        self.after(el);
+    }
+
+    fn user_event(&mut self, el: &ActiveEventLoop, event: ClipEvent) {
+        self.events.push(event);
+        self.after(el);
+    }
+
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        self.after(el);
+    }
+}
+
+/// Clips for table rows: each row's picture, with its text to search and paste.
+fn row_clips(rows: &[(image::RgbaImage, String)]) -> Vec<NewClip> {
+    rows.iter()
+        .map(|(img, text)| {
+            let mut c = crate::capture::image_clip(img, "Cropmark");
+            c.text = text.clone();
+            c
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_popup_is_centered_a_little_high() {
+        // A 1920 × 1040 work area (taskbar below), a 600 × 700 popup.
+        assert_eq!(centered(600, 700, (0, 0, 1920, 1040)), (660, 118));
+        // On a second monitor to the left.
+        assert_eq!(centered(600, 700, (-1920, 0, 0, 1040)), (-1260, 118));
+        // Bigger than the area: pinned to its top-left.
+        assert_eq!(centered(600, 700, (0, 0, 500, 600)), (0, 0));
+    }
+}

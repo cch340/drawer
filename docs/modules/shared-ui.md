@@ -19,7 +19,7 @@ The rule: **one accent, macOS glass for panels, crop marks wherever something is
 | `View.glassButtonStyle(prominent:)` | `.glass` / `.glassProminent` buttons on macOS 26 and later; bordered buttons before that |
 | `Keycap` | A keyboard key label for hints |
 
-The app icon is drawn by `scripts/make-icon.swift`, not in this file (see [Tooling](tooling.md)).
+The app icon is drawn by `macos/scripts/make-icon.swift`, not in this file (see [Tooling](tooling.md)).
 
 ## Toasts (`Toast.show`)
 

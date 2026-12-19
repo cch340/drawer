@@ -1,7 +1,7 @@
 # Makes the Windows files for a GitHub release in dist\ (at the repo root):
-#   Cropmark-Windows-<version>.zip   Cropmark.exe
+#   Drawer-Windows-<version>.zip     Drawer.exe (Cropmark and Clipmark)
 #   SHA256SUMS-Windows.txt           its checksum
-# The version comes from windows\Cargo.toml. Mac counterpart: scripts/release.sh.
+# The version comes from windows\Cargo.toml. Mac counterpart: macos/scripts/release.sh.
 # Usage: powershell -ExecutionPolicy Bypass -File windows\scripts\release.ps1
 $ErrorActionPreference = 'Stop'
 $windows = Split-Path -Parent $PSScriptRoot
@@ -12,7 +12,7 @@ $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select
 $cargo = Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe'
 if (-not (Test-Path $cargo)) { $cargo = 'cargo' }
 
-& $cargo build --release
+& $cargo build --release -p drawer
 if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
 
 $dist = Join-Path $root 'dist'
@@ -20,11 +20,11 @@ $stage = Join-Path $dist 'stage-windows'
 New-Item -ItemType Directory -Force $dist | Out-Null
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null
-Copy-Item target\release\Cropmark.exe $stage
+Copy-Item target\release\Drawer.exe $stage
 
-$zip = Join-Path $dist "Cropmark-Windows-$version.zip"
+$zip = Join-Path $dist "Drawer-Windows-$version.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
-Compress-Archive -Path (Join-Path $stage 'Cropmark.exe') -DestinationPath $zip
+Compress-Archive -Path (Join-Path $stage 'Drawer.exe') -DestinationPath $zip
 Remove-Item -Recurse -Force $stage
 
 $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()

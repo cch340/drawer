@@ -1,0 +1,186 @@
+//! Drawer's own settings, kept as JSON in `%APPDATA%\Drawer\settings.json`: which tools are
+//! on, and the appearance every tool shares. Each tool keeps its own settings file
+//! (`%APPDATA%\Cropmark`, `%APPDATA%\Clipmark`), so Cropmark's settings from before Drawer
+//! carry over as they are.
+
+use drawer_shell::theme::{Appearance, ThemeChoice};
+use egui::Color32;
+use std::io;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DrawerSettings {
+    /// Cropmark is on: its shortcuts, menu items and links work.
+    pub cropmark: bool,
+    /// Clipmark is on: it watches the clipboard, and its shortcut and menu items work.
+    pub clipmark: bool,
+    /// Light, dark, or as Windows has it.
+    pub theme: ThemeChoice,
+    /// The one accent color for every tool.
+    pub accent: AccentChoice,
+}
+
+impl Default for DrawerSettings {
+    fn default() -> Self {
+        DrawerSettings { cropmark: true, clipmark: true, theme: ThemeChoice::System, accent: AccentChoice::Magenta }
+    }
+}
+
+/// The accent colors Settings offers.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AccentChoice {
+    /// The accent color set in Windows (Settings › Personalization › Colors).
+    Windows,
+    Magenta,
+    Red,
+    Orange,
+    Green,
+    Teal,
+    Cyan,
+    Blue,
+    Indigo,
+    Purple,
+    Graphite,
+}
+
+impl AccentChoice {
+    pub const ALL: [AccentChoice; 11] = [
+        AccentChoice::Windows,
+        AccentChoice::Magenta,
+        AccentChoice::Red,
+        AccentChoice::Orange,
+        AccentChoice::Green,
+        AccentChoice::Teal,
+        AccentChoice::Cyan,
+        AccentChoice::Blue,
+        AccentChoice::Indigo,
+        AccentChoice::Purple,
+        AccentChoice::Graphite,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            AccentChoice::Windows => "Windows accent color",
+            AccentChoice::Magenta => "Magenta",
+            AccentChoice::Red => "Red",
+            AccentChoice::Orange => "Orange",
+            AccentChoice::Green => "Green",
+            AccentChoice::Teal => "Teal",
+            AccentChoice::Cyan => "Cyan",
+            AccentChoice::Blue => "Blue",
+            AccentChoice::Indigo => "Indigo",
+            AccentChoice::Purple => "Purple",
+            AccentChoice::Graphite => "Graphite",
+        }
+    }
+
+    /// The color, each dark enough for white text on it and bright enough to see on dark
+    /// backgrounds. `Windows` reads Windows' accent now (magenta if it can't).
+    pub fn color(self) -> Color32 {
+        match self {
+            AccentChoice::Windows => windows_accent().unwrap_or(drawer_shell::theme::DEFAULT_ACCENT),
+            AccentChoice::Magenta => drawer_shell::theme::DEFAULT_ACCENT,
+            AccentChoice::Red => Color32::from_rgb(0xD6, 0x33, 0x2F),
+            AccentChoice::Orange => Color32::from_rgb(0xE0, 0x6C, 0x00),
+            AccentChoice::Green => Color32::from_rgb(0x2E, 0x9E, 0x4F),
+            AccentChoice::Teal => Color32::from_rgb(0x00, 0x96, 0x88),
+            AccentChoice::Cyan => Color32::from_rgb(0x00, 0x98, 0xDA),
+            AccentChoice::Blue => Color32::from_rgb(0x00, 0x67, 0xC0),
+            AccentChoice::Indigo => Color32::from_rgb(0x4F, 0x5B, 0xD5),
+            AccentChoice::Purple => Color32::from_rgb(0x88, 0x4D, 0xD8),
+            AccentChoice::Graphite => Color32::from_rgb(0x6B, 0x6F, 0x78),
+        }
+    }
+}
+
+/// Windows' accent color (`HKCU\Software\Microsoft\Windows\DWM\AccentColor`, stored as
+/// 0xAABBGGRR).
+pub fn windows_accent() -> Option<Color32> {
+    drawer_win::registry::read_dword(r"Software\Microsoft\Windows\DWM", "AccentColor").map(abgr_to_color)
+}
+
+fn abgr_to_color(v: u32) -> Color32 {
+    Color32::from_rgb(v as u8, (v >> 8) as u8, (v >> 16) as u8)
+}
+
+impl DrawerSettings {
+    /// What every tool's windows look like.
+    pub fn appearance(&self) -> Appearance {
+        Appearance { theme: self.theme, accent: self.accent.color() }
+    }
+
+    /// Missing file: defaults. Unreadable file: renamed to `<name>.bad`, then defaults.
+    pub fn load(path: &Path) -> DrawerSettings {
+        let Ok(text) = std::fs::read_to_string(path) else { return DrawerSettings::default() };
+        match serde_json::from_str(&text) {
+            Ok(settings) => settings,
+            Err(_) => {
+                let _ = std::fs::rename(path, path.with_extension("json.bad"));
+                DrawerSettings::default()
+            }
+        }
+    }
+
+    /// Writes to a temporary file, then renames it over the real one.
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = path.with_extension("json.tmp");
+        let json = serde_json::to_string_pretty(self).map_err(io::Error::other)?;
+        std::fs::write(&tmp, json)?;
+        std::fs::rename(&tmp, path)
+    }
+
+    pub fn path(debug: bool) -> PathBuf {
+        let appdata = std::env::var("APPDATA").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
+        appdata.join("Drawer").join(if debug { "settings-debug.json" } else { "settings.json" })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_tools_are_on_by_default_and_round_trip() {
+        let dir = std::env::temp_dir().join("drawer-tests").join(format!("settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("settings.json");
+        assert_eq!(DrawerSettings::load(&path), DrawerSettings::default());
+        assert!(DrawerSettings::default().cropmark && DrawerSettings::default().clipmark);
+        let changed = DrawerSettings { clipmark: false, theme: ThemeChoice::Dark, accent: AccentChoice::Teal, ..DrawerSettings::default() };
+        changed.save(&path).unwrap();
+        assert_eq!(DrawerSettings::load(&path), changed);
+        let json = std::fs::read_to_string(&path).unwrap();
+        assert!(json.contains("\"theme\": \"dark\"") && json.contains("\"accent\": \"teal\""), "{json}");
+        std::fs::write(&path, r#"{ "cropmark": false }"#).unwrap();
+        let old = DrawerSettings::load(&path);
+        assert_eq!((old.theme, old.accent), (ThemeChoice::System, AccentChoice::Magenta), "files from before Appearance");
+        std::fs::write(&path, "{ nope").unwrap();
+        assert_eq!(DrawerSettings::load(&path), DrawerSettings::default());
+        assert!(path.with_extension("json.bad").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn windows_stores_its_accent_backwards() {
+        assert_eq!(abgr_to_color(0xFFD77800), Color32::from_rgb(0x00, 0x78, 0xD7));
+    }
+
+    #[test]
+    fn every_accent_has_a_title_and_magenta_is_the_default() {
+        for a in AccentChoice::ALL {
+            assert!(!a.title().is_empty());
+        }
+        assert_eq!(DrawerSettings::default().appearance().accent, drawer_shell::theme::DEFAULT_ACCENT);
+    }
+
+    #[test]
+    fn real_and_debug_paths_differ() {
+        assert!(DrawerSettings::path(false).ends_with(r"Drawer\settings.json"));
+        assert!(DrawerSettings::path(true).ends_with(r"Drawer\settings-debug.json"));
+    }
+}

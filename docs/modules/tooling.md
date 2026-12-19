@@ -1,6 +1,6 @@
 # Tooling
 
-**Files:** `scripts/build.sh`, `scripts/release.sh`, `scripts/make-icon.swift`, `Sources/Cropmark/DebugHarness.swift`
+**Files:** `macos/scripts/build.sh`, `macos/scripts/release.sh`, `macos/scripts/make-icon.swift`, `macos/Sources/Cropmark/DebugHarness.swift`. Paths below are relative to `macos/` unless they say otherwise.
 
 How Cropmark is built, signed, released and checked.
 
@@ -24,7 +24,7 @@ How Cropmark is built, signed, released and checked.
 
 ## Releasing (`scripts/release.sh`)
 
-Writes these into `dist/` (ignored by git):
+Writes these into `dist/` at the repo root (ignored by git), next to the Windows release files:
 - `Cropmark-<version>.zip`: made with `ditto --keepParent`.
 - `Cropmark-Logi-Plugin-<version>.lplug4`: only if the .NET SDK and LogiPluginTool are installed.
 - `SHA256SUMS.txt`.
@@ -40,16 +40,16 @@ The app isn't notarized, so first-time users need System Settings → Privacy & 
 
 **Steps for a release:**
 1. Set the version in `Info.plist` (`CFBundleShortVersionString`, and bump `CFBundleVersion`). Also set it in `integrations/CropmarkPlugin/src/package/metadata/LoupedeckPackage.yaml`.
-2. Run `scripts/release.sh`.
+2. Run `macos/scripts/release.sh`.
 3. Commit, then `git tag -a vX.Y.Z -m "Cropmark X.Y.Z"` and push the commit and the tag.
 4. Create the GitHub release from the tag and attach the three files from `dist/`.
 
 ## App icon (`scripts/make-icon.swift`)
 
-`swift scripts/make-icon.swift` (run from the project folder):
+`swift scripts/make-icon.swift` (run from `macos/`):
 - Draws the icon at every size: a superellipse paper sheet, a magenta print, and crop marks that get thicker at small sizes.
 - Builds `Resources/AppIcon.icns` with `iconutil`.
-- Writes `Resources/AppIcon-preview.png` (1024 px). The README uses it.
+- Writes `Resources/AppIcon-preview.png` (1024 px). The README uses it, and the Windows icon is made from it (`windows/tools/cropmark/examples/make_icon.rs`).
 
 ## Checking changes without key presses (`DebugHarness`)
 

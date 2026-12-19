@@ -8,7 +8,7 @@ DerivedData/
 xcuserdata/
 *.xcuserstate
 
-# App bundle from scripts/build.sh, release downloads from scripts/release.sh
+# App bundle from macos/scripts/build.sh; release downloads (repo-root dist/) from the release scripts
 build/
 dist/
 

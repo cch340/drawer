@@ -45,7 +45,7 @@ Created by `CaptureController.startScrolling(displayID:rect:scale:)` with the ov
 
 ## Performance
 
-`bestShift` takes about 1 s per frame in a **debug** build and about 20 ms in **release**, for Retina-sized frames. Measure in release (`swift build -c release`). `scripts/build.sh` builds release by default.
+`bestShift` takes about 1 s per frame in a **debug** build and about 20 ms in **release**, for Retina-sized frames. Measure in release (`swift build -c release`). `macos/scripts/build.sh` builds release by default.
 
 ## Known limits
 

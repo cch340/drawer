@@ -91,7 +91,7 @@ Any of these would make it a failure even if every feature works:
   - Only Rust is missing. `rustup` installs it per user, with no admin prompt.
 - This PC has one monitor (2560×1440 at 125%). Multi-monitor and mixed scaling can't be tried on real hardware here. They're covered by unit tests of the coordinate conversions, and 4K speed by test images.
 - The app runs without admin rights.
-- The repo is `github.com/cch340/cropmark`. The Windows app lives in a `windows/` folder next to the Mac code.
+- The repo is `github.com/cch340/cropmark` (renamed `drawer` on 2026-12-17; the Mac code later moved to `macos/`). The Windows app lives in a `windows/` folder next to the Mac code.
 - The plan may not build anything (code, scaffolding, installs) before this document is approved.
 
 ## Approaches considered

@@ -4,22 +4,31 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Cropmark: a native macOS (14+) menu bar screenshot and markup app. Swift 6 package, AppKit with some SwiftUI, no Xcode project. There's also a Logi Options+ plugin in C# under `integrations/CropmarkPlugin/`. User-facing docs are in README.md.
+This repo is **Drawer** (`github.com/cch340/drawer`, formerly `cropmark`): a suite of small utility apps for macOS and Windows. It holds Cropmark (both platforms) and Clipmark, a clipboard history (Windows only so far, first version: see `windows/tools/clipmark/README.md`). On Windows both run inside one tray app, `Drawer.exe`. Layout:
+
+- `macos/`: the Mac app. Swift package (`macos/Package.swift`, `macos/Sources/`, `macos/Resources/`, `macos/scripts/`).
+- `windows/`: the Windows app, Drawer (Cropmark and Clipmark). Rust (see "Windows port" below).
+- `integrations/CropmarkPlugin/`: Logi Options+ plugin in C#, shared by both.
+- `docs/`: module write-ups and design notes. Release files from both platforms go to the repo-root `dist/`.
+
+Cropmark: a native macOS (14+) menu bar screenshot and markup app. Swift 6 package, AppKit with some SwiftUI, no Xcode project. User-facing docs are in README.md.
 
 ## Commands
+
+Run the Mac commands from `macos/` (the scripts themselves work from any folder):
 
 ```sh
 scripts/build.sh run            # release build → build/Cropmark.app, signed, then relaunch it
 CONFIG=debug scripts/build.sh   # faster compile
 swift build                     # compile check only (debug), output in .build/debug/Cropmark
-scripts/release.sh              # dist/Cropmark-<version>.zip + Logi plugin .lplug4 + SHA256SUMS.txt
+scripts/release.sh              # ../dist/Cropmark-<version>.zip + Logi plugin .lplug4 + SHA256SUMS.txt
 swift scripts/make-icon.swift   # redraw Resources/AppIcon.icns (+ AppIcon-preview.png)
-integrations/CropmarkPlugin/install.sh   # build + install the Logi plugin (.NET 10+ SDK, LogiPluginTool)
+../integrations/CropmarkPlugin/install.sh   # build + install the Logi plugin (.NET 10+ SDK, LogiPluginTool)
 ```
 
-The version lives in `Resources/Info.plist` (`CFBundleShortVersionString`). Release file names come from it.
+The version lives in `macos/Resources/Info.plist` (`CFBundleShortVersionString`). Release file names come from it.
 
-There's no test suite and no linter. Check changes with `DebugHarness` (`Sources/Cropmark/DebugHarness.swift`): run `swift build`, then `.build/debug/Cropmark <flag>`:
+There's no test suite and no linter. Check changes with `DebugHarness` (`macos/Sources/Cropmark/DebugHarness.swift`): run `swift build` in `macos/`, then `.build/debug/Cropmark <flag>`:
 
 - `--debug-render img.png --out out.png`: draws every annotation type and checks the ruler's edge finding. Read `out.png` to verify.
 - `--debug-stitch tall.png --frame-height N --steps 40,120,…`: simulates scrolling and stitching. It prints whether the result is "identical to the original".
@@ -93,8 +102,8 @@ Keep magenta for the one primary or selected thing in each place.
 - **`@Published` emits before the value changes.** Sinks must use the emitted value, not read the property (see `AppDelegate`).
 - **Signing and permission.**
   - `build.sh` signs with the first "Apple Development" certificate so macOS keeps the Screen Recording permission across rebuilds.
-  - Changing the bundle ID (`local.cropmark`) or ad-hoc signing `build/Cropmark.app` resets that permission.
-  - `release.sh` signs ad hoc into `dist/stage` on purpose. Downloads then don't embed the certificate's email, and the everyday `build/` app keeps its signature.
+  - Changing the bundle ID (`local.cropmark`) or ad-hoc signing `macos/build/Cropmark.app` resets that permission.
+  - `release.sh` signs ad hoc into `dist/stage` on purpose. Downloads then don't embed the certificate's email, and the everyday `macos/build/` app keeps its signature.
 - **Shortcuts store only the key code and Carbon modifiers.** Key names come from the keyboard layout (`KeyboardLayout`, via `UCKeyTranslate`). Don't use `charactersIgnoringModifiers`: it applies Shift, which turns ⌘⇧4 into "⌘⇧$".
 - **Logi plugin.**
   - The installed Logi Plugin Service is 6.4.x, and its `PluginApi.dll` targets .NET 10, so the plugin must target `net10.0`. Building it needs the .NET 10+ SDK.
@@ -103,17 +112,38 @@ Keep magenta for the one primary or selected thing in each place.
 
 ## Windows port
 
-`windows/` is a separate all-Rust port (egui + the `windows` crate); it shares behaviour with the Mac app, not code. The Mac sources above stay as they are. Details are in `windows/README.md`; the design is in `docs/superpowers/specs/2026-11-30-windows-port-design.md`. Run these from `windows/` (cargo is at `~/.cargo/bin/cargo`):
+`windows/` is a separate all-Rust port (egui + the `windows` crate); it shares behaviour with the Mac app, not code. The Mac sources in `macos/` stay as they are. Details are in `windows/README.md`; the original design is in `docs/superpowers/specs/2026-11-30-windows-port-design.md`.
+
+`windows/` is a Cargo workspace, and the Windows app is **Drawer**: one `Drawer.exe` (`windows/drawer/`) that runs every tool in one process, with one tray icon, one Settings window and one sign-in entry.
+- Tools are libraries: Cropmark `windows/tools/cropmark/`, Clipmark `windows/tools/clipmark/`. Each tool's `app::App` owns its windows and logic. Drawer owns the event loop and calls each tool: `start`, `window_event` (for windows the tool `owns`), `push` (the tool's events arrive wrapped in `DrawerEvent`), `update` (returns when it wants to run again), `append_menu`, `take_requests` (`ToolRequest::OpenSettings`/`MenuChanged`), `settings_mut`, `set_enabled`, `pause_shortcuts`, `shortcuts_changed`.
+- A tool posts events through `drawer_shell::Proxy<ItsEvent>` (not winit's `EventLoopProxy`), so they can travel inside `DrawerEvent`.
+- All hosts share one wgpu device through a `GpuPool`. After a GPU loss, a new device is made only once every host has let go of the old one.
+- Settings is Drawer's (`drawer/src/settings_window.rs`) and changes each tool's settings directly. Each tool keeps its own settings file (`%APPDATA%\Cropmark`, `%APPDATA%\Clipmark`); Drawer's own is `%APPDATA%\Drawer\settings.json` (which tools are on).
+- Shared code is in `windows/crates/`: `drawer-win` for Win32 helpers, `drawer-shell` for the egui window host, theme, Settings widgets and shortcut recorder.
+- Shared crates take a tool's names (mutex, window class, link scheme) as parameters. The look is global: `drawer_shell::theme::set_appearance` (theme and one accent for every tool, from Drawer's settings); use `theme::accent()`, not a fixed color, for UI chrome, and `Host::restyle` after it changes. Colors come from `drawer_shell::style` (a light and a dark `Palette`, Windows 11's Settings as the model; a test checks text contrast) and controls from `drawer_shell::widgets` (cards, setting rows, switches, chips, keycaps, sidebar items): use them rather than egui's stock look or hand-picked grays. Cropmark's own colors (`ui::brand::MAGENTA`) and the editor's annotation palette are content, not chrome.
+- Split into rows crosses both tools: Cropmark's editor (`editor/split_ui.rs`, cuts found by `split.rs`, row text by `capture::ocr::recognize_words`) emits `AppEvent::RowsReady`; Drawer takes `take_row_batches` and calls Clipmark's `add_collection` (or `append_to_collection` when the batch names one in `into`), and keeps Cropmark's list of collections current with `cropmark::split::set_collections`. Collection rows are padded to at most 19 : 1 when pasted (`paste::photo_shaped`), because chat apps send thinner pictures as files. Clipmark keeps collections apart from the history (`collection`/`position` columns, never pruned or cleared) and pastes them in order with a keyboard hook (`drawer_win::keyhook`) installed only while that runs.
+- `drawer/src/migrate.rs` takes over from the old standalone exes: it holds their mutexes so an old `Cropmark.exe` hands over, and moves their `Run` values to `Drawer`.
+- The one version for everything is `[workspace.package]` in `windows/Cargo.toml`.
+
+Run these from `windows/` (cargo is at `~/.cargo/bin/cargo`):
 
 ```sh
-cargo test --lib                            # unit tests
-cargo clippy --all-targets -- -D warnings   # lint
-cargo build --release                       # target/release/Cropmark.exe
-scripts/build.ps1 [-Run]                    # release build, install to %LOCALAPPDATA%\Programs\Cropmark
-scripts/release.ps1                         # ..\dist\Cropmark-Windows-<version>.zip + SHA256SUMS-Windows.txt
-cargo run --example make_icon               # redraw assets/cropmark.ico and app-icon-256.png
+cargo test --workspace --lib                            # unit tests
+cargo clippy --workspace --all-targets -- -D warnings   # lint
+cargo build --release -p drawer                         # target/release/Drawer.exe
+scripts/build.ps1 [-Run]                    # release build, install to %LOCALAPPDATA%\Programs\Drawer
+scripts/release.ps1                         # ..\dist\Drawer-Windows-<version>.zip + SHA256SUMS-Windows.txt
+cargo run -p drawer --example make_icon     # redraw drawer/assets/drawer.ico and app-icon-256.png (drawn in drawer/src/icon.rs)
 ```
 
-`Cropmark.exe --debug-…` is the Windows harness (see `windows/README.md`). It uses `settings-debug.json`, so don't touch `%APPDATA%\Cropmark\settings.json` or the clipboard while testing.
+`Drawer.exe --debug-…` is the harness for everything:
+- `--debug-settings 0-5 [--grab-to out.png] [--theme dark] [--accent teal] [--lose-gpu-after S]`: the Settings window over sample tools.
+- `--debug-popup`, `--debug-read`: Clipmark's.
+- Every other flag is Cropmark's (see `windows/README.md`).
 
-Releases are built by GitHub Actions (`.github/workflows/release.yml`) when a `v*` tag is pushed: Mac on macos-latest, Windows on windows-latest, one release with both. Keep the version in `Resources/Info.plist` and `windows/Cargo.toml` in step; the workflow checks both against the tag.
+Harness rules:
+- Flags use debug settings files or sample data, so don't touch the real `%APPDATA%` settings or the clipboard while testing.
+- Windows are hidden from captures, so add `--show-in-captures` when grabbing one.
+- Never run the real app, or the ignored `clipboard_round_trip` test, in an unattended session: they change or record the user's clipboard. Turning on Win+V, or "Restart File Explorer", changes the user's Explorer settings and closes their Explorer windows.
+
+Releases are built by GitHub Actions (`.github/workflows/release.yml`) when a `v*` tag is pushed: Mac on macos-latest, Windows on windows-latest, one release with both. Keep the version in `macos/Resources/Info.plist` and `windows/Cargo.toml` in step; the workflow checks both against the tag.

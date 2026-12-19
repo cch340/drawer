@@ -1,0 +1,56 @@
+//! Everything that happens in Drawer arrives as a `DrawerEvent` on the one event loop: each
+//! tool's own events, wrapped, and Drawer's.
+
+use drawer_shell::host::HostSignal;
+use std::path::PathBuf;
+use winit::window::WindowId;
+
+pub use clipmark::events::ClipEvent;
+pub use cropmark::app::events::AppEvent;
+
+#[derive(Debug)]
+pub enum DrawerEvent {
+    Cropmark(AppEvent),
+    Clipmark(ClipEvent),
+    Shell(ShellEvent),
+}
+
+/// Drawer's own events: its tray, its message window and its Settings window.
+#[derive(Debug)]
+pub enum ShellEvent {
+    /// Wake the loop so it re-checks timers and repaints.
+    Wake,
+    CloseWindow(WindowId),
+    Repaint(WindowId),
+    GpuLost(u64),
+    /// A menu item was chosen: Drawer's, a tool's in the tray menu, or a Cropmark pin's.
+    Menu(tray_icon::menu::MenuId),
+    /// A link from a second launch (`Drawer.exe cropmark://area`).
+    Link(String),
+    /// Drawer was started again while running: open Settings.
+    AlreadyRunning,
+    /// Windows switched between light and dark.
+    ThemeChanged,
+    /// Settings' folder picker closed: the folder, or `None` if cancelled. Goes to that
+    /// window if it's still open.
+    FolderChosen { window: WindowId, path: Option<PathBuf> },
+    /// Settings: restart File Explorer so it lets go of Win+V, then register it again.
+    RestartExplorer,
+    /// Register Clipmark's shortcuts again (after Explorer restarts, Win+V may be free).
+    RegisterAgain,
+}
+
+impl From<HostSignal> for ShellEvent {
+    fn from(signal: HostSignal) -> ShellEvent {
+        match signal {
+            HostSignal::CloseWindow(id) => ShellEvent::CloseWindow(id),
+            HostSignal::Repaint(id) => ShellEvent::Repaint(id),
+            HostSignal::GpuLost(generation) => ShellEvent::GpuLost(generation),
+        }
+    }
+}
+
+const _: () = {
+    const fn assert_send<T: Send>() {}
+    assert_send::<DrawerEvent>();
+};

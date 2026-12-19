@@ -21,10 +21,10 @@ jobs:
       - name: Check the version matches the tag
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          v="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
+          v="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' macos/Resources/Info.plist)"
           [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "Info.plist says $v, tag is $GITHUB_REF_NAME"; exit 1; }
       - name: Build
-        run: scripts/release.sh
+        run: macos/scripts/release.sh
       - uses: actions/upload-artifact@v4
         with:
           name: mac
@@ -46,16 +46,16 @@ jobs:
         working-directory: windows
         # OCR tests need Windows' English and Chinese OCR language packs, which GitHub's
         # machines may not have; they're run locally instead.
-        run: cargo test --lib -- --skip capture::ocr::tests
+        run: cargo test --workspace --lib -- --skip capture::ocr::tests
       - name: Lint
         working-directory: windows
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Build
         run: windows/scripts/release.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: dist/Cropmark-Windows-*.zip
+          path: dist/Drawer-Windows-*.zip
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -68,7 +68,7 @@ jobs:
           merge-multiple: true
       - name: Checksums
         working-directory: dist
-        run: sha256sum Cropmark-* > SHA256SUMS.txt
+        run: sha256sum Cropmark-* Drawer-* > SHA256SUMS.txt
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}

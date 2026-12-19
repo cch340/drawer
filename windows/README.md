@@ -1,6 +1,11 @@
-# Cropmark for Windows
+# Drawer for Windows
 
-A tray app for Windows 11 that captures your screen, then lets you mark up, measure and read what you captured. It's a Rust port of the Mac app, with the same shortcuts, tools and links. Ctrl takes the place of the Mac's ⌘.
+One tray app for Windows 11 that runs Drawer's tools:
+
+- **Cropmark** captures your screen, then lets you mark up, measure and read what you captured. It's a Rust port of the Mac app, with the same shortcuts, tools and links. Ctrl takes the place of the Mac's ⌘.
+- **Clipmark** keeps what you copy (text, images, files), and a shortcut opens a searchable list that pastes back into the app you were using. See [tools/clipmark/README.md](tools/clipmark/README.md).
+
+There's one tray icon, one Settings window and one sign-in entry for both, and either tool can be switched off.
 
 It's built for use at this PC, not for distribution: there's no installer and no signing.
 
@@ -9,24 +14,51 @@ It's built for use at this PC, not for distribution: there's no installer and no
 Needs Rust (`~/.cargo/bin/cargo`) and the Windows SDK (for `rc.exe`, which embeds the icon and version info; without it the app still builds but Explorer shows no icon).
 
 ```powershell
-windows\scripts\build.ps1        # release build, then copy to %LOCALAPPDATA%\Programs\Cropmark
+windows\scripts\build.ps1        # release build, then copy to %LOCALAPPDATA%\Programs\Drawer
 windows\scripts\build.ps1 -Run   # the same, then start the installed copy
 ```
 
-The script stops a running Cropmark before replacing the exe. The app writes the `cropmark://` link registration on every start, so links point at the installed copy after the first run.
+The script stops a running Drawer before replacing the exe, and any standalone `Cropmark.exe` or `Clipmark.exe` from before Drawer. Drawer writes the `cropmark://` link registration on every start, so links point at the installed copy after the first run.
 
-Other commands, from `windows\`:
+**Coming from the standalone Cropmark (or the first Clipmark):** settings and history stay where they were and carry over. On its first start Drawer replaces their start-at-sign-in entries with its own (only if one was on), and takes over `cropmark://` links. If an old copy is still running, Drawer asks you to quit it first. An old `Cropmark.exe` started later just hands over to Drawer. The old program folders aren't deleted; `build.ps1` says where they are.
+
+Other commands, from `windows\` (a Cargo workspace; builds land in `windows\target\`):
 
 ```powershell
-cargo test                                  # unit tests
-cargo clippy --all-targets -- -D warnings   # lint
-cargo run --example make_icon               # redraws assets\cropmark.ico and app-icon-256.png from ..\Resources\AppIcon-preview.png
-Cropmark.exe --version
+cargo test --workspace --lib                            # unit tests
+cargo clippy --workspace --all-targets -- -D warnings   # lint
+cargo run -p drawer --example make_icon                 # redraws drawer\assets\drawer.ico and app-icon-256.png (drawn in drawer\src\icon.rs)
+cargo run -p cropmark --example make_icon               # redraws tools\cropmark\assets\app-icon-256.png (Cropmark's window icon) from macos\Resources\AppIcon-preview.png
+Drawer.exe --version
 ```
+
+### Where things are
+
+`windows\` is a Cargo workspace:
+
+| Path | What's in it |
+|---|---|
+| `Cargo.toml` | The workspace. The one version for everything is `[workspace.package] version` |
+| `drawer\` | The app, `Drawer.exe`: the event loop every tool runs in, the tray, the Settings window, single instance and links, taking over from the standalone apps (`src\migrate.rs`), the icon (`src\icon.rs`), `assets\` (icon, manifest, version resource) |
+| `tools\cropmark\` | Cropmark, as a library Drawer runs: `src\`, `assets\app-icon-256.png` (its window icon), `examples\make_icon.rs`, `tests\scripts\` |
+| `tools\clipmark\` | Clipmark, as a library Drawer runs. See [tools/clipmark/README.md](tools/clipmark/README.md) |
+| `crates\win\` | `drawer-win`: Win32 helpers with no UI framework. Single instance and the message window, global shortcuts and the shortcut type, Windows' own Win+letter shortcuts (`winkeys`), registry (theme, link scheme, sign-in), the clipboard (writing, reading, change listener, private-content check), focus and typed shortcuts, file drag-out, keeping windows out of captures, grabbing a tool's own window for harnesses, a scheduler |
+| `crates\shell\` | `drawer-shell`: the egui window host (one wgpu device shared by every tool's windows, rebuilt after a GPU reset), the Windows 11 look: design tokens (`style`: light and dark palettes) and widgets (cards, setting rows, switches, chips, keycaps, sidebar items), one theme and accent for every tool (set from Drawer's Settings), dark title bars and rounded popup corners, Settings widgets and the shortcut recorder, `Proxy` (how a tool's events reach Drawer's loop), `ToolRequest` (what a tool asks of Drawer), `PixelRect` |
+| `scripts\` | `build.ps1 [-Run]` (build and install), `release.ps1` (the release zip) |
+
+## The tray menu
+
+Left- or right-click the drawer icon:
+
+- Cropmark's five captures (with their shortcuts), Delayed Capture (area or full screen after 3 or 10 seconds), Close All Pins
+- Show Clipboard History, Pause Clipboard History, Clear Clipboard History (keeps pins)
+- Settings…, About Drawer, Quit Drawer
+
+A tool that's switched off has no items here.
 
 ## Shortcuts
 
-Change these in **Settings → Shortcuts**.
+Change these in **Settings › Shortcuts**.
 
 | Shortcut | Does |
 |---|---|
@@ -35,8 +67,10 @@ Change these in **Settings → Shortcuts**.
 | Ctrl+Shift+3 | Copy the text in an area (English and Simplified Chinese) |
 | Ctrl+Shift+4 | Scrolling capture |
 | Ctrl+Shift+5 | Capture the last area again |
+| Ctrl+Shift+6 | Full page capture (Cropmark scrolls for you) |
+| Ctrl+Alt+V | Show the clipboard history |
 
-The tray menu (left- or right-click) has the same five, plus delayed captures (area or full screen after 3 or 10 seconds), Close All Pins, Settings and About.
+**Win+V** can open the clipboard history too: turn on **Win+V opens it too** under Settings › Shortcuts › Clipmark. Windows normally keeps Win+V for its own clipboard history, so Drawer tells File Explorer to leave it alone (it adds `V` to `DisabledHotkeys` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced`). Explorer only reads that when it starts, so until File Explorer restarts (Settings offers a button; its open windows close) or you sign in again, Settings says Windows still has Win+V. Turning it off removes the `V` again, and Windows gets Win+V back at Explorer's next start.
 
 **While selecting:** drag to select, click a window to take just that window, press **C** to copy the color under the pointer, press **Esc** or right-click to cancel.
 
@@ -54,6 +88,10 @@ The tray menu (left- or right-click) has the same five, plus delayed captures (a
 | Ctrl+C, Ctrl+S, Ctrl+Z | Copy, save as PNG, undo (redo is Ctrl+Y or Ctrl+Shift+Z) |
 | Esc | Close the editor (it asks first if you haven't copied or saved) |
 
+The clipboard history's keys are in [tools/clipmark/README.md](tools/clipmark/README.md).
+
+**Split a table into rows** (for sending rows one at a time, without capturing each): capture the table (an area, or a scrolling capture for a long one), then **Split Rows** in the editor's toolbar. Cropmark finds the rows from the table's gridlines, its striped background, or the gaps between lines of text, and draws a line at each cut: drag a line to move it, click to add one, right-click (or drag it off the picture) to remove it. **First row** says what to do with the column titles: keep them as a row, repeat them on top of every row, or leave them out. **Into** sends the rows to a new collection, or adds them to the end of one you made before: for a table split over pages (50 rows a page, say), split each page into the same collection, leaving the first row out after the first page. **Send to Clipmark** reads each row's text and keeps the rows in Clipmark as a collection you can search, reorder and paste in order (see Clipmark's README).
+
 ## Links
 
 Anything that can open a link can start a capture, for example `start cropmark://area` in a terminal, or a mouse button set to open a URL.
@@ -64,36 +102,42 @@ Anything that can open a link can start a capture, for example `start cropmark:/
 | `cropmark://fullscreen` | Capture the full screen |
 | `cropmark://text` | Copy the text in an area |
 | `cropmark://scrolling` | Scrolling capture |
+| `cropmark://fullpage` | Full page capture |
 | `cropmark://lastarea` | Capture the last area again |
-| `cropmark://settings` | Open Settings |
+| `cropmark://settings` | Open Settings on the Cropmark page |
 
-Cropmark registers the links under `HKCU\Software\Classes\cropmark` each time it starts.
+Drawer registers the links under `HKCU\Software\Classes\cropmark` each time it starts.
 
 ## Settings
 
-Stored in `%APPDATA%\Cropmark\settings.json`.
+Each tool keeps its own file: `%APPDATA%\Drawer\settings.json` (which tools are on, and the appearance), `%APPDATA%\Cropmark\settings.json`, `%APPDATA%\Clipmark\settings.json`.
 
-- **General:** open at login (a `Cropmark` value under `HKCU\...\Run`), shutter sound.
-- **Capture:** what happens after a capture (open the editor, copy, save, copy and save, or pin), whether Copy closes the editor, and the save folder (default `Pictures\Screenshots`).
-- **Shortcuts:** record your own. A row shows a warning if another app or Windows already owns the combination, or if it's Print Screen while Windows' own Print Screen capture is on.
+- **General:** open at login (a `Drawer` value under `HKCU\...\Run`), and which tools are on. A tool that's off has no shortcuts or menu items, and Clipmark stops watching the clipboard; settings and history are kept.
+- **Appearance:** light, dark, or Windows' setting (the default), and one accent color for every tool: a choice of ten, or Windows' own accent color (magenta by default). Open windows change at once. The editor's annotation colors don't change.
+- **Cropmark:** what happens after a capture (open the editor, copy, save, copy and save, or pin), shutter sound, whether Copy closes the editor, and the save folder (default `Pictures\Screenshots`).
+- **Clipmark:** keep history (off pauses it), hide from screenshots and screen sharing (on by default), how many clips to keep, Clear History, and the apps whose copies are never kept.
+- **Shortcuts:** record your own, for both tools. A combination given to one row is taken from any other row, in either tool. A row shows a warning if another app or Windows already owns the combination, or if it's Print Screen while Windows' own Print Screen capture is on.
 - **About:** icon, name, version.
 
 ## Debug flags
 
-`Cropmark.exe --debug-…` opens single parts of the app for testing. It uses `settings-debug.json`, so your real settings stay untouched, and it never registers links or the login item. Always add `--quit-after N` so it closes itself.
+`Drawer.exe --debug-…` opens single parts of the app for testing. They use debug settings files or sample data, so your real settings and history stay untouched, and never register links, shortcuts or the login item. Always add `--quit-after N` so it closes itself.
 
-- `--debug-render img.png --out out.png`, `--debug-stitch tall.png --frame-height N --steps …`, `--debug-make-tall`, `--debug-ocr img.png`
-- `--debug-editor img.png [--zoom P] [--scroll f] [--script steps.txt]`, `--debug-overlay img.png`, `--debug-pin img.png`, `--debug-settings 0-3`, `--debug-toast`, `--debug-capture area|fullscreen|text|scrolling`
-- `--debug-grab --hwnd N --out file.png` saves one Cropmark window. The windows are normally hidden from captures, so add `--show-in-captures` to the run that opens them.
-- `--lose-gpu-after S` (with the editor, overlay, pin, Settings, toast and hello flags) destroys the graphics device after S seconds, as a driver update would, to check that the windows come back on a new one. It prints `GPU_DESTROYED`, then `GPU generation N`.
+- `--debug-settings 0-5 [--grab-to out.png] [--theme light|dark] [--accent teal]`: the Settings window on General, Appearance, Cropmark, Clipmark, Shortcuts or About, over default settings and a sample history. With `--lose-gpu-after S` it also checks that Settings shares the tools' graphics device (`GPU generation 0`) and recovers after a loss.
+- Clipmark's: `--debug-popup`, `--debug-read` (see [tools/clipmark/README.md](tools/clipmark/README.md)).
+- Cropmark's: `--debug-render img.png --out out.png`, `--debug-stitch tall.png --frame-height N --steps …`, `--debug-make-tall`, `--debug-ocr img.png`, `--debug-editor img.png [--zoom P] [--scroll f] [--script steps.txt]`, `--debug-overlay img.png`, `--debug-pin img.png`, `--debug-toast`, `--debug-hello`, `--debug-exclusion`, `--debug-capture area|fullscreen|text|scrolling`.
+- `--debug-grab --hwnd N --out file.png` saves one Cropmark window. The windows are normally hidden from captures, so add `--show-in-captures` to the run that opens them. (`--grab-to` does the same for Settings and the clipboard history.)
+- `--lose-gpu-after S` (with the editor, overlay, pin, toast, hello and Settings flags) destroys the graphics device after S seconds, as a driver update would, to check that the windows come back on a new one. It prints `GPU_DESTROYED`, then `GPU generation N`.
 
 The window-opening flags print `WINDOW x,y,w,h "title"` lines.
 
 ## Known limits
 
-- Cropmark's windows are hidden from every screen capture, other apps included. Over Parsec or in a Teams or Zoom screen share, its pins, toasts and selection overlay can't be seen (and the overlay blocks the mouse without showing).
+- Cropmark's windows are hidden from every screen capture, other apps included. Over Parsec or in a Teams or Zoom screen share, its pins, toasts and selection overlay can't be seen (and the overlay blocks the mouse without showing). The clipboard history is hidden too, unless you turn that off in Settings › Clipmark.
+- All tools share one process: if one crashes, Drawer quits.
 - Tested on one monitor. Multi-monitor and mixed-DPI setups are built for but not checked.
 - A selection can't span two monitors.
+- **Full page capture** selects an area the same way, then scrolls it for you with the mouse wheel: to the top first, then down to the end (the pointer moves over the area while it runs, so leave the mouse alone; Done or Esc stops early). It works in any app that scrolls with the wheel, not only browsers, but unlike Edge's own full-page screenshot it sees the page as it's shown, so a header that stays at the top of the page can repeat in the picture.
 - Scrolling capture works scrolling down only. Fixed footers and lists of identical rows can confuse it.
 - Only QR codes are read, not other barcodes.
 - No installer, no auto-update, not signed.
@@ -102,17 +146,27 @@ The window-opening flags print `WINDOW x,y,w,h "title"` lines.
 
 Not yet checked on the installed copy, because it needs a person at the keyboard. Run `windows\scripts\build.ps1 -Run`, then:
 
-- [ ] The tray icon appears and suits the taskbar theme (flip Windows light or dark mode to see it redraw).
-- [ ] Each of the five shortcuts works. Any that can't be registered shows a warning in Settings → Shortcuts.
-- [ ] Each tray item works, including the four delayed captures with their "Capturing in N…" toasts.
-- [ ] `start cropmark://area` from a terminal starts an area capture.
+- [ ] One drawer icon appears in the tray (the old Cropmark icon is gone) and suits the taskbar theme (flip Windows light or dark mode to see it redraw).
+- [ ] Your Cropmark settings carried over (Settings › Cropmark and Shortcuts show what you had).
+- [ ] If Cropmark started at sign-in before, Settings › General › Open at login is on, and `HKCU\...\Run` has `Drawer` and no `Cropmark`.
+- [ ] Each of the six shortcuts works. Any that can't be registered shows a warning in Settings › Shortcuts.
+- [ ] Each tray item works, including the four delayed captures with their "Capturing in N…" toasts, and Pause and Clear for the clipboard history.
+- [ ] `start cropmark://area` from a terminal starts an area capture; `start cropmark://settings` opens Settings on the Cropmark page.
+- [ ] Starting `Drawer.exe` again opens Settings; starting the old `Cropmark.exe` does too.
+- [ ] Switching Cropmark off in Settings › General removes its menu items and shortcuts; switching it on brings them back. The same for Clipmark (and copying while it's off adds nothing).
+- [ ] Recording a new shortcut in Settings for each tool, giving Clipmark a combination Cropmark had (Cropmark's row shows None), and Restore Defaults.
+- [ ] Win+V: turn on **Win+V opens it too**, press Restart File Explorer, and check Win+V opens Clipmark's history (not Windows'). Turn it off, restart Explorer again, and check Windows' history is back.
+- [ ] Hide from screenshots and screen sharing: with it on, a Snipping Tool capture shows a blank area where the history is; with it off, the history shows.
 - [ ] Each After capturing choice does what it says (editor, copy, save, copy and save, pin).
 - [ ] An editor round trip with every tool: draw, move, recolor, resize, undo, crop, copy, save, and paste into another app.
 - [ ] Copy Text on a Chinese passage gives readable Chinese, and on a QR code gives its contents.
 - [ ] A pin: drag, scroll to resize, right-click menu, ✕, Close All Pins.
 - [ ] A scrolling capture of a long page, scrolled by hand.
-- [ ] Recording a new shortcut in Settings, and Restore Defaults.
+- [ ] Full page capture (Ctrl+Shift+6) of a long web page and of an Excel sheet: it goes to the top, scrolls to the end by itself, and the picture has no gaps or repeats; Done stops it early; the pointer goes back where it was.
 - [ ] Toasts, pins and the editor never show up in a new capture.
-- [ ] Open at login: turn it on, sign out, sign in, and check Cropmark is in the tray.
+- [ ] Settings › Appearance: Dark and Light change every open window (Settings, an editor, the clipboard history) at once; Windows' setting follows Windows when you flip its mode; a new accent shows on switches, the editor's tool palette and selection, the capture overlay and the history's selected row.
+- [ ] Open at login: turn it on, sign out, sign in, and check Drawer is in the tray.
 - [ ] Typing Chinese (Microsoft Pinyin) into a text annotation.
-- [ ] Explorer shows the icon on `Cropmark.exe`, and Properties → Details shows the version from `Cargo.toml` (for example 1.1.0.0).
+- [ ] Split Rows on an Excel sheet and on a web table: the cut lines land between rows (move, add and remove a few), Repeat header puts the titles on each row, Send to Clipmark says how many rows it sent. Split a second page **Into** the same collection with the first row left out: the rows follow on in order. Paste a row into Telegram: it arrives as a photo.
+- [ ] Explorer shows the drawer icon on `Drawer.exe`, and Properties › Details shows the version from `drawer\assets\drawer.rc` (for example 1.1.0.0).
+- [ ] The clipboard history's own checklist in [tools/clipmark/README.md](tools/clipmark/README.md).
