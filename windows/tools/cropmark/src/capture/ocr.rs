@@ -114,12 +114,35 @@ fn recognize_lines(image: &RgbaImage, language: &str) -> Option<Vec<Line>> {
         for word in line.Words().ok()? {
             if let Ok(r) = word.BoundingRect() {
                 let rect = egui::Rect::from_min_size(egui::pos2(r.X / factor, r.Y / factor), egui::vec2(r.Width / factor, r.Height / factor));
-                words.push((rect, word.Text().map(|t| t.to_string()).unwrap_or_default()));
+                words.push((rect, zeros_in_numbers(&word.Text().map(|t| t.to_string()).unwrap_or_default())));
             }
         }
+        let text = text.split(' ').map(zeros_in_numbers).collect::<Vec<_>>().join(" ");
         lines.push((text, words));
     }
     Some(lines)
+}
+
+/// The engine reads zeros in numbers as the letter O ("OxOf7a…", "2O26"). In a word that is
+/// plainly a number, O means 0: a hex word starting `0x` (hex has no O), or one made only of
+/// digits, O and number punctuation with at least one digit. Other words are left alone.
+fn zeros_in_numbers(word: &str) -> String {
+    let is_o = |c: char| c == 'O' || c == 'o';
+    let mut chars = word.chars();
+    if let (Some(first), Some('x' | 'X')) = (chars.next(), chars.next())
+        && (first == '0' || is_o(first))
+    {
+        let rest = chars.as_str();
+        if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_hexdigit() || is_o(c) || c == '.' || c == '…') && rest.chars().any(|c| c.is_ascii_hexdigit()) {
+            return format!("0{}{}", &word[first.len_utf8()..first.len_utf8() + 1], rest.replace(['O', 'o'], "0"));
+        }
+        return word.to_string();
+    }
+    let numberish = |c: char| c.is_ascii_digit() || is_o(c) || ".,:/-+%".contains(c);
+    if word.chars().any(|c| c.is_ascii_digit()) && word.chars().all(numberish) {
+        return word.replace(['O', 'o'], "0");
+    }
+    word.to_string()
 }
 #[cfg(test)]
 mod tests {
@@ -165,6 +188,21 @@ mod tests {
     fn finds_qr_codes_too() {
         let r = recognize(&crate::capture::qr::tests::qr_image("cropmark"));
         assert_eq!(r.codes, vec!["cropmark".to_string()]);
+    }
+
+    #[test]
+    fn zeros_in_numbers_are_zeros() {
+        let hash = "0x0f7a2749acc200cbc7a41921a6ba5e859138f0c57eab6d18d170d069e02e34fd";
+        assert_eq!(zeros_in_numbers(&hash.replace('0', "O")), hash);
+        assert_eq!(zeros_in_numbers("OxOf7a27...2e34fd"), "0x0f7a27...2e34fd");
+        assert_eq!(zeros_in_numbers("oXo1"), "0X01");
+        assert_eq!(zeros_in_numbers("2O26/12/15"), "2026/12/15");
+        assert_eq!(zeros_in_numbers("1O42"), "1042");
+        assert_eq!(zeros_in_numbers("47,74O.5O"), "47,740.50");
+        // Words, and things that only look a little like numbers, stay as read.
+        for word in ["OK", "Order", "O", "Ox", "Oxford", "0xZZ", "A12-O53", "To", "From", "Finalized", "", "·"] {
+            assert_eq!(zeros_in_numbers(word), word);
+        }
     }
 
     #[test]
