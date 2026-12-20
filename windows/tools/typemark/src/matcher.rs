@@ -42,6 +42,37 @@ pub struct Entry {
     pub expand: Expand,
     /// Lowercase app file names it's limited to; empty: everywhere.
     pub only_in: Vec<String>,
+    /// For a pattern snippet: the pattern, anchored at the end of what was typed.
+    pub pattern: Option<Pattern>,
+}
+
+/// A compiled pattern (compared by what it was compiled from).
+#[derive(Clone, Debug)]
+pub struct Pattern(pub regex::Regex);
+
+impl PartialEq for Pattern {
+    fn eq(&self, other: &Pattern) -> bool {
+        self.0.as_str() == other.0.as_str()
+    }
+}
+
+impl Eq for Pattern {}
+
+impl Pattern {
+    /// `source` anchored at the end; `None` if it isn't valid or would match nothing typed.
+    pub fn new(source: &str) -> Option<Pattern> {
+        let re = regex::Regex::new(&format!("(?:{source})$")).ok()?;
+        (!re.is_match("")).then_some(Pattern(re))
+    }
+
+    /// Where it matches at the end of `text`: the characters matched, and what each group
+    /// caught.
+    fn at_end(&self, text: &str) -> Option<(usize, usize, Vec<String>)> {
+        let caps = self.0.captures(text)?;
+        let whole = caps.get(0)?;
+        let captures = caps.iter().map(|c| c.map_or(String::new(), |m| m.as_str().to_string())).collect();
+        Some((whole.start(), whole.as_str().chars().count(), captures))
+    }
 }
 
 /// The snippets that can expand: in groups that are on, with an abbreviation that works. When
@@ -50,13 +81,22 @@ pub fn entries(library: &Library, settings: &Settings) -> Vec<Entry> {
     let mut seen = std::collections::HashSet::new();
     library
         .all()
-        .filter(|(g, s)| g.enabled && !s.abbreviation.is_empty() && !s.abbreviation.chars().any(char::is_whitespace))
-        .filter(|(_, s)| seen.insert(s.abbreviation.to_lowercase()))
-        .map(|(g, s)| Entry {
-            snippet: s.id,
-            abbreviation: s.abbreviation.clone(),
-            expand: s.expand.unwrap_or(settings.expand),
-            only_in: g.only_in.iter().map(|a| a.to_lowercase()).collect(),
+        .filter(|(g, s)| g.enabled && !s.abbreviation.is_empty())
+        .filter_map(|(g, s)| {
+            let pattern = if s.pattern {
+                Some(Pattern::new(&s.abbreviation)?)
+            } else if s.abbreviation.chars().any(char::is_whitespace) || !seen.insert(s.abbreviation.to_lowercase()) {
+                return None;
+            } else {
+                None
+            };
+            Some(Entry {
+                snippet: s.id,
+                abbreviation: s.abbreviation.clone(),
+                expand: s.expand.unwrap_or(settings.expand),
+                only_in: g.only_in.iter().map(|a| a.to_lowercase()).collect(),
+                pattern,
+            })
         })
         .collect()
 }
@@ -71,7 +111,7 @@ pub enum Case {
     Upper,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Match {
     pub snippet: u64,
     /// Characters of the abbreviation typed (to delete).
@@ -79,6 +119,15 @@ pub struct Match {
     /// The space, Enter or punctuation that ended it (`AfterSeparator`); typed again after the text.
     pub separator: Option<char>,
     pub case: Case,
+    /// What a pattern's groups caught (0 is all of it); empty for a plain abbreviation.
+    pub captures: Vec<String>,
+}
+
+impl Match {
+    /// The values `render` takes for what a pattern caught (`{match:1}`).
+    pub fn capture_values(&self) -> std::collections::HashMap<String, String> {
+        self.captures.iter().enumerate().map(|(i, c)| (crate::render::match_key(i), c.clone())).collect()
+    }
 }
 
 /// What ends a word: white space and punctuation.
@@ -102,11 +151,30 @@ pub fn find_in(entries: &[Entry], buffer: &str, app: Option<&str>) -> Option<Mat
         .iter()
         .filter(|e| e.only_in.is_empty() || app.as_ref().is_none_or(|a| e.only_in.contains(a)))
         .filter_map(|e| {
+            if let Some(pattern) = &e.pattern {
+                return match e.expand {
+                    Expand::Immediately => {
+                        let (_, chars, captures) = pattern.at_end(buffer)?;
+                        Some(Match { snippet: e.snippet, chars, separator: None, case: Case::AsIs, captures })
+                    }
+                    Expand::AfterSeparator => {
+                        if !is_separator(last) {
+                            return None;
+                        }
+                        let (start, chars, captures) = pattern.at_end(before_last)?;
+                        // Starting a word, like a plain abbreviation.
+                        if before_last[..start].chars().last().is_some_and(|c| !is_separator(c)) {
+                            return None;
+                        }
+                        Some(Match { snippet: e.snippet, chars, separator: Some(last), case: Case::AsIs, captures })
+                    }
+                };
+            }
             let n = e.abbreviation.chars().count();
             match e.expand {
                 Expand::Immediately => {
                     let case = ends_with(buffer, &e.abbreviation)?;
-                    Some(Match { snippet: e.snippet, chars: n, separator: None, case })
+                    Some(Match { snippet: e.snippet, chars: n, separator: None, case, captures: Vec::new() })
                 }
                 Expand::AfterSeparator => {
                     if !is_separator(last) {
@@ -118,7 +186,7 @@ pub fn find_in(entries: &[Entry], buffer: &str, app: Option<&str>) -> Option<Mat
                     if before_last[..start].chars().last().is_some_and(|c| !is_separator(c)) {
                         return None;
                     }
-                    Some(Match { snippet: e.snippet, chars: n, separator: Some(last), case })
+                    Some(Match { snippet: e.snippet, chars: n, separator: Some(last), case, captures: Vec::new() })
                 }
             }
         })
@@ -176,7 +244,7 @@ mod tests {
     use super::*;
 
     fn entry(id: u64, abbreviation: &str, expand: Expand) -> Entry {
-        Entry { snippet: id, abbreviation: abbreviation.into(), expand, only_in: Vec::new() }
+        Entry { snippet: id, abbreviation: abbreviation.into(), expand, only_in: Vec::new(), pattern: None }
     }
 
     fn typed(entries: &[Entry], text: &str) -> Option<Match> {
@@ -187,7 +255,7 @@ mod tests {
     fn after_a_separator_a_whole_word_expands_and_the_separator_is_kept() {
         let e = [entry(1, "btw", Expand::AfterSeparator)];
         assert_eq!(typed(&e, "btw"), None, "not yet");
-        assert_eq!(typed(&e, "btw "), Some(Match { snippet: 1, chars: 3, separator: Some(' '), case: Case::AsIs }));
+        assert_eq!(typed(&e, "btw "), Some(Match { snippet: 1, chars: 3, separator: Some(' '), case: Case::AsIs, captures: Vec::new() }));
         assert_eq!(typed(&e, "ok btw,").map(|m| m.separator), Some(Some(',')));
         assert_eq!(typed(&e, "x\nbtw\n").map(|m| m.separator), Some(Some('\n')));
         assert_eq!(typed(&e, "abtw "), None, "part of another word");
@@ -198,7 +266,7 @@ mod tests {
     fn right_away_expands_on_the_last_character() {
         let e = [entry(2, ";sig", Expand::Immediately)];
         assert_eq!(typed(&e, "hello ;si"), None);
-        assert_eq!(typed(&e, "hello ;sig"), Some(Match { snippet: 2, chars: 4, separator: None, case: Case::AsIs }));
+        assert_eq!(typed(&e, "hello ;sig"), Some(Match { snippet: 2, chars: 4, separator: None, case: Case::AsIs, captures: Vec::new() }));
         assert_eq!(typed(&e, "x;sig").map(|m| m.snippet), Some(2), "anywhere, like Beeftext");
     }
 
@@ -254,5 +322,20 @@ mod tests {
         assert_eq!(list[0].expand, Expand::AfterSeparator, "follows Settings");
         lib.group_mut(g).unwrap().enabled = false;
         assert!(entries(&lib, &Settings::default()).is_empty());
+    }
+
+    #[test]
+    fn patterns_match_the_end_and_pass_on_their_groups() {
+        let pattern = |source: &str, expand| Entry { pattern: Pattern::new(source), ..entry(9, source, expand) };
+        let e = [pattern(r"#(\d+)", Expand::AfterSeparator), entry(1, "btw", Expand::AfterSeparator)];
+        let m = typed(&e, "see #123 ").expect("matches");
+        assert_eq!((m.snippet, m.chars, m.separator), (9, 4, Some(' ')));
+        assert_eq!(m.captures, ["#123", "123"]);
+        assert_eq!(m.capture_values().get("match:1").map(String::as_str), Some("123"));
+        assert_eq!(typed(&e, "x#123 "), None, "starting a word");
+        assert_eq!(typed(&e, "#12a "), None, "up to the separator");
+        let now = [pattern(r"(?i):d(\d)", Expand::Immediately)];
+        assert_eq!(typed(&now, "x:D4").map(|m| (m.chars, m.captures)), Some((3, vec![":D4".into(), "4".into()])), "right away, inside a word too");
+        assert!(Pattern::new("(").is_none() && Pattern::new("a*").is_none(), "invalid, or matching nothing typed");
     }
 }

@@ -42,6 +42,14 @@ pub struct Snippet {
     /// When it expands; `None` follows Settings.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expand: Option<Expand>,
+    /// The abbreviation is a pattern (a regular expression) for what was just typed, its
+    /// groups typed with `{match:1}`. Patterns match as written (case counts unless `(?i)`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pattern: bool,
+    /// The text is Markdown (**bold**, *italic*, [links](https://…), lists, headings), pasted
+    /// as formatted text where the app takes it and as plain text elsewhere.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub formatted: bool,
 }
 
 /// Why a snippet won't expand, to show next to it.
@@ -51,6 +59,10 @@ pub enum Problem {
     HasSpaces,
     /// Another snippet that's on has the same abbreviation (any case).
     Duplicate,
+    /// A pattern that isn't a valid regular expression.
+    BadPattern,
+    /// A pattern that would match nothing typed at all.
+    PatternMatchesNothing,
 }
 
 impl Problem {
@@ -59,6 +71,8 @@ impl Problem {
             Problem::Empty => "Type an abbreviation to use this snippet",
             Problem::HasSpaces => "An abbreviation can't have spaces",
             Problem::Duplicate => "Another snippet has this abbreviation; only one of them expands",
+            Problem::BadPattern => "This isn't a pattern Typemark can read (a regular expression)",
+            Problem::PatternMatchesNothing => "This pattern would match even when nothing is typed",
         }
     }
 }
@@ -73,6 +87,7 @@ impl Library {
             (";time", "{time}"),
             (";shrug", "¯\\_(ツ)_/¯"),
             (";thanks", "Thank you for your message. {cursor}\n\nBest regards,"),
+            (";reply", "Hi {ask:Name},\n\nThanks for your order {ask:Order no}. It's {ask:Status=on its way|ready to collect|delayed}.\n\nBest regards,"),
         ] {
             let id = library.add_snippet(group);
             if let Some(s) = library.snippet_mut(id) {
@@ -163,12 +178,30 @@ impl Library {
         if a.is_empty() {
             return Some(Problem::Empty);
         }
+        if s.pattern {
+            return match regex::Regex::new(a) {
+                Err(_) => Some(Problem::BadPattern),
+                Ok(re) if re.is_match("") => Some(Problem::PatternMatchesNothing),
+                Ok(_) => None,
+            };
+        }
         if a.chars().any(char::is_whitespace) {
             return Some(Problem::HasSpaces);
         }
         let key = a.to_lowercase();
-        let duplicate = self.all().any(|(g, other)| other.id != id && g.enabled && other.abbreviation.to_lowercase() == key);
+        let duplicate = self.all().any(|(g, other)| other.id != id && g.enabled && !other.pattern && other.abbreviation.to_lowercase() == key);
         duplicate.then_some(Problem::Duplicate)
+    }
+
+    /// The snippet with this abbreviation: exactly as written, or else in any case.
+    pub fn by_abbreviation(&self, abbreviation: &str) -> Option<&Snippet> {
+        let plain = || self.all().map(|(_, s)| s).filter(|s| !s.pattern);
+        plain().find(|s| s.abbreviation == abbreviation).or_else(|| plain().find(|s| s.abbreviation.to_lowercase() == abbreviation.to_lowercase()))
+    }
+
+    /// A snippet's text with the snippets it puts in (`{snippet:…}`) written out.
+    pub fn full_text(&self, snippet: &Snippet) -> String {
+        crate::render::inline_snippets(&snippet.text, &|a| self.by_abbreviation(a).map(|s| s.text.clone()))
     }
 
     /// Missing file: the starter library. Unreadable file: renamed to `<name>.bad` (so nothing

@@ -4,7 +4,7 @@ One tray app for Windows 11 that runs Drawer's tools:
 
 - **Cropmark** captures your screen, then lets you mark up, measure and read what you captured. It's a Rust port of the Mac app, with the same shortcuts, tools and links. Ctrl takes the place of the Mac's ⌘.
 - **Clipmark** keeps what you copy (text, images, files), and a shortcut opens a searchable list that pastes back into the app you were using. See [tools/clipmark/README.md](tools/clipmark/README.md).
-- **Typemark** replaces abbreviations as you type: `;addr` becomes your address in any app, with the date, the clipboard or the cursor's place filled in. Windows only (macOS has text replacement built in). See [tools/typemark/README.md](tools/typemark/README.md).
+- **Typemark** replaces abbreviations as you type: `;addr` becomes your address in any app, with the date, the clipboard, blanks to fill in, other snippets or the cursor's place filled in. Patterns, formatted text and pictures, a search popup, import from Beeftext, Espanso or CSV, and suggestions from what you type often. Windows only (macOS has text replacement built in). See [tools/typemark/README.md](tools/typemark/README.md).
 
 There's one tray icon, one Settings window and one sign-in entry for all of them, and any tool can be switched off.
 
@@ -119,8 +119,8 @@ Each tool keeps its own file: `%APPDATA%\Drawer\settings.json` (which tools are 
 - **Appearance:** light, dark, or Windows' setting (the default), and one accent color for every tool: a choice of ten, or Windows' own accent color (magenta by default). Open windows change at once. The editor's annotation colors don't change.
 - **Cropmark:** what happens after a capture (open the editor, copy, save, copy and save, or pin), shutter sound, whether Copy closes the editor, the tool the editor starts with (Box by default), whether Split Rows keeps rows together as a collection (on by default; off sends each row into the history as an ordinary clip, first row on top), and the save folder (default `Pictures\Screenshots`).
 - **Clipmark:** keep history (off pauses it), hide from screenshots and screen sharing (on by default), fuzzy search (off by default), how many clips to keep, Clear History, and the apps whose copies are never kept.
-- **Typemark:** expand snippets (off pauses them), Edit snippets…, when a snippet expands (after a space, Enter or punctuation, the default; or right away), and the apps where nothing expands (password managers by default).
-- **Shortcuts:** record your own, for every tool (Typemark's pauses and resumes snippets; none by default). A combination given to one row is taken from any other row, in either tool. A row shows a warning if another app or Windows already owns the combination, or if it's Print Screen while Windows' own Print Screen capture is on.
+- **Typemark:** expand snippets (off pauses them), Edit snippets…, search snippets (with its shortcut), suggest snippets (off by default; sentences typed again and again, kept in memory only), when a snippet expands (after a space, Enter or punctuation, the default; or right away), and the apps where nothing expands (password managers by default).
+- **Shortcuts:** record your own, for every tool (Typemark's pause and search; none by default). A combination given to one row is taken from any other row, in either tool. A row shows a warning if another app or Windows already owns the combination, or if it's Print Screen while Windows' own Print Screen capture is on.
 - **About:** icon, name, version.
 
 ## Debug flags
@@ -129,7 +129,7 @@ Each tool keeps its own file: `%APPDATA%\Drawer\settings.json` (which tools are 
 
 - `--debug-settings 0-6 [--grab-to out.png] [--theme light|dark] [--accent teal]`: the Settings window on General, Appearance, Cropmark, Clipmark, Typemark, Shortcuts or About, over default settings and a sample history. With `--lose-gpu-after S` it also checks that Settings shares the tools' graphics device (`GPU generation 0`) and recovers after a loss.
 - Clipmark's: `--debug-popup`, `--debug-read` (see [tools/clipmark/README.md](tools/clipmark/README.md)).
-- Typemark's: `--debug-snippets`, `--debug-expand "typed text"` (see [tools/typemark/README.md](tools/typemark/README.md)). Neither watches the keyboard or types anywhere.
+- Typemark's: `--debug-snippets`, `--debug-expand "typed text"`, `--debug-form ;reply`, `--debug-search` (see [tools/typemark/README.md](tools/typemark/README.md)). None watches the keyboard or types anywhere.
 - Cropmark's: `--debug-render img.png --out out.png`, `--debug-stitch tall.png --frame-height N --steps …`, `--debug-make-tall`, `--debug-ocr img.png`, `--debug-editor img.png [--zoom P] [--scroll f] [--script steps.txt] [--for-clip]` (`--for-clip`: as Clipmark's Edit opens an image, with Update Clip), `--debug-overlay img.png`, `--debug-pin img.png`, `--debug-toast`, `--debug-hello`, `--debug-exclusion`, `--debug-capture area|fullscreen|text|scrolling`.
 - `--debug-grab --hwnd N --out file.png` saves one Cropmark window. The windows are normally hidden from captures, so add `--show-in-captures` to the run that opens them. (`--grab-to` does the same for Settings and the clipboard history.)
 - `--lose-gpu-after S` (with the editor, overlay, pin, toast, hello and Settings flags) destroys the graphics device after S seconds, as a driver update would, to check that the windows come back on a new one. It prints `GPU_DESTROYED`, then `GPU generation N`.

@@ -32,6 +32,8 @@ pub struct Shared {
     pub collections: Vec<crate::store::Collection>,
     /// Paste in order, while it runs: what the panel shows.
     pub queue: Option<QueueStatus>,
+    /// Typemark is on, so a text clip can be saved as a snippet (Drawer says).
+    pub snippets: bool,
 }
 
 /// Paste in order's progress.
@@ -45,7 +47,7 @@ pub struct QueueStatus {
 
 impl Shared {
     pub fn new(store: Store, settings: Settings) -> Shared {
-        let mut shared = Shared { store, settings, clips: Vec::new(), revision: 0, collections: Vec::new(), queue: None };
+        let mut shared = Shared { store, settings, clips: Vec::new(), revision: 0, collections: Vec::new(), queue: None, snippets: false };
         shared.reload();
         shared
     }

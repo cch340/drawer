@@ -10,7 +10,7 @@
 //!   Prints `GPU generation N` as Settings' device changes: 0 means it shares the device the
 //!   tools made, and a new number after a loss means it recovered.
 //! - `--debug-popup`, `--debug-read`: Clipmark's (see `clipmark::debug`).
-//! - `--debug-snippets`, `--debug-expand`: Typemark's (see `typemark::debug`).
+//! - `--debug-snippets`, `--debug-expand`, `--debug-form`: Typemark's (see `typemark::debug`).
 //! - Every other `--debug-…` flag is Cropmark's (see `cropmark::debug`).
 
 use crate::app::Drawer;
@@ -34,7 +34,7 @@ pub fn run(args: &[String]) -> i32 {
     match flag.as_str() {
         "--debug-settings" => settings(args),
         "--debug-popup" | "--debug-read" => clipmark::run_debug(args),
-        "--debug-snippets" | "--debug-expand" => typemark::run_debug(args),
+        "--debug-snippets" | "--debug-expand" | "--debug-form" | "--debug-search" => typemark::run_debug(args),
         _ => cropmark::run_debug(args),
     }
 }

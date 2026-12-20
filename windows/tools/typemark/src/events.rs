@@ -20,6 +20,26 @@ pub enum TypeEvent {
     /// For the log: keys went to this app (its file name), and how many keys came as
     /// characters and as resets since the last report. Never which keys.
     TypingIn { app: String, chars: u32, resets: u32 },
+    /// The fill-in form was answered: the values to fill in, or `None` to leave the
+    /// abbreviation as typed. `refocus`: go back to the app it was typed in (false when
+    /// another window was clicked).
+    FormDone { values: Option<std::collections::HashMap<String, String>>, refocus: bool },
+    /// A sentence just finished typing, for suggestions (only while they're on; counted in
+    /// memory, never written down).
+    Phrase(String),
+    /// Snippets window: import Beeftext's snippets from where it keeps them.
+    ImportBeeftext,
+    /// Snippets window: choose a file to import, or where to export.
+    ChooseImport,
+    ChooseExport,
+    /// The file chosen (`None`: cancelled).
+    ImportFrom(Option<std::path::PathBuf>),
+    ExportTo(Option<std::path::PathBuf>),
+    /// The search popup was answered: the snippet chosen, or `None` (closed). `refocus`: go
+    /// back to the app that was in front (false when another window was clicked).
+    Picked { id: Option<u64>, refocus: bool },
+    /// The app the abbreviation was typed in has the focus again: finish what the form began.
+    FinishFill,
     /// Put back what was on the clipboard before a snippet was pasted.
     RestoreClipboard,
     OpenSnippets,
@@ -31,7 +51,7 @@ pub struct Pending {
     pub found: Match,
     /// The key held back from the app (the abbreviation's last character, or the separator),
     /// and its virtual key, to type it again if nothing expands after all.
-    pub held: (char, u16),
+    pub held: Option<(char, u16)>,
     /// The window it was typed in (an HWND as a number).
     pub window: isize,
 }

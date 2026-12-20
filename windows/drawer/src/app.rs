@@ -409,6 +409,17 @@ impl Drawer {
         }
     }
 
+    /// Clipmark's Save as snippet makes a Typemark snippet of the clip's text; Clipmark offers
+    /// it only while Typemark is on.
+    fn hand_over_snippets(&mut self, el: &ActiveEventLoop) {
+        self.tools.clipmark.set_snippets_available(self.tools.settings.typemark);
+        for text in self.tools.clipmark.take_snippet_saves() {
+            if self.tools.settings.typemark {
+                self.tools.typemark.new_snippet_from(el, &text);
+            }
+        }
+    }
+
     /// Tells Cropmark's Split into rows which collections it can add to.
     fn share_collections(&mut self) {
         let list: Vec<cropmark::split::Collection> = if self.tools.settings.clipmark {
@@ -447,6 +458,7 @@ impl Drawer {
             self.take_requests(el);
             self.hand_over_rows();
             self.hand_over_image_edits();
+            self.hand_over_snippets(el);
             if self.events.is_empty() {
                 break;
             }

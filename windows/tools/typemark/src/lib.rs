@@ -7,11 +7,15 @@ pub mod app;
 pub mod debug;
 pub mod engine;
 pub mod events;
+pub mod form;
 pub mod host;
+pub mod import;
 pub mod library;
 pub mod manager;
 pub mod matcher;
 pub mod render;
+pub mod rich;
+pub mod search;
 pub mod settings;
 pub mod tray;
 

@@ -44,6 +44,8 @@ pub enum ClipEvent {
     EditText { id: i64, text: String },
     /// Open image clip `id` in Cropmark's editor; the edited picture replaces it.
     EditImage(i64),
+    /// Make a Typemark snippet of text clip `id` (Drawer passes it on).
+    SaveAsSnippet(i64),
     /// Delete a collection and its rows (right-click on its chip).
     DeleteCollection(i64),
 }

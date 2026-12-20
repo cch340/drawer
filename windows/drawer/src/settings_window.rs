@@ -90,6 +90,8 @@ pub enum Row {
     Clipmark,
     /// Typemark's pause shortcut.
     Typemark,
+    /// Typemark's search popup shortcut.
+    TypemarkSearch,
 }
 
 
@@ -108,11 +110,15 @@ pub fn assign_shortcut(tools: &mut crate::host::Tools, row: Row, s: Option<Short
         if row != Row::Typemark && tools.typemark.settings().pause_shortcut == Some(s) {
             tools.typemark.settings_mut().pause_shortcut = None;
         }
+        if row != Row::TypemarkSearch && tools.typemark.settings().search_shortcut == Some(s) {
+            tools.typemark.settings_mut().search_shortcut = None;
+        }
     }
     match row {
         Row::Cropmark(c) => tools.cropmark.settings_mut().set_shortcut(c, s),
         Row::Clipmark => tools.clipmark.settings_mut().shortcut = s,
         Row::Typemark => tools.typemark.settings_mut().pause_shortcut = s,
+        Row::TypemarkSearch => tools.typemark.settings_mut().search_shortcut = s,
     }
     tools.shortcuts_changed();
 }
@@ -511,6 +517,18 @@ impl SettingsWindow {
                     typemark.push(typemark::events::TypeEvent::OpenSnippets);
                 }
             });
+            divider(ui);
+            let search = match typemark.settings().search_shortcut {
+                Some(s) => format!("Press {} to find a snippet by its name or text, and put it in", s.display()),
+                None => "Set a shortcut in Shortcuts to find a snippet by its name or text, and put it in".to_string(),
+            };
+            setting_row(ui, Some(glyph::SEARCH), "Search snippets", Some(&search), |_| {});
+            divider(ui);
+            let mut suggest = typemark.settings().suggest;
+            let about = "Notices sentences of three words or more that you type again and again, and offers them in the Snippets window. Kept in memory only, never written down, and never in the apps below";
+            if setting_row(ui, Some(glyph::ADD), "Suggest snippets", Some(about), |ui| switch(ui, &mut suggest, accent())) {
+                typemark.settings_mut().suggest = suggest;
+            }
         });
         section(ui, "When a snippet expands");
         card(ui, |ui| {
@@ -602,6 +620,11 @@ impl SettingsWindow {
                 if self.shortcut_row(ui, Row::Typemark, "Pause or resume snippets", typemark.settings().pause_shortcut, warning) {
                     clicked = Some(Row::Typemark);
                 }
+                divider(ui);
+                let warning = typemark.is_taken(typemark::app::TypeKey::Search).then_some("Another app or Windows already uses this shortcut.");
+                if self.shortcut_row(ui, Row::TypemarkSearch, "Search snippets", typemark.settings().search_shortcut, warning) {
+                    clicked = Some(Row::TypemarkSearch);
+                }
             });
         }
         ui.add_space(8.0);
@@ -611,6 +634,7 @@ impl SettingsWindow {
                 app.tools.cropmark.settings_mut().restore_default_shortcuts();
                 app.tools.clipmark.settings_mut().shortcut = Some(DEFAULT_SHORTCUT);
                 app.tools.typemark.settings_mut().pause_shortcut = None;
+                app.tools.typemark.settings_mut().search_shortcut = None;
                 app.tools.shortcuts_changed();
             }
             if show_print_screen_button && button(ui, None, "Open keyboard settings").clicked() {

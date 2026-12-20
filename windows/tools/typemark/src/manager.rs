@@ -5,6 +5,7 @@
 //!
 //! Every change goes straight into the library; the app saves it a moment later.
 
+use crate::events::TypeEvent;
 use crate::host::{Shared, TypeCtx, Typemark, UiWindow};
 use crate::library::Library;
 use crate::render::render;
@@ -19,6 +20,8 @@ pub const SIZE: (f32, f32) = (920.0, 700.0);
 pub const MIN_SIZE: (f32, f32) = (760.0, 500.0);
 const LIST_W: f32 = 340.0;
 const ROW_H: f32 = 48.0;
+/// The group suggestions made into snippets go to.
+const SUGGESTED: &str = "Suggested";
 
 /// What the right pane shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -26,6 +29,8 @@ enum Pane {
     Snippet(u64),
     Group(u64),
     Nothing,
+    /// Sentences typed again and again, to make snippets of.
+    Suggestions,
 }
 
 pub struct SnippetsWindow {
@@ -41,6 +46,10 @@ pub struct SnippetsWindow {
     only_in: Option<(u64, String)>,
     confirm_delete_group: bool,
     try_text: String,
+    /// Beeftext's snippets are on this PC, so it can import them.
+    beeftext: bool,
+    /// What the last import or export did.
+    notice: Option<String>,
 }
 
 impl Default for SnippetsWindow {
@@ -60,6 +69,8 @@ impl SnippetsWindow {
             only_in: None,
             confirm_delete_group: false,
             try_text: String::new(),
+            beeftext: crate::import::beeftext_file().is_some(),
+            notice: None,
         }
     }
 
@@ -68,6 +79,71 @@ impl SnippetsWindow {
         if let Some((_, s)) = library.all().find(|(_, s)| s.abbreviation == abbreviation) {
             self.pane = Pane::Snippet(s.id);
         }
+    }
+
+    /// Shows the suggestions.
+    pub fn show_suggestions(&mut self) {
+        self.pane = Pane::Suggestions;
+    }
+
+    /// Says what the last import or export did, under the buttons.
+    pub fn set_notice(&mut self, notice: String) {
+        self.notice = Some(notice);
+    }
+
+    /// The sentences typed again and again, each with Make a snippet and Dismiss.
+    fn suggestions(&mut self, ui: &mut Ui, shared: &mut Shared, p: &Palette) {
+        ui.label(semibold("Suggestions", 18.0).color(p.text));
+        note(ui, "Sentences you've typed several times since Drawer started. They're kept in memory only, never written down, and forgotten when Drawer quits.");
+        ui.add_space(6.0);
+        let mut make = None;
+        let mut dismiss = None;
+        for (i, s) in shared.suggestions.iter().enumerate() {
+            egui::Frame::new().fill(p.card).stroke(Stroke::new(1.0, p.card_border)).corner_radius(6).inner_margin(10).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(&s.text).size(14.0).color(p.text));
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("Typed {} times", s.count)).size(12.0).color(p.text_secondary));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if button(ui, None, "Dismiss").clicked() {
+                            dismiss = Some(i);
+                        }
+                        if button(ui, Some(glyph::ADD), "Make a snippet").clicked() {
+                            make = Some(i);
+                        }
+                    });
+                });
+            });
+            ui.add_space(4.0);
+        }
+        if let Some(i) = dismiss {
+            let gone = shared.suggestions.remove(i);
+            shared.dismissed.insert(gone.text);
+        }
+        if let Some(i) = make {
+            let made = shared.suggestions.remove(i);
+            let group = match shared.library.groups.iter().find(|g| g.name == SUGGESTED) {
+                Some(g) => g.id,
+                None => shared.library.add_group(SUGGESTED),
+            };
+            let id = shared.library.add_snippet(group);
+            if let Some(s) = shared.library.snippet_mut(id) {
+                s.text = made.text.replace('{', "{{").replace('}', "}}");
+            }
+            shared.dismissed.insert(made.text);
+            self.edit_new(id);
+        }
+        if shared.suggestions.is_empty() {
+            self.pane = Pane::Nothing;
+        }
+    }
+
+    /// Shows snippet `id`, just made, with the focus in its abbreviation box.
+    pub fn edit_new(&mut self, id: u64) {
+        self.query.clear();
+        self.group = None;
+        self.pane = Pane::Snippet(id);
+        self.focus_abbreviation = true;
     }
 
     /// The snippets listed: in the chosen group, matching the search, in order.
@@ -100,7 +176,7 @@ impl SnippetsWindow {
         match self.pane {
             Pane::Snippet(id) => library.group_of(id),
             Pane::Group(id) => Some(id),
-            Pane::Nothing => None,
+            Pane::Nothing | Pane::Suggestions => None,
         }
     }
 
@@ -114,10 +190,17 @@ impl SnippetsWindow {
 
     // ---- left pane ----
 
-    fn left(&mut self, ui: &mut Ui, shared: &mut Shared, p: &Palette) {
+    fn left(&mut self, ui: &mut Ui, shared: &mut Shared, events: &mut Vec<TypeEvent>, p: &Palette) {
         self.search_box(ui, p);
         ui.add_space(10.0);
         self.group_chips(ui, &mut shared.library);
+        if !shared.suggestions.is_empty() {
+            ui.add_space(6.0);
+            let label = format!("Suggestions · {}", shared.suggestions.len());
+            if chip(ui, &label, self.pane == Pane::Suggestions).on_hover_text("Sentences you've typed again and again").clicked() {
+                self.pane = Pane::Suggestions;
+            }
+        }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if accent_button(ui, Some(glyph::ADD), "New snippet").clicked() {
@@ -129,7 +212,25 @@ impl SnippetsWindow {
                 self.pane = Pane::Group(g);
                 self.confirm_delete_group = false;
             }
+            ui.menu_button("More", |ui| {
+                if self.beeftext && ui.button("Import from Beeftext").on_hover_text("Its snippets and groups, as they are now").clicked() {
+                    events.push(TypeEvent::ImportBeeftext);
+                    ui.close();
+                }
+                if ui.button("Import a file…").on_hover_text("A Beeftext .json, an Espanso .yml, or a .csv of abbreviation, text and group").clicked() {
+                    events.push(TypeEvent::ChooseImport);
+                    ui.close();
+                }
+                if ui.button("Export as CSV…").clicked() {
+                    events.push(TypeEvent::ChooseExport);
+                    ui.close();
+                }
+            });
         });
+        if let Some(notice) = &self.notice {
+            ui.add_space(4.0);
+            ui.label(RichText::new(notice).size(12.0).color(p.text_secondary));
+        }
         ui.add_space(8.0);
         let listed = self.listed(&shared.library);
         if listed.is_empty() {
@@ -268,6 +369,7 @@ impl SnippetsWindow {
                 match self.pane {
                     Pane::Snippet(id) if shared.library.snippet(id).is_some() => self.snippet_editor(ui, shared, id, p),
                     Pane::Group(id) if shared.library.group(id).is_some() => self.group_editor(ui, &mut shared.library, id, p),
+                    Pane::Suggestions if !shared.suggestions.is_empty() => self.suggestions(ui, shared, p),
                     _ => self.empty(ui, p),
                 }
             });
@@ -288,7 +390,12 @@ impl SnippetsWindow {
         let mut delete = false;
         let preview = {
             let s = shared.library.snippet(id).expect("checked");
-            render(&s.text, &drawer_win::files::LocalTime::now(), &shared.formats, &mut || Some("(the clipboard's text)".into()))
+            let text = render(&shared.library.full_text(s), &drawer_win::files::LocalTime::now(), &shared.formats, &mut || Some("(the clipboard's text)".into()), &Default::default()).text;
+            match crate::rich::only_image(&text) {
+                Some(path) => format!("(the picture {})", path.display()),
+                None if s.formatted => crate::rich::to_plain(&text),
+                None => text,
+            }
         };
         let Some(snippet) = shared.library.snippet_mut(id) else { return };
         ui.label(semibold(if snippet.abbreviation.is_empty() { "New snippet" } else { &snippet.abbreviation }, 22.0).color(p.text));
@@ -302,8 +409,13 @@ impl SnippetsWindow {
             Some(problem) => {
                 ui.label(RichText::new(problem.message()).size(12.0).color(p.warning));
             }
+            None if snippet.pattern => note(ui, r"A pattern for what's typed (a regular expression), like #(\d+) for #123. {match:1} types what its first ( ) caught. Case counts unless it starts with (?i)."),
             None => note(ui, "Lowercase letters match any case: ;Addr starts the text with a capital, ;ADDR types it in capitals."),
         }
+        ui.horizontal(|ui| {
+            switch(ui, &mut snippet.pattern, accent());
+            ui.label(RichText::new("The abbreviation is a pattern").size(13.0).color(p.text));
+        });
         Self::label(ui, "Expands to", p);
         let text_id = egui::Id::unique(("typemark snippet text", id));
         let output = egui::TextEdit::multiline(&mut snippet.text).id(text_id).desired_rows(5).desired_width(f32::INFINITY).font(FontId::proportional(14.0)).show(ui);
@@ -318,15 +430,28 @@ impl SnippetsWindow {
                 ("Time", "{time}", "Now, in Windows' short time format. {time:HH:mm} for one of your own."),
                 ("Clipboard", "{clipboard}", "The text on the clipboard"),
                 ("Cursor", "{cursor}", "Where the text cursor is left afterwards"),
+                ("Ask…", "{ask:Name}", "A blank you fill in each time it expands: a small form asks for it. {ask:Name=Sir} starts with a value, {ask:Status=Open|Closed} gives a choice. The same name again is the same blank."),
+                ("If…", "{if:Name}…{else}…{end}", "Text used only when the blank Name isn't empty; the part after {else} otherwise (it can be left out). {if:Name=Sir} and {if:Name!=Sir} compare it."),
+                ("Snippet…", "{snippet:;abbreviation}", "Another snippet's text, by its abbreviation. Its blanks are asked too."),
+                ("Picture…", r"{image:C:\Pictures\logo.png}", "A picture from a file. Alone in a snippet it's pasted as a picture; in formatted text it goes in with the text."),
             ] {
                 if button(ui, None, label).on_hover_text(tip).clicked() {
                     let at = self.text_cursor.unwrap_or(snippet.text.chars().count());
                     let byte = snippet.text.char_indices().nth(at).map_or(snippet.text.len(), |(i, _)| i);
                     snippet.text.insert_str(byte, variable);
-                    self.text_cursor = Some(at + variable.chars().count());
+                    let end = at + variable.chars().count();
+                    self.text_cursor = Some(end);
                     let mut state = egui::TextEdit::load_state(ui.ctx(), text_id).unwrap_or_default();
-                    let cursor = egui::text::CCursor::new(at + variable.chars().count());
-                    state.cursor.set_char_range(Some(egui::text::CCursorRange::one(cursor)));
+                    // What's to be typed over (a name, an abbreviation, a path) is selected.
+                    let range = match variable.find(':').filter(|_| variable != "{date}") {
+                        Some(colon) => {
+                            let from = at + variable[..=colon].chars().count();
+                            let to = at + variable.find('}').map_or(variable.len(), |i| variable[..i].chars().count());
+                            egui::text::CCursorRange::two(egui::text::CCursor::new(from), egui::text::CCursor::new(to))
+                        }
+                        None => egui::text::CCursorRange::one(egui::text::CCursor::new(end)),
+                    };
+                    state.cursor.set_char_range(Some(range));
                     state.store(ui.ctx(), text_id);
                     ui.memory_mut(|m| m.request_focus(text_id));
                 }
@@ -343,6 +468,14 @@ impl SnippetsWindow {
                 ui.selectable_value(&mut snippet.expand, option, label(option));
             }
         });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            switch(ui, &mut snippet.formatted, accent());
+            ui.label(RichText::new("Formatted text (Markdown)").size(13.0).color(p.text));
+        });
+        if snippet.formatted {
+            note(ui, "**bold**, *italic*, [a link](https://example.com), # headings and - lists. Pasted formatted where the app takes it (Word, Outlook, Gmail), as plain text elsewhere.");
+        }
         Self::label(ui, "Group", p);
         let group_name = groups.iter().find(|(g, _)| *g == current_group).map_or("", |(_, n)| n.as_str());
         egui::ComboBox::from_id_salt(("group", id)).selected_text(group_name).width(260.0).show_ui(ui, |ui| {
@@ -355,7 +488,7 @@ impl SnippetsWindow {
         Self::label(ui, "Types now", p);
         egui::Frame::new().fill(p.card).stroke(Stroke::new(1.0, p.card_border)).corner_radius(6).inner_margin(10).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            let text = if preview.text.is_empty() { "(nothing)".to_string() } else { preview.text.clone() };
+            let text = if preview.is_empty() { "(nothing)".to_string() } else { preview.clone() };
             ui.label(RichText::new(text).size(13.0).color(p.text));
         });
         ui.add_space(14.0);
@@ -462,7 +595,7 @@ impl UiWindow<Typemark> for SnippetsWindow {
             .resizable(false)
             .show_separator_line(false)
             .frame(egui::Frame::new().fill(p.window).inner_margin(egui::Margin { left: 16, right: 16, top: 16, bottom: 12 }))
-            .show(ui, |ui| self.left(ui, app.shared, p));
+            .show(ui, |ui| self.left(ui, app.shared, app.events, p));
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(p.popup).stroke(Stroke::new(1.0, p.card_border)).inner_margin(egui::Margin { left: 24, right: 20, top: 16, bottom: 12 }))
             .show(ui, |ui| self.right(ui, app.shared, p));
@@ -481,7 +614,7 @@ mod tests {
         lib.snippet_mut(id).unwrap().abbreviation = ";meet".into();
         lib.snippet_mut(id).unwrap().text = "Zoom link".into();
         let mut w = SnippetsWindow::new();
-        assert_eq!(w.listed(&lib).len(), 5, "All");
+        assert_eq!(w.listed(&lib).len(), 6, "All");
         w.group = Some(work);
         assert_eq!(w.listed(&lib), [id]);
         w.group = None;
