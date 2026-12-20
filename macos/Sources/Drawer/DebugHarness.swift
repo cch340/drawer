@@ -21,6 +21,10 @@ import ImageIO
 ///   Drawer --debug-popup [--query text] [--filter images] [--quit-after 6]   (Clipmark's history over sample clips)
 ///   Drawer --debug-read                    (what Clipmark would do with the clipboard as it is; prints no content)
 ///   Drawer --debug-clipmark-checks         (Clipmark's logic: model, search, store, capture rules)
+///   Drawer --debug-split-checks            (Split Rows: finding rows, row text, the real OCR on a drawn table)
+///   Drawer --debug-split-rows [image.png] [--out folder]   (the rows and text Split Rows finds; no UI)
+///   Drawer --debug-split [image.png] [--into] [--quit-after 6]   (the editor in Split Rows, over a sample Clipmark)
+///   Drawer --debug-queue [--quit-after 6]  (the paste-in-order panel over a sample collection)
 ///
 /// Prints each visible window's frame (top-left origin, points) so a screenshot can be cropped to it.
 /// Debug runs use the defaults domain "Drawer" (the executable's name), not the app's `local.cropmark`.
@@ -54,6 +58,55 @@ enum DebugHarness {
         if flag == "--debug-clipmark-checks" {
             exit(ClipmarkChecks.run() ? 0 : 1)
         }
+        if flag == "--debug-split-checks" {
+            exit(SplitChecks.run() ? 0 : 1)
+        }
+
+        // Split Rows on an image (or the sample table): an image of its own is optional.
+        if flag == "--debug-split-rows" || flag == "--debug-split" {
+            let path = index + 1 < args.count && !args[index + 1].hasPrefix("--") ? args[index + 1] : nil
+            let image = path.flatMap { CGImageSourceCreateWithURL(URL(fileURLWithPath: $0) as CFURL, nil) }
+                .flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) } ?? SplitChecks.sampleTable()
+            if flag == "--debug-split-rows" {
+                splitRows(image, out: argument("--out"))
+                exit(0)
+            }
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            app.mainMenu = MainMenu.make()
+            let clipmark = sampleClipmark()
+            SplitRowsBridge.collections = { clipmark.collections() }
+            SplitRowsBridge.deliver = { batch in
+                AppDelegate.handOverRows(batch, to: clipmark, shortcut: "⌃⌥V")
+                for (i, row) in batch.rows.enumerated() { print("SENT ROW \(i + 1) \(row.image.width)x\(row.image.height) \"\(row.text)\"") }
+                fflush(stdout)
+            }
+            let controller = CaptureController()
+            self.controller = controller
+            controller.openEditor(image: image, scale: Double(argument("--scale") ?? "") ?? 1)
+            let into = args.contains("--into")
+            Task {
+                try? await Task.sleep(for: .milliseconds(300))
+                for window in NSApp.windows {
+                    (window.windowController as? EditorWindowController)?.startSplitForTesting(into: into)
+                }
+            }
+            scheduleQuit()
+            app.run()
+            return true
+        }
+
+        if flag == "--debug-queue" {
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            let clipmark = sampleClipmark()
+            if let first = clipmark.store.list(limit: 100).filter({ $0.collection != nil }).min(by: { $0.position < $1.position }) {
+                clipmark.showQueueForTesting(from: first.id)
+            }
+            scheduleQuit()
+            app.run()
+            return true
+        }
 
         // What Clipmark would do with the clipboard as it is: never changes it, prints no content.
         if flag == "--debug-read" {
@@ -73,11 +126,7 @@ enum DebugHarness {
             let app = NSApplication.shared
             app.setActivationPolicy(.accessory)
             app.mainMenu = MainMenu.make()
-            guard let store = try? ClipStore(inMemoryWith: SymmetricKey(size: .bits256)) else { exit(1) }
-            fillSampleHistory(store)
-            ClipmarkController.showInCaptures = CommandLine.arguments.contains("--show-in-captures")
-            let clipmark = ClipmarkController(store: store, live: false)
-            self.clipmark = clipmark
+            let clipmark = sampleClipmark()
             clipmark.showPopupForTesting(at: CGPoint(x: 120, y: 80), query: argument("--query"), filter: argument("--filter"))
             scheduleQuit()
             app.run()
@@ -106,6 +155,8 @@ enum DebugHarness {
             app.setActivationPolicy(.accessory)
             app.mainMenu = MainMenu.make()
             if flag == "--debug-settings" {
+                // Over the sample history (in memory), so the Clipmark tab has clips and a collection.
+                SettingsWindowController.clipmark = sampleClipmark()
                 let tab = SettingsWindowController.Tab(rawValue: Int(argument("--debug-settings") ?? "") ?? 0) ?? .general
                 SettingsWindowController.shared.show(tab)
             } else {
@@ -306,6 +357,36 @@ enum DebugHarness {
     }
 
     /// Sample clips for `--debug-popup`: each kind, a pin, and some from earlier days.
+    /// Clipmark over a sample history in memory (never the real one), without watching the
+    /// clipboard or pasting.
+    private static func sampleClipmark() -> ClipmarkController {
+        guard let store = try? ClipStore(inMemoryWith: SymmetricKey(size: .bits256)) else { exit(1) }
+        fillSampleHistory(store)
+        ClipmarkController.showInCaptures = CommandLine.arguments.contains("--show-in-captures")
+        let clipmark = ClipmarkController(store: store, live: false)
+        self.clipmark = clipmark
+        return clipmark
+    }
+
+    /// What Split Rows finds in `image`: the cuts, the column lines, and each row's text, read
+    /// by the real OCR. With `out`, each row's picture too.
+    private static func splitRows(_ image: CGImage, out: String?) {
+        let model = SplitModel(image: image, plain: image, name: "Rows", collections: [])
+        print("SIZE \(image.width)x\(image.height)")
+        print("CUTS \(model.cuts)")
+        print("COLUMNS \(model.columns)")
+        let started = Date()
+        let batch = model.job().run(read: TextRecognizer.words(in:))
+        for (i, row) in batch.rows.enumerated() {
+            print("ROW \(i + 1) \(row.image.width)x\(row.image.height) \"\(row.text)\"")
+            if let out, let png = ClipboardIO.pngData(row.image) {
+                try? FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
+                try? png.write(to: URL(fileURLWithPath: out).appendingPathComponent(String(format: "row-%03d.png", i + 1)))
+            }
+        }
+        print(String(format: "READ IN %.2f s", Date().timeIntervalSince(started)))
+    }
+
     private static func fillSampleHistory(_ store: ClipStore) {
         let day: Int64 = 86_400_000, now = nowMs()
         func add(_ clip: NewClip, ago: Int64, pinned: Bool = false) {
@@ -333,6 +414,16 @@ enum DebugHarness {
         if let p = picture(800, 800, 0.08) { add(p, ago: 25 * 60_000) }
         add(.text("someone@example.com", source: "Contacts"), ago: 12 * 60_000)
         add(.text("https://github.com/cch340/drawer/pulls", source: "Safari"), ago: 90_000)
+        // A collection, as Split Rows makes it: one picture per row, with the row's text.
+        let cells = [("Acme Ltd", "1,200"), ("Bolt & Co", "3,400"), ("Core Systems", "5,600"), ("Delta Foods", "780"), ("Echo Media", "2,050")]
+        let table = SplitChecks.sampleTable(cells: cells)
+        let rows: [NewClip] = cells.enumerated().compactMap { i, cell in
+            guard let strip = RowSplitter.rowImage(table, (top: i * 70, bottom: (i + 1) * 70 + 1), header: nil),
+                  var clip = ClipboardIO.imageClip(strip, source: "Cropmark") else { return nil }
+            clip.text = "\(cell.0)\t\(cell.1)"
+            return clip
+        }
+        _ = try? store.addCollection(name: "Invoices, page 1", rows: rows)
     }
 
     private static func argument(_ name: String) -> String? {
@@ -345,7 +436,7 @@ enum DebugHarness {
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         for window in NSApp.windows where window.isVisible {
             let f = window.frame
-            print("WINDOW \(Int(f.minX)),\(Int(primaryHeight - f.maxY)),\(Int(f.width)),\(Int(f.height)) \(type(of: window)) \"\(window.title)\"")
+            print("WINDOW \(Int(f.minX)),\(Int(primaryHeight - f.maxY)),\(Int(f.width)),\(Int(f.height)) \(type(of: window)) \"\(window.title)\" ID \(window.windowNumber)")
         }
         print("POLICY \(NSApp.activationPolicy() == .regular ? "regular (Dock + Cmd-Tab)" : "accessory (menu bar only)")")
         let mouse = NSEvent.mouseLocation

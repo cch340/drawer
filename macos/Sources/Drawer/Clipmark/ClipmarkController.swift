@@ -32,6 +32,23 @@ final class ClipmarkController {
     /// How often the clipboard is checked.
     private static let watchInterval: TimeInterval = 0.4
 
+    /// Paste in order, while it runs: the collection's rows and which is on the clipboard.
+    private struct Queue {
+        var ids: [Int64]
+        var index: Int
+        var name: String
+    }
+    private var queue: Queue?
+    /// Goes up with each paste in order, so a step scheduled for an earlier one does nothing.
+    private var queueGeneration = 0
+    private var queueMonitor: Any?
+    private var queuePanel: NSPanel?
+    let queueStatus = PasteInOrderStatus()
+    /// After a ⌘V, how long until the next row goes on the clipboard (the app reads it first).
+    private static let queueSettle: Duration = .milliseconds(250)
+    /// Marks the ⌘V Clipmark posts, so paste in order doesn't count it as the person's.
+    nonisolated static let ownEventMark: Int64 = 0x434C_4D4B // "CLMK"
+
     init(store: ClipStore, live: Bool) {
         self.store = store
         self.live = live
@@ -60,6 +77,7 @@ final class ClipmarkController {
             watchTimer?.invalidate()
             watchTimer = nil
             hidePopup()
+            stopQueue()
         }
     }
 
@@ -189,8 +207,8 @@ final class ClipmarkController {
                 reload()
                 model.move(Int(by))
             }
-        case .pasteInOrder:
-            break // stage 2: Split Rows
+        case .pasteInOrder(let from):
+            startQueue(from: from)
         }
     }
 
@@ -232,18 +250,181 @@ final class ClipmarkController {
         for down in [true, false] {
             guard let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: down) else { continue }
             event.flags = .maskCommand
+            event.setIntegerValueField(.eventSourceUserData, value: ownEventMark)
             event.post(tap: .cghidEventTap)
         }
+    }
+
+    // MARK: - Collections (rows from Cropmark's Split Rows)
+
+    func collections() -> [ClipStore.Collection] {
+        store.collections()
+    }
+
+    /// Keeps the rows Cropmark split from a table as a new collection named `name`. Each row is
+    /// an image with the row's text (searchable, and pasted as Settings › Table rows says).
+    /// Returns how many were kept.
+    func addCollection(name: String, rows: [(image: CGImage, text: String)]) throws -> Int {
+        let clips = Self.rowClips(rows)
+        _ = try store.addCollection(name: name, rows: clips)
+        if panel != nil { reload() }
+        return clips.count
+    }
+
+    /// Adds rows to the end of collection `id` (the next page of a table); returns how many
+    /// rows it holds now.
+    func appendToCollection(_ id: Int64, rows: [(image: CGImage, text: String)]) throws -> Int {
+        let total = try store.appendToCollection(id, rows: Self.rowClips(rows))
+        if panel != nil { reload() }
+        return total
+    }
+
+    func deleteCollection(_ id: Int64) {
+        if let queue, store.get(queue.ids[queue.index])?.collection == id { stopQueue() }
+        store.deleteCollection(id)
+        if panel != nil { reload() }
+    }
+
+    private static func rowClips(_ rows: [(image: CGImage, text: String)]) -> [NewClip] {
+        rows.compactMap { row in
+            var clip = ClipboardIO.imageClip(row.image, source: "Cropmark")
+            clip?.text = row.text
+            return clip
+        }
+    }
+
+    // MARK: - Paste in order
+
+    /// Paste in order from row `from`: it's pasted now, then each ⌘V the person presses in any
+    /// app pastes the next row of its collection, until the last one or Esc. ⌘V and Esc are
+    /// watched with a global key monitor, which (like posting ⌘V) needs Accessibility; it only
+    /// listens, so the keys still reach the app.
+    func startQueue(from id: Int64) {
+        guard let clip = store.get(id), let collection = clip.collection else { return }
+        let rows = store.list(limit: listLimit).filter { $0.collection == collection }.sorted { $0.position < $1.position }
+        let ids = rows.map(\.id)
+        guard let start = ids.firstIndex(of: id) else { return }
+        if live, !AXIsProcessTrusted() {
+            hidePopup()
+            Toast.show("Paste in order needs Accessibility", detail: "Turn on Drawer in System Settings › Privacy & Security › Accessibility, then try again.",
+                       symbol: "hand.raised.fill", duration: 4)
+            Self.askForPostEventAccessOnce()
+            return
+        }
+        stopQueue()
+        queueGeneration += 1
+        let name = store.collections().first { $0.id == collection }?.name ?? "Rows"
+        queue = Queue(ids: ids, index: start, name: name)
+        updateQueueStatus()
+        showQueuePanel()
+        // The harness stops here: it never touches the clipboard or watches keys.
+        guard live else { return hidePopup() }
+        paste(id, plain: false)
+        queueMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let own = event.cgEvent?.getIntegerValueField(.eventSourceUserData) == ClipmarkController.ownEventMark
+            let flags = event.modifierFlags.intersection([.command, .control, .option])
+            let isPaste = flags == .command && (event.keyCode == UInt16(kVK_ANSI_V) || event.charactersIgnoringModifiers?.lowercased() == "v")
+            let isEscape = event.keyCode == UInt16(kVK_Escape)
+            guard !own, isPaste || isEscape else { return }
+            MainActor.assumeIsolated { isPaste ? self?.queuePasted() : self?.stopQueue() }
+        }
+        // The next row goes on once Clipmark's own ⌘V has been read.
+        scheduleQueueNext(after: .milliseconds(60) + Self.queueSettle * 2)
+    }
+
+    private func queuePasted() {
+        guard queue != nil else { return }
+        scheduleQueueNext(after: Self.queueSettle)
+    }
+
+    private func scheduleQueueNext(after delay: Duration) {
+        let generation = queueGeneration
+        Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self, self.queueGeneration == generation else { return }
+            self.queueNext()
+        }
+    }
+
+    /// The next row onto the clipboard; past the last one, paste in order ends.
+    private func queueNext() {
+        guard var q = queue else { return }
+        q.index += 1
+        guard q.index < q.ids.count else { return stopQueue() }
+        queue = q
+        if let clip = store.get(q.ids[q.index]) {
+            do {
+                try ClipboardIO.write(clip, store: store, plain: false, rowsAs: settings.rowsAs)
+                lastChangeCount = NSPasteboard.general.changeCount
+            } catch {
+                NSLog("Clipmark couldn't put the next row on the clipboard: \(error.localizedDescription)")
+            }
+        }
+        updateQueueStatus()
+    }
+
+    func stopQueue() {
+        queue = nil
+        if let queueMonitor { NSEvent.removeMonitor(queueMonitor) }
+        queueMonitor = nil
+        queuePanel?.orderOut(nil)
+        queuePanel = nil
+        updateQueueStatus()
+    }
+
+    var isPastingInOrder: Bool { queue != nil }
+
+    private func updateQueueStatus() {
+        if let queue {
+            queueStatus.collection = queue.name
+            queueStatus.row = queue.index + 1
+            queueStatus.total = queue.ids.count
+        } else {
+            queueStatus.total = 0
+        }
+    }
+
+    /// The panel at the bottom of the screen under the pointer, without taking the focus.
+    private func showQueuePanel() {
+        guard queuePanel == nil else { return }
+        let host = NSHostingView(rootView: PasteInOrderPanel(status: queueStatus, onStop: { [weak self] in self?.stopQueue() }))
+        host.frame = NSRect(origin: .zero, size: PasteInOrderPanel.size)
+        let panel = NSPanel(contentRect: host.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .statusBar
+        panel.isReleasedWhenClosed = false
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        panel.sharingType = sharingType
+        panel.contentView = host
+        if let visible = (NSScreen.underMouse ?? NSScreen.main)?.visibleFrame {
+            panel.setFrameOrigin(NSPoint(x: visible.midX - host.frame.width / 2, y: visible.minY + 24))
+        }
+        panel.orderFrontRegardless()
+        queuePanel = panel
     }
 
     // MARK: - For the debug harness
 
     /// The popup over this store, with a search and a filter already chosen.
+    /// The paste-in-order panel over sample rows, without pasting or watching keys.
+    func showQueueForTesting(from id: Int64) {
+        setEnabled(true)
+        startQueue(from: id)
+    }
+
     func showPopupForTesting(at: CGPoint, query: String?, filter: String?) {
         setEnabled(true)
         showPopup(at: at)
         if let query { model.query = query }
-        if let filter, let f = ClipFilter.fixed.first(where: { $0.title.lowercased() == filter.lowercased() }) { model.filter = f }
+        if let filter, let f = ClipFilter.fixed.first(where: { $0.title.lowercased() == filter.lowercased() }) {
+            model.filter = f
+        } else if let filter, let c = store.collections().first(where: { $0.name.lowercased().hasPrefix(filter.lowercased()) }) {
+            model.filter = .collection(c.id) // --filter invoices: a collection, by the start of its name
+        }
     }
 }
 

@@ -42,6 +42,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         clipmark?.setEnabled(prefs.clipmarkEnabled)
         SettingsWindowController.clipmark = clipmark
+        SplitRowsBridge.collections = { [weak self] in
+            guard let self, self.prefs.clipmarkEnabled, let clipmark = self.clipmark else { return nil }
+            return clipmark.collections()
+        }
+        SplitRowsBridge.deliver = { [weak self] batch in self?.handOverRows(batch) }
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = Brand.menuBarImage()
@@ -122,6 +127,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case .fullPage: capture.start(.fullPage, delay: delay)
         case .lastArea: capture.start(.lastArea, delay: delay)
         case .clipboardHistory: showClipboardHistory()
+        }
+    }
+
+    /// Rows Cropmark split from a table go to Clipmark as a collection (or onto the end of the
+    /// one chosen), and a toast says where to find them.
+    private func handOverRows(_ batch: RowBatch) {
+        Self.handOverRows(batch, to: prefs.clipmarkEnabled ? clipmark : nil,
+                          shortcut: prefs.shortcuts[.clipboardHistory]?.display)
+    }
+
+    static func handOverRows(_ batch: RowBatch, to clipmark: ClipmarkController?, shortcut: String?) {
+        guard let clipmark else {
+            Toast.show("Clipmark is off", detail: "Turn it on in Drawer's Settings › General to keep table rows.", symbol: "info.circle.fill", duration: 3)
+            return
+        }
+        let open = shortcut ?? "the menu bar"
+        let plural = { (n: Int) in n == 1 ? "" : "s" }
+        let sent = batch.rows.count
+        let into = batch.into.flatMap { id in clipmark.collections().first { $0.id == id } }
+        do {
+            if let into {
+                let total = try clipmark.appendToCollection(into.id, rows: batch.rows)
+                Toast.show("Added \(sent) row\(plural(sent)) to “\(into.name)”",
+                           detail: "It has \(total) row\(plural(total)) now · open the history (\(open))",
+                           symbol: "list.bullet.rectangle", duration: 4)
+            } else {
+                let n = try clipmark.addCollection(name: batch.name, rows: batch.rows)
+                Toast.show("Sent \(n) row\(plural(n)) to Clipmark",
+                           detail: "Open the history (\(open)) and choose “\(batch.name)”",
+                           symbol: "list.bullet.rectangle", duration: 4)
+            }
+        } catch {
+            Toast.show("Couldn't keep the rows", detail: error.localizedDescription, symbol: "exclamationmark.triangle.fill", duration: 4)
         }
     }
 
