@@ -5,7 +5,8 @@ use super::text::{Fonts, Weight};
 use egui::{Color32, Pos2, Rect, Vec2};
 
 /// The 12 editor tools. Title, key and icon live only here.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Tool {
     Select,
     Arrow,
@@ -36,6 +37,11 @@ impl Tool {
         Tool::Crop,
         Tool::Ruler,
     ];
+
+    /// The tools Settings offers as the one a new editor starts with: all but Crop and
+    /// Ruler, which act on the whole screenshot rather than mark it up.
+    pub const STARTING: [Tool; 10] =
+        [Tool::Select, Tool::Arrow, Tool::Line, Tool::Box, Tool::Oval, Tool::Pen, Tool::Highlight, Tool::Text, Tool::Step, Tool::Blur];
 
     pub fn title(self) -> &'static str {
         match self {

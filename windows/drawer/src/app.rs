@@ -339,7 +339,8 @@ impl Drawer {
         self.tools.clipmark.restyle();
     }
 
-    /// Rows Cropmark split from a table go to Clipmark as a collection.
+    /// Rows Cropmark split from a table go to Clipmark as a collection, or into its history
+    /// when Settings › Cropmark › Split Rows says not to make one.
     fn hand_over_rows(&mut self) {
         use cropmark::ui::toast::{ToastContent, glyphs};
         for batch in self.tools.cropmark.take_row_batches() {
@@ -350,6 +351,16 @@ impl Drawer {
             let shortcut = self.tools.clipmark.settings().shortcut.map(|s| s.display()).unwrap_or_else(|| "the tray menu".into());
             let plural = |n: usize| if n == 1 { "" } else { "s" };
             let sent = batch.rows.len();
+            if !batch.collection {
+                let toast = match self.tools.clipmark.add_rows_to_history(batch.rows) {
+                    Ok(n) => ToastContent::new(format!("Sent {n} row{} to Clipmark", plural(n)), glyphs::COPY)
+                        .detail(format!("They're at the top of the history ({shortcut})"))
+                        .duration(Duration::from_secs(4)),
+                    Err(e) => ToastContent::new("Couldn't keep the rows", glyphs::WARNING).detail(e),
+                };
+                self.tools.cropmark.toast(toast);
+                continue;
+            }
             let into = batch.into.and_then(|id| self.tools.clipmark.collections().iter().find(|c| c.id == id).map(|c| (id, c.name.clone())));
             let result = match &into {
                 Some((id, _)) => self.tools.clipmark.append_to_collection(*id, batch.rows),
@@ -367,6 +378,26 @@ impl Drawer {
             self.tools.cropmark.toast(toast);
         }
         self.share_collections();
+    }
+
+    /// Clipmark's Edit on an image opens it in Cropmark's editor; the editor's Update Clip
+    /// sends the finished picture back to replace the clip.
+    fn hand_over_image_edits(&mut self) {
+        use cropmark::ui::toast::{ToastContent, glyphs};
+        for (clip, image) in self.tools.clipmark.take_image_edits() {
+            if self.tools.settings.cropmark {
+                self.tools.cropmark.edit_clip(clip, image);
+            } else {
+                self.tools.cropmark.toast(ToastContent::new("Cropmark is off", glyphs::INFO).detail("Turn it on in Settings › General to edit images"));
+            }
+        }
+        for (clip, image) in self.tools.cropmark.take_clip_edits() {
+            let toast = match self.tools.clipmark.replace_image(clip, &image) {
+                Ok(()) => ToastContent::new("Updated the clip", glyphs::COPY).detail("The edited picture is in Clipmark").duration(Duration::from_secs(3)),
+                Err(e) => ToastContent::new("Couldn't update the clip", glyphs::WARNING).detail(e),
+            };
+            self.tools.cropmark.toast(toast);
+        }
     }
 
     /// Tells Cropmark's Split into rows which collections it can add to.
@@ -405,6 +436,7 @@ impl Drawer {
             tool_wake = [self.tools.cropmark.update(el), self.tools.clipmark.update(el)];
             self.take_requests(el);
             self.hand_over_rows();
+            self.hand_over_image_edits();
             if self.events.is_empty() {
                 break;
             }

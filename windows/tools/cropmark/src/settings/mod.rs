@@ -3,7 +3,7 @@
 
 pub mod shortcuts;
 
-use crate::annotations::model::StrokeSize;
+use crate::annotations::model::{StrokeSize, Tool};
 use crate::app::commands::Command;
 use shortcuts::Shortcut;
 use std::collections::BTreeMap;
@@ -48,6 +48,11 @@ pub struct Settings {
     /// command missing from the map has no shortcut (the user removed it).
     pub shortcuts: Option<BTreeMap<Command, Shortcut>>,
     pub annotation_size: StrokeSize,
+    /// The tool a new editor starts with (one of `Tool::STARTING`).
+    pub default_tool: Tool,
+    /// Split Rows sends rows to Clipmark as a collection. Off, they go into the history as
+    /// ordinary clips, first row on top.
+    pub rows_into_collection: bool,
 }
 
 impl Default for Settings {
@@ -59,6 +64,8 @@ impl Default for Settings {
             save_folder: default_save_folder(),
             shortcuts: None,
             annotation_size: StrokeSize::Medium,
+            default_tool: Tool::Box,
+            rows_into_collection: true,
         }
     }
 }
@@ -161,6 +168,21 @@ pub(crate) mod tests {
         assert_eq!(s.shortcut(Command::LastArea), Some(Shortcut { vk: 0x35, mods: 6 }));
         assert_eq!(s.after_capture, AfterCapture::Editor);
         assert!(s.play_sound && !s.close_editor_after_copy);
+        assert_eq!(s.default_tool, Tool::Box);
+        assert!(s.rows_into_collection);
+    }
+
+    #[test]
+    fn an_older_file_gets_the_new_defaults() {
+        let p = tempdir().join("settings.json");
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(&p, r#"{"afterCapture":"copy","playSound":false}"#).unwrap();
+        let s = Settings::load(&p);
+        assert_eq!((s.after_capture, s.default_tool, s.rows_into_collection), (AfterCapture::Copy, Tool::Box, true));
+        let s = Settings { default_tool: Tool::Highlight, rows_into_collection: false, ..s };
+        s.save(&p).unwrap();
+        let back = Settings::load(&p);
+        assert_eq!((back.default_tool, back.rows_into_collection), (Tool::Highlight, false));
     }
 
     #[test]

@@ -85,13 +85,13 @@ pub struct Canvas {
 }
 
 impl Canvas {
-    pub fn new(shot: Screenshot, size: StrokeSize) -> Self {
+    pub fn new(shot: Screenshot, size: StrokeSize, tool: Tool) -> Self {
         Canvas {
             renderer: Renderer::new(shot.image),
             scale: shot.scale.max(1.0),
             state: DocState::default(),
             history: History::default(),
-            tool: Tool::Arrow,
+            tool,
             color: PALETTE[0].1,
             size,
             selected: None,
@@ -574,7 +574,7 @@ pub(crate) mod tests {
 
     pub(crate) fn canvas_sized(w: u32, h: u32, scale: f32) -> Canvas {
         let image = RgbaImage::from_pixel(w, h, image::Rgba([255, 255, 255, 255]));
-        Canvas::new(Screenshot { image, scale }, StrokeSize::Medium)
+        Canvas::new(Screenshot { image, scale }, StrokeSize::Medium, Tool::Arrow)
     }
     pub(crate) fn canvas(scale: f32) -> Canvas {
         canvas_sized(200, 200, scale)

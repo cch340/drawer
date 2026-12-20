@@ -92,6 +92,12 @@ impl Harness {
                     println!("GPU_LOST generation {generation}");
                     self.host.gpu_lost(generation);
                 }
+                AppEvent::EditorMinWidth { window, width } => {
+                    println!("MIN_WIDTH {width}");
+                    if let Some(w) = self.host.winit(window) {
+                        crate::editor::window::apply_min_width(w, width);
+                    }
+                }
                 _ => {}
             }
         }

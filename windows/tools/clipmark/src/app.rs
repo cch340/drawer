@@ -101,6 +101,8 @@ pub struct App {
     menu_actions: HashMap<MenuId, TrayAction>,
     /// For Drawer (`take_requests`).
     requests: Vec<ToolRequest>,
+    /// Images to open in Cropmark's editor (`take_image_edits`).
+    image_edits: Vec<(i64, image::RgbaImage)>,
     /// Harness: quit at this time.
     pub(crate) quit_at: Option<Instant>,
     /// Harness: open the popup at start, at this rect.
@@ -158,6 +160,7 @@ impl App {
             shortcuts_paused: false,
             menu_actions: HashMap::new(),
             requests: Vec::new(),
+            image_edits: Vec::new(),
             quit_at: None,
             open_at_start: None,
             report_window: false,
@@ -433,7 +436,42 @@ impl App {
             }
             ClipEvent::QueueKey(drawer_win::keyhook::HookKey::Escape) | ClipEvent::StopQueue => self.stop_queue(),
             ClipEvent::QueueNext => self.queue_next(),
+            ClipEvent::EditText { id, text } => {
+                if let Err(e) = self.shared.store.update_text(id, &text) {
+                    eprintln!("couldn't change the clip: {e}");
+                }
+                self.reload();
+                self.requests.push(ToolRequest::MenuChanged);
+            }
+            ClipEvent::EditImage(id) => {
+                let image = self.shared.store.image_png(id).and_then(|png| image::load_from_memory(&png).ok()).map(|i| i.to_rgba8());
+                if let Some(image) = image {
+                    self.image_edits.push((id, image));
+                    self.hide_popup(false);
+                }
+            }
+            ClipEvent::DeleteCollection(id) => {
+                let rows: Vec<i64> = self.shared.clips.iter().filter(|c| c.collection == Some(id)).map(|c| c.id).collect();
+                if self.queue.as_ref().is_some_and(|q| q.ids.iter().any(|r| rows.contains(r))) {
+                    self.stop_queue();
+                }
+                self.delete_collection(id);
+                self.requests.push(ToolRequest::MenuChanged);
+            }
         }
+    }
+
+    /// Images to open in Cropmark's editor (clip id and picture), asked for since the last
+    /// call. Drawer passes them on; the edited picture comes back through `replace_image`.
+    pub fn take_image_edits(&mut self) -> Vec<(i64, image::RgbaImage)> {
+        std::mem::take(&mut self.image_edits)
+    }
+
+    /// The picture edited in Cropmark's editor replaces image clip `id`.
+    pub fn replace_image(&mut self, id: i64, image: &image::RgbaImage) -> Result<(), String> {
+        self.shared.store.update_image(id, image)?;
+        self.reload();
+        Ok(())
     }
 
     /// Paste in order from row `from`: pastes it now, then each Ctrl+V the person presses
@@ -519,6 +557,17 @@ impl App {
         let clips = row_clips(&rows);
         self.shared.store.add_collection(name, &clips)?;
         self.reload();
+        self.requests.push(ToolRequest::MenuChanged);
+        Ok(clips.len())
+    }
+
+    /// Keeps the rows Cropmark split from a table as ordinary clips in the history (when
+    /// Settings › Cropmark › Split Rows says not to make a collection), the first row on top.
+    /// A row the history already has moves up instead. Returns how many were sent.
+    pub fn add_rows_to_history(&mut self, rows: Vec<(image::RgbaImage, String)>) -> Result<usize, String> {
+        let clips = row_clips(&rows);
+        self.shared.store.add_rows(&clips)?;
+        self.prune();
         self.requests.push(ToolRequest::MenuChanged);
         Ok(clips.len())
     }
@@ -810,6 +859,9 @@ impl ApplicationHandler<ClipEvent> for App {
                             f => f,
                         };
                         popup.set_filter(filter);
+                    }
+                    if std::env::args().any(|a| a == "--edit") {
+                        popup.edit_soon();
                     }
                     self.host.request_repaint(id);
                 }

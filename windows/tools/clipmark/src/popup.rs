@@ -1,18 +1,22 @@
-//! The history popup: a search box and filter chips, the matching clips (grouped into
-//! Pinned, Today, Yesterday and Earlier while nothing is typed), a preview of the selected
-//! one, and the keys as keycaps.
+//! The history popup, in two panes. On the left: the search box, the filter chips, a row of
+//! chips for the collections of table rows from Cropmark, and the matching clips (grouped into
+//! Pinned, Today, Yesterday and Earlier while nothing is typed). On the right: the selected
+//! clip, large, with where it came from, buttons for what can be done with it, and the keys.
 //!
-//! The search box always has the focus, so typing searches at once. Keys:
+//! The search box has the focus, so typing searches at once. Keys:
 //! - Up/Down, Page Up/Page Down: move the selection
 //! - Tab, Shift+Tab: the next or previous filter (All, Text, Images, Files, Links, Pinned, then
-//!   each collection of table rows from Cropmark)
+//!   each collection)
 //! - In a collection: Alt+Up/Alt+Down move the row; Ctrl+Enter pastes in order from it
 //! - Enter: paste (with formatting, if it was copied with some); Shift+Enter: paste as plain text
 //! - Ctrl+1 to Ctrl+9: paste that row
+//! - Ctrl+E: edit (text in place; an image in Cropmark's editor); Ctrl+S saves, Esc cancels
 //! - Ctrl+P: pin or unpin; Shift+Delete: delete
 //! - Esc: close
 //!
-//! Clicking a row selects it; double-clicking pastes it. The popup hides when it loses focus.
+//! Collections never mix with the history: choosing a collection's chip lists its rows, and
+//! right-clicking the chip offers Paste in order and Delete. Clicking a row selects it;
+//! double-clicking pastes it. The popup hides when it loses focus.
 
 use crate::events::ClipEvent;
 use crate::host::{ClipCtx, Clipmark, UiWindow};
@@ -26,13 +30,16 @@ use std::collections::HashMap;
 use winit::event::WindowEvent;
 
 /// The popup's size in points.
-pub const SIZE: (f32, f32) = (600.0, 700.0);
-const ROW_H: f32 = 52.0;
-/// Rows under the Images filter: room for a wide thumbnail.
-const IMAGE_ROW_H: f32 = 64.0;
+pub const SIZE: (f32, f32) = (920.0, 620.0);
+/// The list pane's width; the preview pane takes the rest.
+const LIST_W: f32 = 380.0;
+const ROW_H: f32 = 40.0;
+/// Rows under the Images filter and in a collection: room for a wide thumbnail.
+const IMAGE_ROW_H: f32 = 56.0;
 const HEADER_H: f32 = 28.0;
-const PREVIEW_H: f32 = 140.0;
-const FOOTER_H: f32 = 36.0;
+const FOOTER_H: f32 = 28.0;
+/// The largest side of a preview image's texture (a tall capture is shown scaled down).
+const PREVIEW_MAX: u32 = 2048;
 /// Rows a Page Up or Page Down moves.
 const PAGE: usize = 8;
 
@@ -46,6 +53,11 @@ mod glyph {
     pub const PATH: char = '\u{E8B7}';
     pub const FILES: char = '\u{E8A5}';
     pub const IMAGE: char = '\u{EB9F}';
+    pub const ROWS: char = '\u{E8A9}';
+    pub const EDIT: char = '\u{E70F}';
+    pub const DELETE: char = '\u{E74D}';
+    pub const PASTE: char = '\u{E77F}';
+    pub const SAVE: char = '\u{E74E}';
 }
 
 /// The filter chips under the search box. Each adds a `type:` or `is:` term to the search,
@@ -144,6 +156,14 @@ pub struct Popup {
     dark: bool,
     /// The collections (id, name, rows), as of this frame.
     collections: Vec<(i64, String, usize)>,
+    /// The selected image, larger than its thumbnail, for the preview pane.
+    previews: HashMap<i64, Option<TextureHandle>>,
+    /// Text being edited: the clip's id and the text so far.
+    editing: Option<(i64, String)>,
+    /// The editor should take the focus on the next frame.
+    focus_editor: bool,
+    /// Start editing the selected clip on the next frame (the harness, `--edit`).
+    edit_soon: bool,
 }
 
 impl Default for Popup {
@@ -168,6 +188,10 @@ impl Popup {
             thumbs: HashMap::new(),
             dark: drawer_shell::theme::dark_mode(),
             collections: Vec::new(),
+            previews: HashMap::new(),
+            editing: None,
+            focus_editor: false,
+            edit_soon: false,
         }
     }
 
@@ -180,11 +204,40 @@ impl Popup {
         self.selected_id = None;
         self.scroll_offset = 0.0;
         self.reveal = true;
+        self.editing = None;
+        self.previews.clear();
+    }
+
+    /// Starts editing the selected clip: text here, an image in Cropmark's editor. Files can't
+    /// be edited.
+    fn start_edit(&mut self, clip: &Clip, events: &mut Vec<ClipEvent>) {
+        match clip.kind {
+            Kind::Text => {
+                self.editing = Some((clip.id, clip.text.clone()));
+                self.focus_editor = true;
+            }
+            Kind::Image => events.push(ClipEvent::EditImage(clip.id)),
+            Kind::Files => {}
+        }
+    }
+
+    /// Saves the text being edited (an empty text isn't saved).
+    fn save_edit(&mut self, events: &mut Vec<ClipEvent>) {
+        if let Some((id, text)) = self.editing.take()
+            && !text.trim().is_empty()
+        {
+            events.push(ClipEvent::EditText { id, text });
+        }
     }
 
     /// Starts with this search (the harness).
     pub fn set_query(&mut self, query: &str) {
         self.query = query.to_string();
+    }
+
+    /// Opens editing the selected clip (the harness).
+    pub fn edit_soon(&mut self) {
+        self.edit_soon = true;
     }
 
     /// Starts with this filter (the harness).
@@ -234,27 +287,36 @@ impl Popup {
         }
         let query_changed = self.matched.as_ref().is_none_or(|(q, _)| *q != key);
         let mut matches = search(clips, &Query { fuzzy, ..Query::parse(&text) });
-        // A collection lists its rows in order; elsewhere collections show only when searched for.
+        // A collection lists its rows in order; the history never lists collection rows.
         let typed = !self.query.trim().is_empty();
         let only = self.in_collection();
-        matches.retain(|i| match only {
-            Some(id) => clips[*i].collection == Some(id),
-            None => typed || clips[*i].collection.is_none(),
-        });
+        matches.retain(|i| clips[*i].collection == only);
         if only.is_some() && !typed {
             matches.sort_by_key(|i| clips[*i].position);
         }
         self.matches = matches;
         let text = key;
         self.matched = Some((text, revision));
-        // A new search starts at the best match; a reload keeps the same clip selected.
+        // A new search starts at the best match (the newest unpinned clip while nothing is
+        // typed); a reload keeps the same clip selected.
+        let start = self.start_row(clips);
         self.selected = match self.selected_id {
-            Some(id) if !query_changed => self.matches.iter().position(|i| clips[*i].id == id).unwrap_or(0),
-            _ => 0,
+            Some(id) if !query_changed => self.matches.iter().position(|i| clips[*i].id == id).unwrap_or(start),
+            _ => start,
         };
         self.selected_id = self.selected_clip(clips).map(|c| c.id);
         self.items = self.lay_out(clips, local_day_start(now_ms()));
         self.reveal = true;
+    }
+
+    /// The row selected when the list opens or the search changes. Pinned clips are listed
+    /// first, but what's wanted is usually the latest copy, so while nothing is typed the first
+    /// unpinned clip is selected (the first row when every clip is pinned, or in a collection).
+    fn start_row(&self, clips: &[Clip]) -> usize {
+        if !self.query.trim().is_empty() || self.in_collection().is_some() {
+            return 0;
+        }
+        self.matches.iter().position(|i| !clips[*i].pinned).unwrap_or(0)
     }
 
     /// The lines of the list: with a heading before each group while nothing is typed (a
@@ -298,6 +360,21 @@ impl Popup {
     /// Handles the popup's keys. Runs before the search box sees them.
     fn keys(&mut self, ctx: &egui::Context, clips: &[Clip], events: &mut Vec<ClipEvent>) {
         let consume = |mods: Modifiers, key: Key| ctx.input_mut(|i| i.consume_key(mods, key));
+        // While text is edited, the keys are the editor's, but for saving and cancelling.
+        if self.editing.is_some() {
+            if consume(Modifiers::NONE, Key::Escape) {
+                self.editing = None;
+            } else if consume(Modifiers::CTRL, Key::S) || consume(Modifiers::CTRL, Key::Enter) {
+                self.save_edit(events);
+            }
+            return;
+        }
+        if consume(Modifiers::CTRL, Key::E)
+            && let Some(clip) = self.selected_clip(clips).cloned()
+        {
+            self.start_edit(&clip, events);
+            return;
+        }
         if consume(Modifiers::NONE, Key::Escape) {
             events.push(ClipEvent::HidePopup { refocus: true });
             return;
@@ -374,6 +451,28 @@ impl Popup {
             })
             .clone()
     }
+
+    /// Image clip `id` for the preview pane: the whole picture, scaled down to `PREVIEW_MAX`
+    /// at most. Only the last few are kept.
+    fn preview_image(&mut self, ctx: &egui::Context, store: &crate::store::Store, id: i64) -> Option<TextureHandle> {
+        if !self.previews.contains_key(&id) && self.previews.len() >= 6 {
+            self.previews.clear();
+        }
+        self.previews
+            .entry(id)
+            .or_insert_with(|| {
+                let png = store.image_png(id)?;
+                let mut img = image::load_from_memory(&png).ok()?.to_rgba8();
+                let (w, h) = img.dimensions();
+                if w.max(h) > PREVIEW_MAX {
+                    let scale = PREVIEW_MAX as f32 / w.max(h) as f32;
+                    img = image::imageops::thumbnail(&img, ((w as f32 * scale) as u32).max(1), ((h as f32 * scale) as u32).max(1));
+                }
+                let color = egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
+                Some(ctx.load_texture(format!("preview {id}"), color, egui::TextureOptions::LINEAR))
+            })
+            .clone()
+    }
 }
 
 fn glyph_for(clip: &Clip) -> char {
@@ -388,22 +487,6 @@ fn glyph_for(clip: &Clip) -> char {
             TextKind::Plain => glyph::TEXT,
         },
     }
-}
-
-/// "Chrome · 5 min · pasted 3×", without the parts that are unknown.
-fn info_line(clip: &Clip, now: i64) -> String {
-    let mut parts = Vec::new();
-    if !clip.source.is_empty() {
-        parts.push(source_line(clip));
-    }
-    parts.push(age(now, clip.used));
-    if clip.formatted {
-        parts.push("formatted".into());
-    }
-    if clip.uses > 0 {
-        parts.push(format!("pasted {}×", clip.uses));
-    }
-    parts.join(" · ")
 }
 
 /// Text laid out on one line, cut with "…" to fit `width`.
@@ -445,19 +528,36 @@ impl UiWindow<Clipmark> for Popup {
         self.keys(&ctx, &app.shared.clips, app.events);
         let revision = app.shared.revision;
         self.rematch(&app.shared.clips, revision, app.shared.settings.fuzzy_search);
+        if std::mem::take(&mut self.edit_soon)
+            && let Some(clip) = self.selected_clip(&app.shared.clips).cloned()
+        {
+            self.start_edit(&clip, app.events);
+        }
+        // Editing follows the selection: choosing another clip drops the edit.
+        if self.editing.as_ref().is_some_and(|(id, _)| Some(*id) != self.selected_id) {
+            self.editing = None;
+        }
 
         let p = palette(ui);
-        let frame = egui::Frame::new().fill(p.popup).inner_margin(egui::Margin { left: 12, right: 12, top: 12, bottom: 0 });
-        egui::CentralPanel::default().frame(frame).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 10.0;
-            self.search_box(ui, p, app.shared.clips.len());
-            self.chips(ui);
-            let list_h = (ui.available_height() - PREVIEW_H - FOOTER_H - 20.0).max(ROW_H * 2.0);
-            ui.spacing_mut().item_spacing.y = 0.0;
-            self.list(ui, app, list_h, p);
-            ui.add_space(8.0);
-            self.preview(ui, app, p);
-            self.footer(ui, p);
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(p.popup)).show(ui, |ui| {
+            let full = ui.max_rect();
+            let left = Rect::from_min_max(full.min, pos2(full.left() + LIST_W, full.bottom()));
+            let right = Rect::from_min_max(pos2(left.right(), full.top()), full.max);
+            ui.painter().rect_filled(right, 0.0, p.card);
+            ui.painter().line_segment([left.right_top(), left.right_bottom()], Stroke::new(1.0, p.card_border));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(left.shrink(12.0)), |ui| {
+                ui.spacing_mut().item_spacing.y = 8.0;
+                self.search_box(ui, p, app.shared.clips.iter().filter(|c| c.collection.is_none()).count());
+                self.chips(ui);
+                self.collection_chips(ui, &app.shared.clips, app.events, p);
+                ui.add_space(2.0);
+                let list_h = ui.available_height().max(ROW_H * 2.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                self.list(ui, app, list_h, p);
+            });
+            ui.scope_builder(egui::UiBuilder::new().max_rect(right.shrink2(vec2(22.0, 18.0))), |ui| {
+                self.detail(ui, app, p);
+            });
         });
     }
 
@@ -480,6 +580,7 @@ impl UiWindow<Clipmark> for Popup {
 
     fn gpu_reset(&mut self) {
         self.thumbs.clear();
+        self.previews.clear();
     }
 }
 
@@ -492,14 +593,11 @@ impl Popup {
         let line = Rect::from_min_max(pos2(rect.left() + 1.0, rect.bottom() - 2.0), pos2(rect.right() - 1.0, rect.bottom()));
         painter.rect_filled(line, egui::CornerRadius { nw: 0, ne: 0, sw: 8, se: 8 }, accent());
         painter.text(pos2(rect.left() + 20.0, rect.center().y), Align2::CENTER_CENTER, glyph::SEARCH.to_string(), icon_font(16.0), p.text_secondary);
-        let count = match total {
-            1 => "1 clip".to_string(),
-            n => format!("{n} clips"),
-        };
-        let count = one_line(painter, &count, FontId::proportional(12.0), p.text_secondary, 120.0);
+        let count = one_line(painter, &total.to_string(), FontId::proportional(12.0), p.text_secondary, 120.0);
         let count_w = count.size().x;
         painter.galley(pos2(rect.right() - 12.0 - count_w, rect.center().y - count.size().y / 2.0), count, p.text_secondary);
         let field = Rect::from_min_max(pos2(rect.left() + 38.0, rect.top() + 8.0), pos2(rect.right() - 24.0 - count_w, rect.bottom() - 8.0));
+        let editing = self.editing.is_some();
         ui.scope_builder(egui::UiBuilder::new().max_rect(field), |ui| {
             let edit = egui::TextEdit::singleline(&mut self.query)
                 .id(egui::Id::unique("clipmark search"))
@@ -508,27 +606,62 @@ impl Popup {
                 .font(FontId::proportional(15.0))
                 .desired_width(f32::INFINITY);
             let response = ui.add(edit);
-            if !response.has_focus() {
+            if !editing && !response.has_focus() {
                 response.request_focus();
             }
         });
     }
 
+    /// All, Text, Images, Files, Links, Pinned.
     fn chips(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-            for f in self.filters() {
-                let label = match f {
-                    Filter::Collection(id) => {
-                        let (_, name, rows) = self.collections.iter().find(|(c, _, _)| *c == id).cloned().unwrap_or_default();
-                        let name: String = if name.chars().count() > 22 { format!("{}…", name.chars().take(21).collect::<String>()) } else { name };
-                        format!("{name} · {rows}")
-                    }
-                    _ => f.title().to_string(),
-                };
-                if chip(ui, &label, self.filter == f).clicked() {
+            for f in Filter::ALL {
+                if chip(ui, f.title(), self.filter == f).clicked() {
                     self.filter = f;
+                    self.editing = None;
                 }
+            }
+        });
+    }
+
+    /// One chip per collection, on a row of their own: choosing one lists its rows;
+    /// right-clicking it offers Paste in order and Delete.
+    fn collection_chips(&mut self, ui: &mut egui::Ui, clips: &[Clip], events: &mut Vec<ClipEvent>, p: &Palette) {
+        if self.collections.is_empty() {
+            return;
+        }
+        let collections = self.collections.clone();
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            ui.label(egui::RichText::new(glyph::ROWS.to_string()).font(icon_font(14.0)).color(p.text_secondary)).on_hover_text("Collections: table rows from Cropmark");
+            for (id, name, rows) in collections {
+                let short: String = if name.chars().count() > 22 { format!("{}…", name.chars().take(21).collect::<String>()) } else { name.clone() };
+                let f = Filter::Collection(id);
+                let response = chip(ui, &format!("{short} · {rows}"), self.filter == f).on_hover_text(format!("{name}: {rows} row{} · right-click for more", if rows == 1 { "" } else { "s" }));
+                if response.clicked() {
+                    self.filter = f;
+                    self.editing = None;
+                }
+                response.context_menu(|ui| {
+                    ui.set_min_width(220.0);
+                    let first = clips.iter().filter(|c| c.collection == Some(id)).min_by_key(|c| c.position).map(|c| c.id);
+                    if ui.add_enabled(first.is_some(), egui::Button::new("Paste in order from row 1")).clicked()
+                        && let Some(from) = first
+                    {
+                        events.push(ClipEvent::StartQueue { from });
+                        ui.close();
+                    }
+                    ui.separator();
+                    let delete = egui::RichText::new(format!("Delete “{short}” and its {rows} row{}", if rows == 1 { "" } else { "s" })).color(Color32::from_rgb(0xC4, 0x2B, 0x1C));
+                    if ui.button(delete).clicked() {
+                        events.push(ClipEvent::DeleteCollection(id));
+                        if self.filter == f {
+                            self.filter = Filter::All;
+                        }
+                        ui.close();
+                    }
+                });
             }
         });
     }
@@ -580,12 +713,12 @@ impl Popup {
                 let rect = Rect::from_min_size(origin + vec2(0.0, top), vec2(width, h));
                 match item {
                     Item::Header(title) => {
-                        ui.painter().text(pos2(rect.left() + 10.0, rect.bottom() - 9.0), Align2::LEFT_BOTTOM, title, FontId::new(12.0, egui::FontFamily::Name(drawer_shell::theme::SEMIBOLD_FAMILY.into())), p.text_secondary);
+                        ui.painter().text(pos2(rect.left() + 10.0, rect.bottom() - 8.0), Align2::LEFT_BOTTOM, title.to_uppercase(), FontId::new(11.0, egui::FontFamily::Name(drawer_shell::theme::SEMIBOLD_FAMILY.into())), p.text_secondary);
                     }
                     Item::Row(pos) => {
                         let clip = app.shared.clips[self.matches[pos]].clone();
                         let response = ui.interact(rect, ui.scope_id().with(("row", clip.id)), Sense::click());
-                        let thumb = if clip.kind == Kind::Image { self.thumb(&ctx, &app.shared.store, clip.id) } else { None };
+                        let thumb = if clip.kind == Kind::Image && self.wide() { self.thumb(&ctx, &app.shared.store, clip.id) } else { None };
                         self.paint_row(ui, rect, &clip, pos, now, response.hovered(), p, thumb.as_ref());
                         if response.double_clicked() {
                             pasted = Some(clip.id);
@@ -607,6 +740,8 @@ impl Popup {
         }
     }
 
+    /// One line of the list: the kind's icon (or the color, or a wide thumbnail), the title,
+    /// and on the right Ctrl+N when selected or pointed at (else how long ago), and the pin.
     #[expect(clippy::too_many_arguments, reason = "one row's drawing needs all of it")]
     fn paint_row(&self, ui: &egui::Ui, rect: Rect, clip: &Clip, pos: usize, now: i64, hovered: bool, p: &Palette, thumb: Option<&TextureHandle>) {
         let painter = ui.painter_at(rect);
@@ -618,150 +753,267 @@ impl Popup {
         } else if hovered {
             painter.rect_filled(inner, 6.0, p.hover);
         }
-        // The lead: a tile with the kind's icon, the color itself, or the image.
         let wide = self.wide();
-        let lead_size = if wide { vec2(80.0, 45.0) } else { vec2(36.0, 36.0) };
+        let lead_size = if wide { vec2(72.0, 40.0) } else { vec2(18.0, 18.0) };
         let lead = Rect::from_min_size(pos2(inner.left() + 10.0, inner.center().y - lead_size.y / 2.0), lead_size);
         match (clip.text_kind(), thumb) {
             (_, Some(tex)) => {
                 let uv = cover_uv(tex.size_vec2(), lead.size());
-                let mesh_rect = lead;
-                painter.add(egui::Shape::Rect(egui::epaint::RectShape::filled(mesh_rect, 6.0, Color32::WHITE).with_texture(tex.id(), uv)));
-                if selected && wide {
-                    painter.rect_stroke(lead.expand(1.0), 7.0, Stroke::new(2.0, a), StrokeKind::Outside);
+                painter.add(egui::Shape::Rect(egui::epaint::RectShape::filled(lead, 5.0, Color32::WHITE).with_texture(tex.id(), uv)));
+                if selected {
+                    painter.rect_stroke(lead.expand(1.0), 6.0, Stroke::new(2.0, a), StrokeKind::Outside);
                 }
             }
             (TextKind::Color([r, g, b]), _) => {
-                painter.rect(lead, 8.0, Color32::from_rgb(r, g, b), Stroke::new(1.0, p.card_border), StrokeKind::Inside);
+                painter.rect(lead.shrink(2.0), 4.0, Color32::from_rgb(r, g, b), Stroke::new(1.0, p.card_border), StrokeKind::Inside);
             }
             _ => {
-                let tile = if selected { accent_soft(a, true) } else { p.tile };
-                painter.rect_filled(lead, 8.0, tile);
-                painter.text(lead.center(), Align2::CENTER_CENTER, glyph_for(clip).to_string(), icon_font(18.0), if selected { a } else { p.text_secondary });
+                painter.text(lead.center(), Align2::CENTER_CENTER, glyph_for(clip).to_string(), icon_font(15.0), if selected { a } else { p.text_secondary });
             }
         }
-        // Right side: the pin, and Ctrl+N for the first nine.
+        // Right side: Ctrl+N (selected or pointed at) or the age; then the pin.
         let mut right = inner.right() - 10.0;
-        if pos < 9 {
-            let text = format!("Ctrl {}", pos + 1);
-            let g = one_line(&painter, &text, FontId::proportional(11.0), p.text_secondary, 80.0);
-            let cap = Rect::from_min_size(pos2(right - g.size().x - 12.0, inner.center().y - 10.0), vec2(g.size().x + 12.0, 20.0));
-            painter.rect(cap, 4.0, p.keycap, Stroke::new(1.0, p.keycap_border), StrokeKind::Inside);
-            painter.galley(cap.center() - g.size() / 2.0, g, p.text_secondary);
-            right = cap.left() - 8.0;
+        let (text, cap) = if (selected || hovered) && pos < 9 {
+            (format!("Ctrl {}", pos + 1), true)
+        } else if clip.collection.is_some() {
+            (format!("Row {}", clip.position + 1), false)
+        } else {
+            (short_age(now, clip.used), false)
+        };
+        let g = one_line(&painter, &text, FontId::proportional(11.5), p.text_secondary, 90.0);
+        if cap {
+            let r = Rect::from_min_size(pos2(right - g.size().x - 12.0, inner.center().y - 10.0), vec2(g.size().x + 12.0, 20.0));
+            painter.rect(r, 4.0, p.keycap, Stroke::new(1.0, p.keycap_border), StrokeKind::Inside);
+            painter.galley(r.center() - g.size() / 2.0, g, p.text_secondary);
+            right = r.left() - 8.0;
+        } else {
+            let w = g.size().x;
+            painter.galley(pos2(right - w, inner.center().y - g.size().y / 2.0), g, p.text_secondary);
+            right -= w + 8.0;
         }
         if clip.pinned {
-            painter.text(pos2(right - 8.0, inner.center().y), Align2::CENTER_CENTER, glyph::PIN.to_string(), icon_font(14.0), a);
-            right -= 24.0;
+            painter.text(pos2(right - 7.0, inner.center().y), Align2::CENTER_CENTER, glyph::PIN.to_string(), icon_font(13.0), a);
+            right -= 22.0;
         }
-        let x = lead.right() + 12.0;
+        let x = lead.right() + 10.0;
         let width = (right - x).max(20.0);
-        let title_font = if selected { FontId::new(14.0, egui::FontFamily::Name(drawer_shell::theme::SEMIBOLD_FAMILY.into())) } else { FontId::proportional(14.0) };
+        let font = if selected { FontId::new(13.5, egui::FontFamily::Name(drawer_shell::theme::SEMIBOLD_FAMILY.into())) } else { FontId::proportional(13.5) };
         let mono = clip.kind == Kind::Text && clip.text_kind() == TextKind::Plain && looks_like_code(&clip.text);
-        let title_font = if mono && !selected { FontId::monospace(13.0) } else { title_font };
-        let title = one_line(&painter, &clip.title(200), title_font, p.text, width);
-        let info = match clip.collection {
-            Some(id) => format!("Row {} · {}", clip.position + 1, self.collection_name(id)),
-            None => info_line(clip, now),
-        };
-        let info = one_line(&painter, &info, FontId::proportional(12.0), p.text_secondary, width);
-        let block = title.size().y + 2.0 + info.size().y;
-        let top = inner.center().y - block / 2.0;
-        painter.galley(pos2(x, top), title, p.text);
-        painter.galley(pos2(x, top + block - info.size().y), info, p.text_secondary);
+        let font = if mono && !selected { FontId::monospace(12.5) } else { font };
+        let title = one_line(&painter, &clip.title(200), font, p.text, width);
+        painter.galley(pos2(x, inner.center().y - title.size().y / 2.0), title, p.text);
     }
 
-    /// The selected clip, larger: its text (and whether it's formatted), its image, its color.
-    fn preview(&mut self, ui: &mut egui::Ui, app: &mut ClipCtx<'_>, p: &Palette) {
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), PREVIEW_H), Sense::hover());
-        let painter = ui.painter_at(rect.expand(1.0));
-        painter.rect(rect, 8.0, p.card, Stroke::new(1.0, p.card_border), StrokeKind::Inside);
-        let Some(clip) = self.selected_clip(&app.shared.clips).cloned() else { return };
-        let inner = rect.shrink2(vec2(14.0, 12.0));
+    /// The preview pane: the selected clip's header, the clip itself (or the text being
+    /// edited), where it came from, the buttons, and the keys.
+    fn detail(&mut self, ui: &mut egui::Ui, app: &mut ClipCtx<'_>, p: &Palette) {
+        let Some(clip) = self.selected_clip(&app.shared.clips).cloned() else {
+            let rect = ui.max_rect();
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, "Nothing selected", FontId::proportional(14.0), p.text_secondary);
+            return;
+        };
         let a = accent();
+        let area = ui.max_rect();
+        // Header: a tile with the kind's icon, the title, what it is; the pin on the right.
+        let tile = Rect::from_min_size(area.min, vec2(38.0, 38.0));
+        let painter = ui.painter();
+        painter.rect_filled(tile, 9.0, accent_soft(a, self.dark));
+        painter.text(tile.center(), Align2::CENTER_CENTER, glyph_for(&clip).to_string(), icon_font(18.0), a);
+        let mut title_right = area.right();
+        if clip.pinned {
+            painter.text(pos2(area.right() - 8.0, tile.center().y), Align2::CENTER_CENTER, glyph::PIN.to_string(), icon_font(16.0), a);
+            title_right -= 28.0;
+        }
+        let x = tile.right() + 12.0;
+        let title = one_line(painter, &clip.title(120), FontId::new(16.0, egui::FontFamily::Name(drawer_shell::theme::SEMIBOLD_FAMILY.into())), p.text, title_right - x);
+        let meta = one_line(painter, &what_it_is(&clip), FontId::proportional(12.0), p.text_secondary, title_right - x);
+        painter.galley(pos2(x, tile.top() - 1.0), title, p.text);
+        painter.galley(pos2(x, tile.bottom() - meta.size().y + 1.0), meta, p.text_secondary);
+
+        // From the bottom up: the keys, the buttons, the details; the clip takes the rest.
+        let footer = Rect::from_min_max(pos2(area.left(), area.bottom() - FOOTER_H), area.max);
+        let buttons = Rect::from_min_max(pos2(area.left(), footer.top() - 10.0 - 34.0), pos2(area.right(), footer.top() - 10.0));
+        let details = self.details(&clip, app);
+        let details_h = details.len() as f32 * 20.0;
+        let details_rect = Rect::from_min_max(pos2(area.left(), buttons.top() - 14.0 - details_h), pos2(area.right(), buttons.top() - 14.0));
+        let body = Rect::from_min_max(pos2(area.left(), tile.bottom() + 14.0), pos2(area.right(), details_rect.top() - 14.0));
+
+        self.body(ui, body, &clip, app, p);
+        let painter = ui.painter();
+        for (i, (k, v)) in details.iter().enumerate() {
+            let y = details_rect.top() + i as f32 * 20.0;
+            painter.text(pos2(area.left(), y), Align2::LEFT_TOP, k, FontId::proportional(12.0), p.text_secondary);
+            let v = one_line(painter, v, FontId::proportional(12.5), p.text, area.width() - 96.0);
+            painter.galley(pos2(area.left() + 96.0, y), v, p.text);
+        }
+        ui.scope_builder(egui::UiBuilder::new().max_rect(buttons).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            self.buttons(ui, &clip, app.events);
+        });
+        self.footer(ui, footer, &clip, p);
+    }
+
+    /// The clip itself, as large as fits: text (or the editor), the image, the files, the color.
+    fn body(&mut self, ui: &mut egui::Ui, rect: Rect, clip: &Clip, app: &mut ClipCtx<'_>, p: &Palette) {
+        let a = accent();
+        let editing = self.editing.as_ref().is_some_and(|(id, _)| *id == clip.id);
+        let border = if editing { Stroke::new(2.0, a) } else { Stroke::new(1.0, p.card_border) };
+        ui.painter().rect(rect, 10.0, p.popup, border, StrokeKind::Inside);
+        let inner = rect.shrink(14.0);
+        let mono = clip.kind == Kind::Text && looks_like_code(&clip.text);
+        let font = if mono { FontId::monospace(13.0) } else { FontId::proportional(14.0) };
+        if editing {
+            let focus = std::mem::take(&mut self.focus_editor);
+            let Some((_, text)) = &mut self.editing else { return };
+            ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
+                egui::ScrollArea::vertical().id_salt("edit").auto_shrink([false, false]).show(ui, |ui| {
+                    let response = ui.add(
+                        egui::TextEdit::multiline(text)
+                            .id(egui::Id::unique("clipmark edit"))
+                            .font(font.clone())
+                            .frame(egui::Frame::NONE)
+                            .desired_width(f32::INFINITY)
+                            .desired_rows(12)
+                            .lock_focus(true),
+                    );
+                    if focus {
+                        response.request_focus();
+                    }
+                });
+            });
+            return;
+        }
         match clip.kind {
             Kind::Image => {
                 let ctx = ui.ctx().clone();
-                let mut text_left = inner.left();
-                if let Some(tex) = self.thumb(&ctx, &app.shared.store, clip.id) {
-                    let size = fit(tex.size_vec2(), vec2(inner.width() * 0.55, inner.height()));
-                    let r = Rect::from_min_size(inner.left_top(), size);
-                    painter.add(egui::Shape::Rect(egui::epaint::RectShape::filled(r, 6.0, Color32::WHITE).with_texture(tex.id(), Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)))));
-                    text_left = r.right() + 14.0;
+                let has_text = !clip.text.trim().is_empty();
+                let text_h = if has_text { 44.0 } else { 0.0 };
+                let room = Rect::from_min_max(inner.min, pos2(inner.right(), inner.bottom() - text_h));
+                if let Some(tex) = self.preview_image(&ctx, &app.shared.store, clip.id) {
+                    let size = fit(tex.size_vec2(), room.size());
+                    let r = Rect::from_center_size(room.center(), size);
+                    ui.painter().add(egui::Shape::Rect(egui::epaint::RectShape::filled(r, 4.0, Color32::WHITE).with_texture(tex.id(), Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)))));
                 }
-                let x = text_left;
-                painter.text(pos2(x, inner.top()), Align2::LEFT_TOP, format!("{} × {} px", clip.width, clip.height), FontId::new(14.0, egui::FontFamily::Name(drawer_shell::theme::SEMIBOLD_FAMILY.into())), p.text);
-                let mut y = inner.top() + 24.0;
-                let row_text = clip.text.split('\t').map(str::trim).filter(|c| !c.is_empty()).collect::<Vec<_>>().join(" · ");
-                let lines = if clip.collection.is_some() { vec![row_text] } else { vec![source_line(&clip), format!("Copied {}", age(now_ms(), clip.created))] };
-                for line in lines {
-                    if !line.is_empty() {
-                        let g = one_line(&painter, &line, FontId::proportional(12.0), p.text_secondary, inner.right() - x);
-                        painter.galley(pos2(x, y), g, p.text_secondary);
-                        y += 18.0;
-                    }
+                if has_text {
+                    let row = clip.text.split('\t').map(str::trim).filter(|c| !c.is_empty()).collect::<Vec<_>>().join("  ·  ");
+                    let mut job = egui::text::LayoutJob::single_section(row, egui::TextFormat::simple(FontId::proportional(13.0), p.text));
+                    job.wrap = egui::text::TextWrapping { max_width: inner.width(), max_rows: 2, break_anywhere: false, overflow_character: Some('…') };
+                    let g = ui.painter().layout_job(job);
+                    ui.painter().galley(pos2(inner.left(), inner.bottom() - g.size().y), g, p.text);
                 }
-                let note = if clip.text.trim().is_empty() {
-                    "Enter pastes the image"
-                } else {
-                    match app.shared.settings.rows_as {
-                        crate::settings::RowsAs::Image => "Enter pastes the image · Shift+Enter its text",
-                        crate::settings::RowsAs::Text => "Enter pastes its text (Settings › Clipmark)",
-                        crate::settings::RowsAs::Both => "Enter pastes the image and its text",
-                    }
-                };
-                let note = one_line(&painter, note, FontId::proportional(12.0), p.text_secondary, inner.right() - x);
-                painter.galley(pos2(x, inner.bottom() - note.size().y), note, p.text_secondary);
             }
-            Kind::Text | Kind::Files => {
-                // A header: where it's from and how long, and a Formatted tag.
-                let header = match clip.kind {
-                    Kind::Files => format!("{} · {} files", source_line(&clip), clip.files().len()),
-                    _ => format!("{} · {} characters", source_line(&clip), clip.text.chars().count()),
-                };
-                let header = header.trim_start_matches(" · ").to_string();
-                let mut right = inner.right();
-                if clip.formatted {
-                    let tag = one_line(&painter, "Formatted", FontId::new(11.0, egui::FontFamily::Name(drawer_shell::theme::SEMIBOLD_FAMILY.into())), p.text, 100.0);
-                    let r = Rect::from_min_size(pos2(right - tag.size().x - 16.0, inner.top() - 1.0), vec2(tag.size().x + 16.0, 18.0));
-                    painter.rect_filled(r, 9.0, accent_soft(a, self.dark));
-                    painter.galley(r.center() - tag.size() / 2.0, tag, p.text);
-                    right = r.left() - 8.0;
-                }
-                let h = one_line(&painter, &header, FontId::proportional(12.0), p.text_secondary, right - inner.left());
-                painter.galley(inner.left_top(), h, p.text_secondary);
-                let body = Rect::from_min_max(pos2(inner.left(), inner.top() + 24.0), inner.max);
+            Kind::Files => {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
+                    egui::ScrollArea::vertical().id_salt("files").auto_shrink([false, false]).show(ui, |ui| {
+                        for file in clip.files() {
+                            ui.horizontal(|ui| {
+                                ui.label(egui::RichText::new(glyph::FILES.to_string()).font(icon_font(14.0)).color(p.text_secondary));
+                                ui.label(egui::RichText::new(file.display().to_string()).size(13.0).color(p.text));
+                            });
+                        }
+                    });
+                });
+            }
+            Kind::Text => {
                 if let TextKind::Color([r, g, b]) = clip.text_kind() {
-                    let swatch = Rect::from_min_size(body.left_top(), vec2(48.0, 48.0));
-                    painter.rect(swatch, 8.0, Color32::from_rgb(r, g, b), Stroke::new(1.0, p.card_border), StrokeKind::Inside);
-                    painter.text(swatch.right_center() + vec2(12.0, 0.0), Align2::LEFT_CENTER, format!("{}   rgb({r}, {g}, {b})", clip.text.trim()), FontId::proportional(13.0), p.text);
+                    let swatch = Rect::from_min_size(inner.min, vec2(96.0, 96.0));
+                    ui.painter().rect(swatch, 12.0, Color32::from_rgb(r, g, b), Stroke::new(1.0, p.card_border), StrokeKind::Inside);
+                    let x = swatch.right() + 16.0;
+                    ui.painter().text(pos2(x, swatch.top() + 20.0), Align2::LEFT_CENTER, clip.text.trim(), FontId::proportional(18.0), p.text);
+                    ui.painter().text(pos2(x, swatch.top() + 48.0), Align2::LEFT_CENTER, format!("rgb({r}, {g}, {b})"), FontId::proportional(14.0), p.text_secondary);
                     return;
                 }
-                // As many lines as fit, each cut to the width.
-                let font = if looks_like_code(&clip.text) { FontId::monospace(12.5) } else { FontId::proportional(13.0) };
-                let line_h = ui.fonts_mut(|f| f.row_height(&font)) + 2.0;
-                let max_lines = ((body.height() / line_h).floor() as usize).max(1);
-                let lines: Vec<&str> = clip.text.lines().collect();
-                for (i, line) in lines.iter().take(max_lines).enumerate() {
-                    let more = i + 1 == max_lines && lines.len() > max_lines;
-                    let shown = if more { format!("… {} more lines", lines.len() - i) } else { line.replace('\t', "    ") };
-                    let c = if more { p.text_secondary } else { p.text };
-                    let g = one_line(&painter, &shown, font.clone(), c, body.width());
-                    painter.galley(pos2(body.left(), body.top() + i as f32 * line_h), g, c);
-                }
+                ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
+                    egui::ScrollArea::vertical().id_salt(("text", clip.id)).auto_shrink([false, false]).show(ui, |ui| {
+                        ui.add(egui::Label::new(egui::RichText::new(clip.text.replace('\t', "    ")).font(font).color(p.text)).wrap());
+                    });
+                });
             }
+        }
+    }
+
+    /// Where the clip came from and when, as label and value.
+    fn details(&self, clip: &Clip, app: &ClipCtx<'_>) -> Vec<(&'static str, String)> {
+        let now = now_ms();
+        if let Some(id) = clip.collection {
+            let rows = self.collections.iter().find(|(c, _, _)| *c == id).map_or(0, |(_, _, n)| *n);
+            let paste = match app.shared.settings.rows_as {
+                crate::settings::RowsAs::Image => "the image (Shift+Enter: its text)",
+                crate::settings::RowsAs::Text => "its text, columns separated by tabs",
+                crate::settings::RowsAs::Both => "the image and its text",
+            };
+            return vec![("Collection", self.collection_name(id).to_string()), ("Row", format!("{} of {rows}", clip.position + 1)), ("Enter pastes", paste.into())];
+        }
+        let pasted = match clip.uses {
+            0 => "Not yet".to_string(),
+            1 => format!("Once, {}", age(now, clip.used)),
+            n => format!("{n} times, last {}", age(now, clip.used)),
+        };
+        let from = if clip.source.is_empty() { "Unknown".to_string() } else { source_line(clip) };
+        vec![("From", from), ("Copied", age(now, clip.created)), ("Pasted", pasted)]
+    }
+
+    /// What can be done with the clip, as buttons (the keys do the same).
+    fn buttons(&mut self, ui: &mut egui::Ui, clip: &Clip, events: &mut Vec<ClipEvent>) {
+        use drawer_shell::widgets::{accent_button, button};
+        if self.editing.as_ref().is_some_and(|(id, _)| *id == clip.id) {
+            let empty = self.editing.as_ref().is_some_and(|(_, t)| t.trim().is_empty());
+            if ui.add_enabled_ui(!empty, |ui| accent_button(ui, Some(glyph::SAVE), "Save")).inner.on_hover_text("Replace the clip with this text (Ctrl+S)").clicked() {
+                self.save_edit(events);
+            }
+            if button(ui, None, "Cancel").on_hover_text("Esc").clicked() {
+                self.editing = None;
+            }
+            return;
+        }
+        if accent_button(ui, Some(glyph::PASTE), "Paste").on_hover_text("Paste into the app you were in (Enter)").clicked() {
+            events.push(ClipEvent::Paste { id: clip.id, plain: false });
+        }
+        let has_text = !clip.text.trim().is_empty();
+        if clip.collection.is_some() {
+            if button(ui, None, "Paste in order").on_hover_text("Paste this row, then each Ctrl+V pastes the next (Ctrl+Enter)").clicked() {
+                events.push(ClipEvent::StartQueue { from: clip.id });
+            }
+        } else {
+            let plain = match clip.kind {
+                Kind::Files => Some(("Paths", "Paste the files' paths as text (Shift+Enter)")),
+                Kind::Image if has_text => Some(("Text", "Paste the text (Shift+Enter)")),
+                Kind::Image => None,
+                Kind::Text => Some(("Plain text", "Paste without formatting (Shift+Enter)")),
+            };
+            if let Some((label, tip)) = plain
+                && button(ui, None, label).on_hover_text(tip).clicked()
+            {
+                events.push(ClipEvent::Paste { id: clip.id, plain: true });
+            }
+        }
+        if clip.kind != Kind::Files {
+            let tip = if clip.kind == Kind::Image { "Edit the picture in Cropmark's editor (Ctrl+E)" } else { "Change the text before pasting (Ctrl+E)" };
+            if button(ui, Some(glyph::EDIT), "Edit").on_hover_text(tip).clicked() {
+                self.start_edit(clip, events);
+            }
+        }
+        if clip.collection.is_none() {
+            let label = if clip.pinned { "Unpin" } else { "Pin" };
+            if button(ui, Some(glyph::PIN), label).on_hover_text("Pinned clips stay at the top and are never deleted (Ctrl+P)").clicked() {
+                events.push(ClipEvent::SetPinned(clip.id, !clip.pinned));
+            }
+        }
+        if button(ui, Some(glyph::DELETE), "Delete").on_hover_text("Shift+Delete").clicked() {
+            events.push(ClipEvent::Delete(clip.id));
         }
     }
 
     /// The keys, as keycaps with what they do.
-    fn footer(&self, ui: &mut egui::Ui, p: &Palette) {
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), FOOTER_H), Sense::hover());
+    fn footer(&self, ui: &mut egui::Ui, rect: Rect, clip: &Clip, p: &Palette) {
         ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = 5.0;
-            let hints: &[(&str, &str)] = if self.in_collection().is_some() {
-                &[("Enter", "Paste"), ("Ctrl Enter", "Paste in order"), ("Alt ↑ ↓", "Move"), ("Shift Del", "Delete"), ("Esc", "Close")]
+            let hints: &[(&str, &str)] = if self.editing.is_some() {
+                &[("Ctrl S", "Save"), ("Esc", "Cancel")]
+            } else if clip.collection.is_some() {
+                &[("Alt ↑ ↓", "Move row"), ("Tab", "Next filter"), ("Esc", "Close")]
             } else {
-                &[("Enter", "Paste"), ("Shift Enter", "Plain text"), ("Ctrl P", "Pin"), ("Shift Del", "Delete"), ("Esc", "Close")]
+                &[("Ctrl E", "Edit"), ("Ctrl 1–9", "Paste row"), ("Tab", "Next filter"), ("Esc", "Close")]
             };
             for (keys, what) in hints.iter().copied() {
                 keycap(ui, keys, 18.0);
@@ -769,6 +1021,40 @@ impl Popup {
                 ui.add_space(8.0);
             }
         });
+    }
+}
+
+/// "Text · formatted · 80 characters", "Image · 1280 × 720 px", "3 files".
+fn what_it_is(clip: &Clip) -> String {
+    match clip.kind {
+        Kind::Image => format!("Image · {} × {} px", clip.width, clip.height),
+        Kind::Files => match clip.files().len() {
+            1 => "1 file".into(),
+            n => format!("{n} files"),
+        },
+        Kind::Text => {
+            let kind = match clip.text_kind() {
+                TextKind::Link => "Link",
+                TextKind::Email => "Email address",
+                TextKind::Color(_) => "Color",
+                TextKind::Path => "Path",
+                TextKind::Plain => "Text",
+            };
+            let n = clip.text.chars().count();
+            let formatted = if clip.formatted { " · formatted" } else { "" };
+            format!("{kind}{formatted} · {n} character{}", if n == 1 { "" } else { "s" })
+        }
+    }
+}
+
+/// How long ago, short, for the list: "now", "5m", "2h", "3d".
+fn short_age(now: i64, then: i64) -> String {
+    let s = (now - then).max(0) / 1000;
+    match s {
+        0..60 => "now".into(),
+        60..3600 => format!("{}m", s / 60),
+        3600..86_400 => format!("{}h", s / 3600),
+        _ => format!("{}d", s / 86_400),
     }
 }
 
@@ -831,6 +1117,21 @@ mod tests {
     }
 
     #[test]
+    fn the_list_opens_on_the_newest_unpinned_clip() {
+        let clips = vec![clip(1, "pinned one", true), clip(2, "pinned two", true), clip(3, "latest", false), clip(4, "older", false)];
+        let mut p = Popup::new();
+        p.rematch(&clips, 1, false);
+        assert_eq!(p.selected_clip(&clips).map(|c| c.id), Some(3), "pinned clips are listed first but not selected");
+        p.query = "pinned".into();
+        p.rematch(&clips, 1, false);
+        assert_eq!(p.selected, 0, "a search starts at the best match, pinned or not");
+        p.query.clear();
+        p.filter = Filter::Pinned;
+        p.rematch(&clips, 1, false);
+        assert_eq!(p.selected_clip(&clips).map(|c| c.id), Some(1), "every clip pinned: the first one");
+    }
+
+    #[test]
     fn selection_stays_in_range() {
         let clips = vec![clip(1, "a", false), clip(2, "b", false)];
         let mut p = Popup::new();
@@ -886,15 +1187,45 @@ mod tests {
     }
 
     #[test]
-    fn info_lines_leave_out_what_is_unknown() {
-        let mut c = clip(1, "x", false);
-        c.used = 0;
-        assert_eq!(info_line(&c, 30_000), "just now");
-        c.source = "chrome.exe".into();
-        c.uses = 3;
-        assert_eq!(info_line(&c, 5 * 60_000), "Chrome · 5 min · pasted 3×");
+    fn the_preview_header_says_what_a_clip_is() {
+        let mut c = clip(1, "https://example.com", false);
+        assert_eq!(what_it_is(&c), "Link · 19 characters");
         c.formatted = true;
-        assert_eq!(info_line(&c, 5 * 60_000), "Chrome · 5 min · formatted · pasted 3×");
+        c.text = "a".into();
+        assert_eq!(what_it_is(&c), "Text · formatted · 1 character");
+        let img = Clip { kind: Kind::Image, width: 1280, height: 720, ..clip(2, "", false) };
+        assert_eq!(what_it_is(&img), "Image · 1280 × 720 px");
+        assert_eq!(short_age(10 * 60_000, 0), "10m");
+        assert_eq!(short_age(30_000, 0), "now");
+        assert_eq!(short_age(3 * 86_400_000, 0), "3d");
+    }
+
+    #[test]
+    fn collections_stay_out_of_the_history_and_editing_text_follows_the_selection() {
+        let mut clips = vec![clip(1, "invoice 1042", false), clip(2, "other", false)];
+        clips.push(Clip { collection: Some(9), position: 0, kind: Kind::Image, ..clip(3, "invoice 1042\tAcme", false) });
+        let mut p = Popup::new();
+        p.collections = vec![(9, "Invoices".into(), 1)];
+        p.query = "invoice".into();
+        p.rematch(&clips, 1, false);
+        assert_eq!(p.matches, [0], "a search in All doesn't list collection rows");
+        p.filter = Filter::Collection(9);
+        p.rematch(&clips, 1, false);
+        assert_eq!(p.matches, [2]);
+        let mut events = Vec::new();
+        p.start_edit(&clips[2].clone(), &mut events);
+        assert!(matches!(events.as_slice(), [ClipEvent::EditImage(3)]), "an image opens in Cropmark");
+        assert!(p.editing.is_none());
+        events.clear();
+        p.start_edit(&clips[0].clone(), &mut events);
+        p.editing.as_mut().unwrap().1.push_str(" (paid)");
+        p.save_edit(&mut events);
+        assert!(matches!(events.as_slice(), [ClipEvent::EditText { id: 1, text }] if text == "invoice 1042 (paid)"));
+        events.clear();
+        p.start_edit(&clips[1].clone(), &mut events);
+        p.editing.as_mut().unwrap().1 = "  ".into();
+        p.save_edit(&mut events);
+        assert!(events.is_empty(), "an empty text isn't saved");
     }
 
     #[test]

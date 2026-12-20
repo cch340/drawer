@@ -46,6 +46,7 @@ mod glyph {
     pub const SAVE: char = '\u{E74E}';
     pub const COPY: char = '\u{E8C8}';
     pub const SPLIT: char = '\u{E8A9}';
+    pub const CHECK: char = '\u{E73E}';
 }
 
 /// Mac `sizeWindow`: the client size (physical pixels) that shows the image at 100% with the
@@ -73,6 +74,28 @@ pub fn placement(client: (u32, u32), frame: (i32, i32, i32, i32), work: PixelRec
 /// The editor's `WindowSpec` rect on `monitor` (the one under the pointer).
 pub fn initial_rect(image: (u32, u32), monitor: &MonitorInfo) -> PixelRect {
     placement(client_size(image, monitor.scale, monitor.work), frame_insets(monitor.scale), monitor.work)
+}
+
+/// The narrowest the editor may be (points) so every toolbar button shows in full and the
+/// tool palette fits: the buttons (`buttons` wide), a gap, the zoom group (`zoom` wide) and
+/// the toolbar's side margins, or the palette with its margins, whichever is wider.
+pub fn toolbar_width(buttons: f32, zoom: f32) -> f32 {
+    const MARGINS: f32 = 2.0 * 12.0;
+    const GAP: f32 = 16.0;
+    (buttons + GAP + zoom + MARGINS).max(palette::WIDTH + 2.0 * palette::MARGIN).ceil()
+}
+
+/// Keeps `window` at least `width` points wide (`toolbar_width`), widening it now if it's
+/// narrower: Windows only applies a new minimum at the next resize.
+pub fn apply_min_width(window: &winit::window::Window, width: f32) {
+    use winit::dpi::{LogicalSize, PhysicalSize};
+    window.set_min_inner_size(Some(LogicalSize::new(width, MIN_SIZE.1)));
+    let scale = window.scale_factor();
+    let size = window.inner_size();
+    let needed = (width as f64 * scale).ceil() as u32;
+    if size.width < needed {
+        let _ = window.request_inner_size(PhysicalSize::new(needed, size.height));
+    }
 }
 
 /// `MIN_SIZE` in physical pixels on a monitor of this scale.
@@ -143,6 +166,8 @@ enum Action {
     Split,
     SplitSend,
     SplitCancel,
+    /// Editing a Clipmark image: send the finished picture back to replace the clip.
+    UpdateClip,
 }
 
 impl Action {
@@ -196,13 +221,19 @@ pub struct EditorWindow {
     split: Option<super::split_ui::SplitMode>,
     /// The harness asked to open in Split into rows (and to add to an existing collection).
     debug_split: Option<bool>,
+    /// The width (points) the toolbar and palette need, as measured last frame.
+    needed_width: f32,
+    /// The minimum width last asked of the window (points).
+    min_width: f32,
+    /// Editing this Clipmark clip's image: Update Clip sends the result back.
+    clip: Option<i64>,
 }
 
 impl EditorWindow {
     pub fn new(shot: Screenshot, settings: &Settings, proxy: Proxy<AppEvent>) -> Self {
         let size = shot.image.dimensions();
         EditorWindow {
-            canvas: Canvas::new(shot, settings.annotation_size),
+            canvas: Canvas::new(shot, settings.annotation_size, settings.default_tool),
             tiles: Tiles::new(size),
             proxy,
             dark: crate::ui::theme::dark_mode(),
@@ -230,6 +261,9 @@ impl EditorWindow {
             frames: 0,
             split: None,
             debug_split: None,
+            needed_width: MIN_SIZE.0,
+            min_width: MIN_SIZE.0,
+            clip: None,
         }
     }
 
@@ -246,7 +280,16 @@ impl EditorWindow {
     /// "Cropmark — 1920 × 1080 px" (the Mac shows the size as the window's subtitle).
     pub fn title(&self) -> String {
         let (w, h) = self.canvas.renderer.size();
-        format!("Cropmark — {w} × {h} px")
+        match self.clip {
+            Some(_) => format!("Cropmark — editing a clip, {w} × {h} px"),
+            None => format!("Cropmark — {w} × {h} px"),
+        }
+    }
+
+    /// Edits Clipmark clip `clip`'s image: the toolbar leads with Update Clip.
+    pub fn for_clip(mut self, clip: i64) -> Self {
+        self.clip = Some(clip);
+        self
     }
 
     /// Starts at a fixed zoom instead of fitting (harness `--zoom`).
@@ -332,6 +375,13 @@ impl EditorWindow {
             Action::Close => self.request_close(app),
             Action::Split => self.start_split(app),
             Action::SplitCancel => self.split = None,
+            Action::UpdateClip => {
+                if let Some(clip) = self.clip {
+                    let image = self.canvas.render_final(app.fonts);
+                    app.events.push(AppEvent::ClipEdited { clip, image });
+                    self.close(app);
+                }
+            }
             Action::SplitSend => self.send_split(app),
         }
     }
@@ -344,7 +394,9 @@ impl EditorWindow {
         let t = drawer_win::files::LocalTime::now();
         const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
         let name = format!("Rows, {} {} {:02}:{:02}", t.day, MONTHS[(t.month as usize).clamp(1, 12) - 1], t.hour, t.minute);
-        self.split = Some(super::split_ui::SplitMode::new(image, plain, name));
+        let mut split = super::split_ui::SplitMode::new(image, plain, name);
+        split.to_collection = app.settings.rows_into_collection;
+        self.split = Some(split);
         self.zoom_to_fit();
     }
 
@@ -542,7 +594,15 @@ impl EditorWindow {
                 let (sep, _) = ui.allocate_exact_size(vec2(9.0, 22.0), Sense::hover());
                 ui.painter().line_segment([sep.center_top(), sep.center_bottom()], Stroke::new(1.0, p.control_border));
                 let label = if copied { "Copied" } else { "Copy" };
-                if accent_button(ui, Some(glyph::COPY), label).on_hover_text("Copy to the clipboard (Ctrl+C)").clicked() {
+                // Editing a Clipmark image, Update Clip is the one accent button.
+                if self.clip.is_some() {
+                    if accent_button(ui, Some(glyph::CHECK), "Update Clip").on_hover_text("Replace the clip in Clipmark with this picture, and close").clicked() {
+                        actions.push(Action::UpdateClip);
+                    }
+                    if ui.add(labelled(glyph::COPY, label)).on_hover_text("Copy to the clipboard (Ctrl+C)").clicked() {
+                        actions.push(Action::Copy);
+                    }
+                } else if accent_button(ui, Some(glyph::COPY), label).on_hover_text("Copy to the clipboard (Ctrl+C)").clicked() {
                     actions.push(Action::Copy);
                 }
                 if ui.add(labelled(glyph::SAVE, "Save")).on_hover_text("Save as PNG (Ctrl+S)").clicked() {
@@ -555,12 +615,14 @@ impl EditorWindow {
                 if ui.add(labelled(glyphs::TEXT, "Copy Text")).on_hover_text("Copy the text in this screenshot").clicked() {
                     actions.push(Action::CopyText);
                 }
-                if ui.add(labelled(glyph::SPLIT, "Split Rows")).on_hover_text("Cut a table into one image per row, for Clipmark").clicked() {
+                if self.clip.is_none() && ui.add(labelled(glyph::SPLIT, "Split Rows")).on_hover_text("Cut a table into one image per row, for Clipmark").clicked() {
                     actions.push(Action::Split);
                 }
-                ui.allocate_ui_with_layout(vec2(ui.available_width(), 32.0), Layout::right_to_left(Align::Center), |ui| {
-                    self.zoom_control(ui, actions);
-                });
+                // Every button is shown in full: the window is kept at least as wide as the
+                // buttons, the gap and the zoom group need (`needed_width`).
+                let buttons = ui.cursor().min.x - ui.max_rect().left();
+                let zoom = ui.allocate_ui_with_layout(vec2(ui.available_width(), 32.0), Layout::right_to_left(Align::Center), |ui| self.zoom_control(ui, actions)).inner;
+                self.needed_width = toolbar_width(buttons, zoom.width());
             });
         });
         // The line under the toolbar.
@@ -598,7 +660,7 @@ impl EditorWindow {
 
     /// [−][Fit · 46% ▾][+] in one outlined group; the middle opens the presets (Mac
     /// `makeZoomControl`). Laid out right to left.
-    fn zoom_control(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+    fn zoom_control(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) -> Rect {
         let p = drawer_shell::style::palette(ui);
         egui::Frame::new().fill(p.control).stroke(Stroke::new(1.0, p.control_border)).corner_radius(4).show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
@@ -632,8 +694,11 @@ impl EditorWindow {
             if ui.add(quiet(Button::new(icon(glyph::ZOOM_OUT, 14.0)))).on_hover_text("Zoom out (Ctrl+−)").clicked() {
                 actions.push(Action::ZoomOut);
             }
-        });
+        })
+        .response
+        .rect
     }
+
     /// The canvas: the image centred in a scroll area, drawn from tiles, with selection and
     /// crop overlays on top.
     fn canvas_ui(&mut self, ui: &mut egui::Ui, app: &mut AppCtx) {
@@ -902,6 +967,11 @@ impl UiWindow<Cropmark> for EditorWindow {
         let mut actions = Vec::new();
         self.keys(&ctx, &mut actions);
         self.toolbar(ui, &mut actions);
+        // Split Rows' bar fits itself to the width; the normal toolbar sets the minimum.
+        if self.split.is_none() && (self.needed_width - self.min_width).abs() >= 1.0 {
+            self.min_width = self.needed_width;
+            app.events.push(AppEvent::EditorMinWidth { window: app.window, width: self.min_width });
+        }
         // Zooms apply before the canvas lays out, so this frame shows them; the rest after.
         let (zooms, actions): (Vec<Action>, Vec<Action>) = actions.into_iter().partition(Action::is_zoom);
         for a in zooms {
@@ -1108,6 +1178,14 @@ mod tests {
         let r = placement((1000, 600), (8, 31, 8, 8), PixelRect { x: 100, y: 0, w: 1920, h: 1040 });
         assert_eq!(r, PixelRect { x: 100 + (1920 - 1016) / 2, y: (1040 - 639) / 2, w: 1000, h: 600 });
     }
+    #[test]
+    fn the_narrowest_editor_shows_every_button_and_the_whole_palette() {
+        let palette_w = (palette::WIDTH + 2.0 * palette::MARGIN).ceil();
+        assert_eq!(toolbar_width(300.0, 160.0), palette_w, "a short toolbar: the palette decides");
+        assert_eq!(toolbar_width(700.0, 170.0), 700.0 + 16.0 + 170.0 + 24.0, "a long one: the buttons, gap, zoom and margins");
+        assert!(toolbar_width(700.0, 170.0) > palette_w);
+    }
+
     #[test]
     fn palette_fits_the_smallest_window() {
         assert!(palette::WIDTH + 2.0 * 4.0 <= MIN_SIZE.0, "{}", palette::WIDTH);

@@ -68,6 +68,8 @@ pub struct App {
     requests: Vec<ToolRequest>,
     /// Rows split from a table, for Drawer to hand to Clipmark (`take_row_batches`).
     row_batches: Vec<crate::split::RowBatch>,
+    /// Clipmark images edited in an editor, for Drawer to hand back (`take_clip_edits`).
+    clip_edits: Vec<(i64, RgbaImage)>,
     /// Off in Drawer's Settings: no shortcuts, and links and menu items do nothing.
     enabled: bool,
     /// Settings is recording a shortcut: the global shortcuts are paused.
@@ -137,6 +139,7 @@ impl App {
             menu_actions: HashMap::new(),
             requests: Vec::new(),
             row_batches: Vec::new(),
+            clip_edits: Vec::new(),
             enabled: true,
             shortcuts_paused: false,
             toasts: Toasts::default(),
@@ -202,6 +205,16 @@ impl App {
     /// Rows split from tables since the last call, for Clipmark.
     pub fn take_row_batches(&mut self) -> Vec<crate::split::RowBatch> {
         std::mem::take(&mut self.row_batches)
+    }
+
+    /// Clipmark images edited since the last call (clip id, finished picture).
+    pub fn take_clip_edits(&mut self) -> Vec<(i64, RgbaImage)> {
+        std::mem::take(&mut self.clip_edits)
+    }
+
+    /// Opens Clipmark image clip `clip` in an editor whose Update Clip sends it back.
+    pub fn edit_clip(&mut self, clip: i64, image: RgbaImage) {
+        let _ = self.proxy.send_event(AppEvent::OpenClipEditor { clip, shot: Screenshot { image, scale: 1.0 } });
     }
 
     /// What Cropmark asked of Drawer since the last call.
@@ -351,7 +364,9 @@ impl App {
                 self.ocr_running = false;
                 self.copy_text_result(result);
             }
-            AppEvent::OpenEditor(shot) => self.open_editor(shot, el),
+            AppEvent::OpenEditor(shot) => self.open_editor(shot, None, el),
+            AppEvent::OpenClipEditor { clip, shot } => self.open_editor(shot, Some(clip), el),
+            AppEvent::ClipEdited { clip, image } => self.clip_edits.push((clip, image)),
             AppEvent::Pin(shot) => self.add_pin(shot),
             AppEvent::SaveChosen { window, path } => {
                 if let Some(id) = result_target(&self.host.ids(), window)
@@ -364,6 +379,11 @@ impl App {
             AppEvent::ScrollUpdate { outcome, height, problem } => self.scroll_update(outcome, height, problem),
             AppEvent::ScrollFinish { keep } => self.scroll_finish(keep),
             AppEvent::GpuLost(generation) => self.host.gpu_lost(generation),
+            AppEvent::EditorMinWidth { window, width } => {
+                if let Some(w) = self.host.winit(window) {
+                    crate::editor::window::apply_min_width(w, width);
+                }
+            }
             AppEvent::RowsReady(batch) => {
                 if self.debug.is_some() {
                     println!("ROWS {} {:?}", batch.rows.len(), batch.name);
@@ -508,11 +528,15 @@ impl App {
     }
 
     /// Opens an editor on the monitor under the pointer, sized for the capture.
-    fn open_editor(&mut self, shot: Screenshot, el: &ActiveEventLoop) {
+    fn open_editor(&mut self, shot: Screenshot, clip: Option<i64>, el: &ActiveEventLoop) {
         let monitors = screen::monitors();
         let Some(m) = monitors.get(screen::monitor_under_cursor(&monitors)) else { return };
         let rect = crate::editor::window::initial_rect(shot.image.dimensions(), m);
         let content = EditorWindow::new(shot, &self.settings, self.proxy.clone());
+        let content = match clip {
+            Some(clip) => content.for_clip(clip),
+            None => content,
+        };
         let spec = WindowSpec {
             title: content.title(),
             rect,
