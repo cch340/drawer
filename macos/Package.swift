@@ -1,13 +1,15 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
+// Drawer for Mac: one menu bar app that runs Cropmark (screenshots) and Clipmark (clipboard history).
 let package = Package(
-    name: "Cropmark",
+    name: "Drawer",
     platforms: [.macOS(.v14)],
     targets: [
         .executableTarget(
-            name: "Cropmark",
-            path: "Sources/Cropmark"
+            name: "Drawer",
+            path: "Sources/Drawer",
+            linkerSettings: [.linkedLibrary("sqlite3")]
         )
     ]
 )

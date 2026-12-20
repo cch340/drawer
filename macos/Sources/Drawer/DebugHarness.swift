@@ -1,27 +1,33 @@
 import AppKit
 import Carbon.HIToolbox
+import CryptoKit
 import ImageIO
 
-/// Development aid: opens one piece of the UI on a given image, with no menu bar
-/// icon or shortcuts, so it can be checked without pressing keys.
+/// Development aid: opens one piece of the UI on a given image or sample data, with no menu
+/// bar icon or shortcuts, so it can be checked without pressing keys.
 ///
-///   Cropmark --debug-editor  image.png [--quit-after 6]
-///   Cropmark --debug-pin     image.png [--quit-after 6]
-///   Cropmark --debug-overlay image.png [--quit-after 6]
-///   Cropmark --debug-ocr     image.png          (prints the text and exits)
-///   Cropmark --debug-render  image.png --out result.png   (draws every annotation type)
-///   Cropmark --debug-settings 0-4 [--quit-after 6]   (General, Appearance, Capture, Shortcuts, About)
+///   Drawer --debug-editor  image.png [--quit-after 6]
+///   Drawer --debug-pin     image.png [--quit-after 6]
+///   Drawer --debug-overlay image.png [--quit-after 6]
+///   Drawer --debug-ocr     image.png          (prints the text and exits)
+///   Drawer --debug-render  image.png --out result.png   (draws every annotation type)
+///   Drawer --debug-settings 0-5 [--quit-after 6]   (General, Appearance, Cropmark, Clipmark, Shortcuts, About)
 ///   Any window flag also takes --theme system|light|dark and --accent magenta|teal|… (see AccentChoice).
-///   Cropmark --debug-toast [--quit-after 4]
-///   Cropmark --debug-capture area|fullscreen|text|scrolling|fullpage [--quit-after 6]   (the real capture flow)
-///   Cropmark --debug-fullpage tall.png [--frame-height 600] [--per-point 2] [--start 0] [--inverted] [--instant] [--lazy N]
+///   Drawer --debug-toast [--quit-after 4]
+///   Drawer --debug-capture area|fullscreen|text|scrolling|fullpage [--quit-after 6]   (the real capture flow)
+///   Drawer --debug-fullpage tall.png [--frame-height 600] [--per-point 2] [--start 0] [--inverted] [--instant] [--lazy N]
 ///                                          (full page capture on a simulated page; prints whether the result is identical)
-///   Cropmark --debug-zeros                 (checks OCR's 0-for-O rule and exits)
+///   Drawer --debug-zeros                   (checks OCR's 0-for-O rule and exits)
+///   Drawer --debug-popup [--query text] [--filter images] [--quit-after 6]   (Clipmark's history over sample clips)
+///   Drawer --debug-read                    (what Clipmark would do with the clipboard as it is; prints no content)
+///   Drawer --debug-clipmark-checks         (Clipmark's logic: model, search, store, capture rules)
 ///
 /// Prints each visible window's frame (top-left origin, points) so a screenshot can be cropped to it.
+/// Debug runs use the defaults domain "Drawer" (the executable's name), not the app's `local.cropmark`.
 @MainActor
 enum DebugHarness {
     private static var controller: CaptureController?
+    private static var clipmark: ClipmarkController?
 
     static func runIfRequested() -> Bool {
         let args = CommandLine.arguments
@@ -39,6 +45,45 @@ enum DebugHarness {
             exit(0)
         }
 
+        // --theme light|dark and --accent teal work with every window flag. Debug runs use the
+        // "Drawer" defaults domain, so these don't touch the app's settings.
+        if let theme = argument("--theme").flatMap(AppearanceChoice.init(rawValue:)) { Preferences.shared.appearance = theme }
+        if let accent = argument("--accent").flatMap(AccentChoice.init(rawValue:)) { Preferences.shared.accent = accent }
+        NSApplication.shared.appearance = Preferences.shared.appearance.nsAppearance
+
+        if flag == "--debug-clipmark-checks" {
+            exit(ClipmarkChecks.run() ? 0 : 1)
+        }
+
+        // What Clipmark would do with the clipboard as it is: never changes it, prints no content.
+        if flag == "--debug-read" {
+            let app = NSWorkspace.shared.frontmostApplication
+            let snap = ClipboardIO.read()
+            print("TYPES \(NSPasteboard.general.types?.map(\.rawValue) ?? [])")
+            switch ClipboardIO.decide(snap, appName: app?.localizedName ?? "", bundleID: app?.bundleIdentifier ?? "", settings: .shared) {
+            case .keep(let clip):
+                print("KEEP \(clip.kind) \(clip.text.count) characters, image \(clip.width)x\(clip.height), formatted \(clip.html != nil || clip.rtf != nil), from \"\(clip.source)\"")
+            case .skip(let reason):
+                print("SKIP \(reason)")
+            }
+            exit(0)
+        }
+
+        if flag == "--debug-popup" {
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            app.mainMenu = MainMenu.make()
+            guard let store = try? ClipStore(inMemoryWith: SymmetricKey(size: .bits256)) else { exit(1) }
+            fillSampleHistory(store)
+            ClipmarkController.showInCaptures = CommandLine.arguments.contains("--show-in-captures")
+            let clipmark = ClipmarkController(store: store, live: false)
+            self.clipmark = clipmark
+            clipmark.showPopupForTesting(at: CGPoint(x: 120, y: 80), query: argument("--query"), filter: argument("--filter"))
+            scheduleQuit()
+            app.run()
+            return true
+        }
+
         if flag == "--debug-zeros" {
             let cases: [(String, String)] = [
                 ("OxOf7a27...2e34fd", "0x0f7a27...2e34fd"), ("oXo1", "0X01"), ("2O26/12/15", "2026/12/15"),
@@ -54,12 +99,6 @@ enum DebugHarness {
             print("RESULT: \(failed == 0 ? "all \(cases.count) cases pass" : "\(failed) of \(cases.count) cases fail")")
             exit(failed == 0 ? 0 : 1)
         }
-
-        // --theme light|dark and --accent teal work with every window flag. Debug runs use the
-        // "Cropmark" defaults domain, so these don't touch the app's settings.
-        if let theme = argument("--theme").flatMap(AppearanceChoice.init(rawValue:)) { Preferences.shared.appearance = theme }
-        if let accent = argument("--accent").flatMap(AccentChoice.init(rawValue:)) { Preferences.shared.accent = accent }
-        NSApplication.shared.appearance = Preferences.shared.appearance.nsAppearance
 
         // Settings window or a sample pop-up, no image needed.
         if flag == "--debug-settings" || flag == "--debug-toast" {
@@ -264,6 +303,36 @@ enum DebugHarness {
         var mismatched = 0
         for y in 0..<expected.height { for x in stride(from: 0, to: expected.width, by: 3) where a.color(x: x, y: y) != b.color(x: x, y: y) { mismatched += 1 } }
         print("RESULT: \(mismatched == 0 ? "identical to the original" : "\(mismatched) sampled pixels differ")")
+    }
+
+    /// Sample clips for `--debug-popup`: each kind, a pin, and some from earlier days.
+    private static func fillSampleHistory(_ store: ClipStore) {
+        let day: Int64 = 86_400_000, now = nowMs()
+        func add(_ clip: NewClip, ago: Int64, pinned: Bool = false) {
+            guard let id = try? store.add(clip).id else { return }
+            store.setUsedForTesting(id, now - ago)
+            if pinned { store.setPinned(id, true) }
+        }
+        func picture(_ w: Int, _ h: Int, _ hue: CGFloat) -> NewClip? {
+            let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.setFillColor(NSColor(hue: hue, saturation: 0.5, brightness: 0.95, alpha: 1).cgColor)
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            ctx.setFillColor(NSColor(hue: hue, saturation: 0.8, brightness: 0.6, alpha: 1).cgColor)
+            ctx.fill(CGRect(x: w / 8, y: h / 6, width: w / 2, height: h / 2))
+            return ClipboardIO.imageClip(ctx.makeImage()!, source: "Preview")
+        }
+        add(.text("ssh deploy@build-07.example.net", source: "Terminal"), ago: 9 * day, pinned: true)
+        add(.text("Thanks! I'll send the signed copy by Friday.", source: "Mail"), ago: 3 * day)
+        add(.files([URL(fileURLWithPath: "/Users/me/Documents/Q4 report.pdf"), URL(fileURLWithPath: "/Users/me/Documents/Q4 data.numbers")], source: "Finder"), ago: day + 3_600_000)
+        if let p = picture(1200, 700, 0.58) { add(p, ago: day + 60_000) }
+        add(.text("#E0218A", source: "Figma"), ago: 5 * 3_600_000)
+        add(.text("git commit -m \"Clipmark for Mac\"", source: "Terminal"), ago: 2 * 3_600_000)
+        add(NewClip.text("Quarterly results are up 12% on last year, led by the new stores.", source: "Pages")
+            .withFormatting(html: Data("<b>Quarterly</b>".utf8), rtf: nil), ago: 40 * 60_000)
+        if let p = picture(800, 800, 0.08) { add(p, ago: 25 * 60_000) }
+        add(.text("someone@example.com", source: "Contacts"), ago: 12 * 60_000)
+        add(.text("https://github.com/cch340/drawer/pulls", source: "Safari"), ago: 90_000)
     }
 
     private static func argument(_ name: String) -> String? {

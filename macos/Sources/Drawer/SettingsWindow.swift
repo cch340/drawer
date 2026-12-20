@@ -6,7 +6,10 @@ import SwiftUI
 final class SettingsWindowController: NSWindowController {
     static let shared = SettingsWindowController()
 
-    enum Tab: Int { case general, appearance, capture, shortcuts, about }
+    enum Tab: Int { case general, appearance, cropmark, clipmark, shortcuts, about }
+
+    /// For the Clipmark tab's Clear History (nil when the history couldn't be opened).
+    static var clipmark: ClipmarkController?
 
     private let tabs = NSTabViewController()
 
@@ -17,7 +20,8 @@ final class SettingsWindowController: NSWindowController {
 
         add(GeneralSettings(), title: "General", symbol: "gearshape")
         add(AppearanceSettings(), title: "Appearance", symbol: "paintpalette")
-        add(CaptureSettings(), title: "Capture", symbol: "camera.viewfinder")
+        add(CropmarkSettingsView(), title: "Cropmark", symbol: "camera.viewfinder")
+        add(ClipmarkSettingsView(), title: "Clipmark", symbol: "list.clipboard")
         add(ShortcutSettings(), title: "Shortcuts", symbol: "command")
         add(AboutSettings(), title: "About", symbol: "info.circle")
 
@@ -57,17 +61,39 @@ private struct GeneralSettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Open Cropmark when you log in", isOn: Binding(
+                Toggle("Open Drawer when you log in", isOn: Binding(
                     get: { prefs.launchAtLogin },
                     set: { prefs.launchAtLogin = $0 }))
                     .tint(Brand.accent)
                 if prefs.launchAtLoginNeedsApproval {
-                    Text("Allow Cropmark in System Settings → General → Login Items.")
+                    Text("Allow Drawer in System Settings → General → Login Items.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
-                Toggle("Play the shutter sound", isOn: $prefs.playSound)
+            }
+            Section {
+                ForEach(DrawerTool.allCases, id: \.self) { tool in
+                    Toggle(isOn: Binding(
+                        get: { prefs.isEnabled(tool) },
+                        set: { on in
+                            switch tool {
+                            case .cropmark: prefs.cropmarkEnabled = on
+                            case .clipmark: prefs.clipmarkEnabled = on
+                            }
+                        })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tool.title)
+                            Text(tool.summary).font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
                     .tint(Brand.accent)
+                }
+            } header: {
+                Text("Tools")
+            } footer: {
+                Text("A tool that's off has no shortcuts or menu items, and Clipmark stops watching the clipboard. Settings and history are kept.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -146,11 +172,15 @@ private struct AccentSwatch: View {
     }
 }
 
-private struct CaptureSettings: View {
+private struct CropmarkSettingsView: View {
     @ObservedObject private var prefs = Preferences.shared
 
     var body: some View {
         Form {
+            Section {
+                Toggle("Play the shutter sound", isOn: $prefs.playSound)
+                    .tint(Brand.accent)
+            }
             Section("After capturing") {
                 Picker("After capturing", selection: $prefs.afterCapture) {
                     ForEach(AfterCapture.allCases) { option in
@@ -201,13 +231,80 @@ private struct CaptureSettings: View {
     }
 }
 
+private struct ClipmarkSettingsView: View {
+    @ObservedObject private var settings = ClipmarkSettings.shared
+    @State private var ignored = ClipmarkSettings.shared.ignoredAppsText
+    @State private var unpinned = SettingsWindowController.clipmark?.store.unpinnedCount ?? 0
+    @State private var confirmClear = false
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Keep clipboard history", isOn: Binding(get: { !settings.paused }, set: { settings.paused = !$0 }))
+                    .tint(Brand.accent)
+                Toggle(isOn: $settings.hideFromCapture) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Hide from screenshots and screen sharing")
+                        Text("The history can show anything you've copied. People watching your screen see nothing where it is.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                .tint(Brand.accent)
+                Picker("Clips to keep", selection: $settings.maxClips) {
+                    ForEach(ClipmarkSettings.maxClipsChoices, id: \.self) { Text("\($0)").tag($0) }
+                }
+                LabeledContent {
+                    Button("Clear History…") { confirmClear = true }
+                        .disabled(SettingsWindowController.clipmark == nil || unpinned == 0)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(unpinned) clips")
+                        Text("Pinned clips are always kept.").font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Section {
+                TextEditor(text: $ignored)
+                    .font(.system(size: 12.5))
+                    .frame(height: 96)
+                    .onChange(of: ignored) { settings.ignoredAppsText = ignored }
+            } header: {
+                Text("Never keep copies from these apps")
+            } footer: {
+                Text("One app name per line, as it appears in the Dock (or its bundle ID). Copies that apps mark as private, as password managers do, are never kept either.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            if SettingsWindowController.clipmark == nil {
+                Section {
+                    Text("The clipboard history couldn't be opened, so Clipmark isn't keeping anything. Quit Drawer and open it again to retry.")
+                        .foregroundStyle(.orange)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: formWidth)
+        .fixedSize(horizontal: false, vertical: true)
+        .onAppear { unpinned = SettingsWindowController.clipmark?.store.unpinnedCount ?? 0 }
+        .confirmationDialog("Clear the clipboard history?", isPresented: $confirmClear) {
+            Button("Clear \(unpinned) Clips", role: .destructive) {
+                SettingsWindowController.clipmark?.clearHistory()
+                unpinned = SettingsWindowController.clipmark?.store.unpinnedCount ?? 0
+            }
+        } message: {
+            Text("Pinned clips and table rows from Cropmark are kept.")
+        }
+    }
+}
+
 private struct ShortcutSettings: View {
     @ObservedObject private var prefs = Preferences.shared
 
     var body: some View {
         Form {
-            Section {
-                ForEach(CommandID.allCases, id: \.self) { id in
+            ForEach(DrawerTool.allCases, id: \.self) { tool in
+                Section(tool.title) {
+                ForEach(CommandID.allCases.filter { $0.tool == tool }, id: \.self) { id in
                     LabeledContent {
                         ShortcutRecorder(id: id)
                     } label: {
@@ -222,8 +319,11 @@ private struct ShortcutSettings: View {
                         }
                     }
                 }
+                }
+            }
+            Section {
             } footer: {
-                Text("Click a shortcut, then press the new keys. Delete removes it, Esc keeps the old one.")
+                Text("Click a shortcut, then press the new keys. Delete removes it, Esc keeps the old one. A combination given to one row is taken from any other.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -249,11 +349,11 @@ private struct ShortcutSettings: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// Why a shortcut won't reach Cropmark, if it won't.
+    /// Why a shortcut won't reach Drawer, if it won't.
     private func problem(for id: CommandID) -> String? {
         guard let shortcut = prefs.shortcuts[id] else { return nil }
         if let system = shortcut.clashingSystemScreenshotShortcut {
-            return "macOS uses \(shortcut.display) for “\(system)”, so it won't reach Cropmark until you turn that off."
+            return "macOS uses \(shortcut.display) for “\(system)”, so it won't reach Drawer until you turn that off."
         }
         if prefs.unavailableShortcuts.contains(id) {
             return "Another app is already using \(shortcut.display). Pick a different one."
@@ -351,13 +451,18 @@ private struct AboutSettings: View {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
                 .frame(width: 96, height: 96)
-            Text("Cropmark")
+            Text("Drawer")
                 .font(.system(size: 22, weight: .semibold))
             Text(version)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
-            Text("Capture, mark up and measure anything on your screen.")
-                .padding(.top, 4)
+            VStack(spacing: 4) {
+                ForEach(DrawerTool.allCases, id: \.self) { tool in
+                    Text("**\(tool.title)**  \(tool.summary)")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.top, 4)
         }
         .padding(.vertical, 28)
         .frame(width: formWidth)

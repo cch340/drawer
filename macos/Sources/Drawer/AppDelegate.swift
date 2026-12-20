@@ -1,11 +1,17 @@
 import AppKit
 import Combine
 
+/// Drawer: one menu bar app that runs Cropmark (screenshots) and Clipmark (clipboard history),
+/// with one menu, one Settings window and one login item. Either tool can be switched off.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var statusItem: NSStatusItem?
     private let capture = CaptureController()
+    /// nil when the history couldn't be opened (`clipmarkProblem` says why).
+    private var clipmark: ClipmarkController?
+    private var clipmarkProblem: String?
     private let prefs = Preferences.shared
+    private let clipSettings = ClipmarkSettings.shared
     private var commandItems: [CommandID: NSMenuItem] = [:]
     private var subscriptions: Set<AnyCancellable> = []
 
@@ -18,22 +24,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     ]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        guard takeOverAsOnlyCopy() else { return }
+
         // Not visible for a menu bar app, but it gives windows their ⌘Z / ⌘C / ⌘S / ⌘W / ⌘,
         // shortcuts and text-field editing commands.
         NSApp.mainMenu = MainMenu.make()
-
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = Brand.menuBarImage()
-        item.menu = makeMenu()
-        statusItem = item
 
         NSApp.appearance = prefs.appearance.nsAppearance
         prefs.$appearance.dropFirst()
             .sink { choice in MainActor.assumeIsolated { NSApp.appearance = choice.nsAppearance } }
             .store(in: &subscriptions)
 
-        registerShortcuts(prefs.shortcuts, paused: false)
-        // @Published emits before the value changes, so use the emitted values.
+        do {
+            clipmark = try ClipmarkController.open()
+        } catch {
+            clipmarkProblem = error.localizedDescription
+        }
+        clipmark?.setEnabled(prefs.clipmarkEnabled)
+        SettingsWindowController.clipmark = clipmark
+
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = Brand.menuBarImage()
+        statusItem = item
+        rebuildMenu()
+
+        // @Published emits before the value changes, so sinks use the emitted values.
         prefs.$shortcuts.dropFirst()
             .sink { [weak self] shortcuts in
                 MainActor.assumeIsolated { self?.registerShortcuts(shortcuts, paused: false) }
@@ -47,6 +62,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 }
             }
             .store(in: &subscriptions)
+        prefs.$cropmarkEnabled.dropFirst()
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.toolsChanged() } }
+            .store(in: &subscriptions)
+        prefs.$clipmarkEnabled.dropFirst()
+            .sink { [weak self] on in
+                MainActor.assumeIsolated {
+                    self?.clipmark?.setEnabled(on)
+                    self?.toolsChanged()
+                }
+            }
+            .store(in: &subscriptions)
+        // Clipmark's settings take effect at once (a smaller limit prunes, the capture setting applies).
+        clipSettings.objectWillChange
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.clipmark?.applySettings() }
+            }
+            .store(in: &subscriptions)
+    }
+
+    /// The menu and shortcuts again, after a tool was switched on or off. (Runs after the
+    /// change: `@Published` emits before it.)
+    private func toolsChanged() {
+        Task { @MainActor in
+            rebuildMenu()
+        }
+    }
+
+    /// Only one Drawer runs. The app before it became Drawer (Cropmark.app, the same bundle ID)
+    /// is asked to quit, so Drawer gets the shortcuts; another Drawer is brought forward and
+    /// this one quits. Returns false if this one is quitting.
+    private func takeOverAsOnlyCopy() -> Bool {
+        guard let bundleID = Bundle.main.bundleIdentifier else { return true } // the unbundled harness
+        let mine = ProcessInfo.processInfo.processIdentifier
+        for other in NSRunningApplication.runningApplications(withBundleIdentifier: bundleID) where other.processIdentifier != mine {
+            if other.executableURL?.lastPathComponent == "Cropmark" {
+                other.terminate()
+                // Wait a moment for it to let go of its shortcuts.
+                let deadline = Date().addingTimeInterval(3)
+                while !other.isTerminated, Date() < deadline {
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+                }
+            } else {
+                other.activate()
+                NSApp.terminate(nil)
+                return false
+            }
+        }
+        return true
     }
 
     private func run(_ id: CommandID, fromMenu: Bool) {
@@ -58,17 +121,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case .scrolling: capture.start(.scrolling, delay: delay)
         case .fullPage: capture.start(.fullPage, delay: delay)
         case .lastArea: capture.start(.lastArea, delay: delay)
+        case .clipboardHistory: showClipboardHistory()
         }
     }
 
-    /// (Re)registers global shortcuts and shows them in the menu.
+    private func showClipboardHistory() {
+        guard let clipmark else {
+            Toast.show("The clipboard history can't open", detail: clipmarkProblem, symbol: "exclamationmark.triangle.fill", duration: 4)
+            return
+        }
+        clipmark.togglePopup()
+    }
+
+    /// (Re)registers global shortcuts and shows them in the menu. A tool that's off has none.
     private func registerShortcuts(_ shortcuts: [CommandID: Shortcut], paused: Bool) {
         HotKeyCenter.shared.unregisterAll()
         var unavailable: Set<CommandID> = []
         defer { if !paused { prefs.unavailableShortcuts = unavailable } }
         for id in CommandID.allCases {
             let item = commandItems[id]
-            guard !paused, let shortcut = shortcuts[id] else {
+            guard !paused, prefs.isEnabled(id.tool), let shortcut = shortcuts[id] else {
                 item?.keyEquivalent = ""
                 continue
             }
@@ -81,41 +153,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
+    private func rebuildMenu() {
+        statusItem?.menu = makeMenu()
+        registerShortcuts(prefs.shortcuts, paused: prefs.isRecordingShortcut)
+    }
+
     private func makeMenu() -> NSMenu {
         let menu = NSMenu()
-        for id in CommandID.allCases {
-            let item = NSMenuItem(title: id.title, action: #selector(runCommand(_:)), keyEquivalent: "")
+        commandItems = [:]
+        func addCommand(_ id: CommandID, title: String? = nil) {
+            let item = NSMenuItem(title: title ?? id.title, action: #selector(runCommand(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = id.rawValue
             menu.addItem(item)
             commandItems[id] = item
         }
 
-        let delayMenu = NSMenu()
-        for (index, entry) in delayed.enumerated() {
-            let item = NSMenuItem(title: entry.0, action: #selector(runDelayed(_:)), keyEquivalent: "")
-            item.target = self
-            item.tag = index
-            delayMenu.addItem(item)
+        if prefs.cropmarkEnabled {
+            for id in CommandID.captures { addCommand(id) }
+            let delayMenu = NSMenu()
+            for (index, entry) in delayed.enumerated() {
+                let item = NSMenuItem(title: entry.0, action: #selector(runDelayed(_:)), keyEquivalent: "")
+                item.target = self
+                item.tag = index
+                delayMenu.addItem(item)
+            }
+            let delayItem = NSMenuItem(title: "Delayed Capture", action: nil, keyEquivalent: "")
+            delayItem.submenu = delayMenu
+            menu.addItem(delayItem)
+            menu.addItem(.separator())
+            menu.addItem(item("Close All Pins", #selector(closeAllPins)))
+            menu.addItem(.separator())
         }
-        let delayItem = NSMenuItem(title: "Delayed Capture", action: nil, keyEquivalent: "")
-        delayItem.submenu = delayMenu
-        menu.addItem(delayItem)
 
-        menu.addItem(.separator())
-        let closePins = NSMenuItem(title: "Close All Pins", action: #selector(closeAllPins), keyEquivalent: "")
-        closePins.target = self
-        menu.addItem(closePins)
+        if prefs.clipmarkEnabled {
+            addCommand(.clipboardHistory)
+            menu.addItem(item("Pause Clipboard History", #selector(togglePause)))
+            menu.addItem(item("Clear Clipboard History…", #selector(clearHistory)))
+            menu.addItem(.separator())
+        }
 
-        menu.addItem(.separator())
-        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
-        settings.target = self
-        menu.addItem(settings)
-        let about = NSMenuItem(title: "About Cropmark", action: #selector(openAbout), keyEquivalent: "")
-        about.target = self
-        menu.addItem(about)
-        menu.addItem(NSMenuItem(title: "Quit Cropmark", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(item("Settings…", #selector(openSettings), key: ","))
+        menu.addItem(item("About Drawer", #selector(openAbout)))
+        menu.addItem(NSMenuItem(title: "Quit Drawer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         return menu
+    }
+
+    private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.target = self
+        return item
     }
 
     @objc private func runCommand(_ sender: NSMenuItem) {
@@ -130,6 +217,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc private func closeAllPins() {
         capture.closeAllPins()
+    }
+
+    @objc private func togglePause() {
+        clipSettings.paused.toggle()
+    }
+
+    @objc private func clearHistory() {
+        guard let clipmark else { return }
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = "Clear the clipboard history?"
+        alert.informativeText = "This deletes \(clipmark.store.unpinnedCount) clips. Pinned clips and table rows from Cropmark are kept."
+        alert.addButton(withTitle: "Clear")
+        alert.addButton(withTitle: "Cancel")
+        if alert.runModal() == .alertFirstButtonReturn { clipmark.clearHistory() }
     }
 
     @objc func openSettings() {
@@ -150,9 +252,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 .replacingOccurrences(of: "-", with: "")
                 .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             if action == "settings" {
-                openSettings()
-            } else if let id = CommandID.allCases.first(where: { $0.rawValue.lowercased() == action }) {
-                run(id, fromMenu: false)
+                SettingsWindowController.shared.show(.cropmark)
+            } else if let id = CommandID.captures.first(where: { $0.rawValue.lowercased() == action }) {
+                if prefs.cropmarkEnabled {
+                    run(id, fromMenu: false)
+                } else {
+                    Toast.show("Cropmark is switched off", detail: "Turn it on in Drawer's Settings › General.", symbol: "power")
+                }
             } else {
                 Toast.show("Unknown Cropmark link", detail: url.absoluteString, symbol: "questionmark.circle")
             }
@@ -165,31 +271,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItem.action == #selector(closeAllPins) { return capture.hasPins }
-        return true
+        switch menuItem.action {
+        case #selector(closeAllPins): return capture.hasPins
+        case #selector(togglePause):
+            menuItem.state = clipSettings.paused ? .on : .off
+            return clipmark != nil
+        case #selector(clearHistory): return clipmark != nil
+        default: return true
+        }
     }
 }
 
-/// The app's menu bar. It shows while Cropmark is in the Dock (an editor or Settings is open);
-/// its shortcuts work in Cropmark's windows either way.
+/// The app's menu bar. It shows while Drawer is in the Dock (an editor or Settings is open);
+/// its shortcuts work in Drawer's windows either way.
 enum MainMenu {
     @MainActor
     static func make() -> NSMenu {
         let main = NSMenu()
 
-        let app = NSMenu(title: "Cropmark")
-        app.addItem(NSMenuItem(title: "About Cropmark", action: #selector(AppDelegate.openAbout), keyEquivalent: ""))
+        let app = NSMenu(title: "Drawer")
+        app.addItem(NSMenuItem(title: "About Drawer", action: #selector(AppDelegate.openAbout), keyEquivalent: ""))
         app.addItem(.separator())
         app.addItem(NSMenuItem(title: "Settings…", action: #selector(AppDelegate.openSettings), keyEquivalent: ","))
         app.addItem(.separator())
-        app.addItem(NSMenuItem(title: "Hide Cropmark", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
+        app.addItem(NSMenuItem(title: "Hide Drawer", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
         let hideOthers = NSMenuItem(title: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
         hideOthers.keyEquivalentModifierMask = [.command, .option]
         app.addItem(hideOthers)
         app.addItem(NSMenuItem(title: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: ""))
         app.addItem(.separator())
-        app.addItem(NSMenuItem(title: "Quit Cropmark", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-        main.addItem(submenu: app, title: "Cropmark")
+        app.addItem(NSMenuItem(title: "Quit Drawer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        main.addItem(submenu: app, title: "Drawer")
 
         let file = NSMenu(title: "File")
         file.addItem(NSMenuItem(title: "Save…", action: #selector(EditorWindowController.saveDocument(_:)), keyEquivalent: "s"))

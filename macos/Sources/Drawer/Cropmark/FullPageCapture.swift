@@ -249,7 +249,7 @@ extension FullPageCapture {
         alert.informativeText = """
             Full page capture scrolls the page for you, which needs Accessibility permission.
 
-            Turn on Cropmark in System Settings → Privacy & Security → Accessibility, then try again.
+            Turn on Drawer in System Settings → Privacy & Security → Accessibility, then try again.
             """
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Cancel")

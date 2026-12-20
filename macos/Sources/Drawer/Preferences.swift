@@ -2,9 +2,34 @@ import AppKit
 import Carbon.HIToolbox
 import ServiceManagement
 
-/// The capture commands that can have a global shortcut.
+/// Drawer's tools. Each can be switched off in Settings › General.
+enum DrawerTool: String, CaseIterable {
+    case cropmark, clipmark
+
+    var title: String {
+        switch self {
+        case .cropmark: "Cropmark"
+        case .clipmark: "Clipmark"
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .cropmark: "Screenshots: capture, mark up, measure and read your screen"
+        case .clipmark: "Clipboard history: keeps what you copy, pastes it back"
+        }
+    }
+}
+
+/// The commands that can have a global shortcut: Cropmark's captures and Clipmark's history.
 enum CommandID: String, CaseIterable, Codable {
     case area, fullScreen, text, scrolling, fullPage, lastArea
+    case clipboardHistory
+
+    var tool: DrawerTool { self == .clipboardHistory ? .clipmark : .cropmark }
+
+    /// Cropmark's captures: the menu's first items, `cropmark://` links and the Logi actions.
+    static var captures: [CommandID] { allCases.filter { $0.tool == .cropmark } }
 
     var title: String {
         switch self {
@@ -13,6 +38,7 @@ enum CommandID: String, CaseIterable, Codable {
         case .text: "Copy Text from Area"
         case .scrolling: "Scrolling Capture"
         case .fullPage: "Capture Full Page"
+        case .clipboardHistory: "Show Clipboard History"
         case .lastArea: "Capture Last Area"
         }
     }
@@ -26,6 +52,8 @@ enum CommandID: String, CaseIterable, Codable {
         case .scrolling: Shortcut(keyCode: kVK_ANSI_4, carbonModifiers: ctrlShift)
         case .lastArea: Shortcut(keyCode: kVK_ANSI_5, carbonModifiers: ctrlShift)
         case .fullPage: Shortcut(keyCode: kVK_ANSI_6, carbonModifiers: ctrlShift)
+        // ⌃⌥V, as Ctrl+Alt+V on Windows. ⇧⌘V and ⌥⌘V are left alone: apps use them for pasting.
+        case .clipboardHistory: Shortcut(keyCode: kVK_ANSI_V, carbonModifiers: controlKey | optionKey)
         }
     }
 }
@@ -210,6 +238,21 @@ final class Preferences: ObservableObject {
     @Published var accent: AccentChoice {
         didSet { defaults.set(accent.rawValue, forKey: "accent") }
     }
+    /// Which of Drawer's tools are on (Settings › General). A tool that's off has no shortcuts
+    /// or menu items; its settings and data are kept.
+    @Published var cropmarkEnabled: Bool {
+        didSet { defaults.set(cropmarkEnabled, forKey: "cropmarkEnabled") }
+    }
+    @Published var clipmarkEnabled: Bool {
+        didSet { defaults.set(clipmarkEnabled, forKey: "clipmarkEnabled") }
+    }
+
+    func isEnabled(_ tool: DrawerTool) -> Bool {
+        switch tool {
+        case .cropmark: cropmarkEnabled
+        case .clipmark: clipmarkEnabled
+        }
+    }
     /// A command with no entry has no shortcut.
     @Published var shortcuts: [CommandID: Shortcut] {
         didSet { saveShortcuts() }
@@ -229,6 +272,8 @@ final class Preferences: ObservableObject {
         saveFolderPath = defaults.string(forKey: "saveFolder") ?? desktop
         appearance = AppearanceChoice(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .system
         accent = AccentChoice(rawValue: defaults.string(forKey: "accent") ?? "") ?? .magenta
+        cropmarkEnabled = defaults.object(forKey: "cropmarkEnabled") as? Bool ?? true
+        clipmarkEnabled = defaults.object(forKey: "clipmarkEnabled") as? Bool ?? true
 
         if let data = defaults.data(forKey: "shortcuts"),
            let stored = try? JSONDecoder().decode([String: Shortcut].self, from: data) {

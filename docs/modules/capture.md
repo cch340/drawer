@@ -42,7 +42,7 @@ Runs `TextRecognizer`. If any barcodes or QR codes were found, it copies those. 
 ### Permission
 
 Screen Recording permission is checked with `CGPreflightScreenCaptureAccess`.
-- **The first time ever** (UserDefaults key `askedForScreenRecording`), it calls `CGRequestScreenCaptureAccess`, which shows macOS's own prompt and adds Cropmark to the list in System Settings.
+- **The first time ever** (UserDefaults key `askedForScreenRecording`), it calls `CGRequestScreenCaptureAccess`, which shows macOS's own prompt and adds Drawer to the list in System Settings.
 - **After that**, it shows an alert that can open the Screen Recording pane.
 
 macOS usually only applies a newly granted permission after the app restarts. The permission is tied to the app's code signature, so see the signing notes in [Tooling](tooling.md).

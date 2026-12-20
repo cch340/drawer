@@ -1,6 +1,6 @@
 import AppKit
 
-/// Cropmark lives in the menu bar, but while an editor or Settings window is open it
+/// Drawer lives in the menu bar, but while an editor or Settings window is open it
 /// behaves like a normal app: Dock icon, a place in ⌘Tab, and its own menu bar.
 /// When the last of those windows closes it goes back to menu-bar only.
 @MainActor
