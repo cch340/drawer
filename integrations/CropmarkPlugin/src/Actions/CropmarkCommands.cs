@@ -53,6 +53,12 @@ namespace Loupedeck.CropmarkPlugin
             : base("Scrolling Capture", "Select an area, then scroll to capture a long page", "cropmark://scrolling") { }
     }
 
+    public class CaptureFullPageCommand : CropmarkCommand
+    {
+        public CaptureFullPageCommand()
+            : base("Capture Full Page", "Select an area, then Cropmark scrolls it and captures the whole page", "cropmark://fullpage") { }
+    }
+
     public class CaptureLastAreaCommand : CropmarkCommand
     {
         public CaptureLastAreaCommand()

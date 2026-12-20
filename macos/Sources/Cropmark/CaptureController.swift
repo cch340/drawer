@@ -4,7 +4,7 @@ import AppKit
 /// (for area modes) selection overlay → editor, OCR or pin.
 @MainActor
 final class CaptureController {
-    enum Mode { case area, fullScreen, text, lastArea, scrolling }
+    enum Mode { case area, fullScreen, text, lastArea, scrolling, fullPage }
 
     private var isCapturing = false
     private var overlay: SelectionOverlayController?
@@ -21,6 +21,8 @@ final class CaptureController {
     func start(_ mode: Mode, delay: TimeInterval = 0, countdown: Int = 0) {
         guard !isCapturing, overlay == nil, scrolling == nil else { return }
         guard ensurePermission() else { return }
+        // Full page capture scrolls other apps, which needs Accessibility permission too.
+        if mode == .fullPage, !FullPageCapture.ensurePermission() { return }
         isCapturing = true
         Task {
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
@@ -56,6 +58,11 @@ final class CaptureController {
         case .scrolling:
             showOverlay(shots: shots, hint: "Select the area to scroll-capture") { [weak self] result in
                 self?.startScrolling(displayID: result.displayID, rect: result.rect, scale: result.scale)
+            }
+
+        case .fullPage:
+            showOverlay(shots: shots, hint: "Select the area to capture: Cropmark scrolls it for you") { [weak self] result in
+                self?.startScrolling(displayID: result.displayID, rect: result.rect, scale: result.scale, auto: true)
             }
 
         case .lastArea:
@@ -133,8 +140,9 @@ final class CaptureController {
         }
     }
 
-    func startScrolling(displayID: CGDirectDisplayID, rect: CGRect, scale: CGFloat) {
-        let session = ScrollingCaptureSession(displayID: displayID, rect: rect, scale: scale) { [weak self] image, scale in
+    /// `auto`: full page capture, where Cropmark does the scrolling.
+    func startScrolling(displayID: CGDirectDisplayID, rect: CGRect, scale: CGFloat, auto: Bool = false) {
+        let session = ScrollingCaptureSession(displayID: displayID, rect: rect, scale: scale, auto: auto) { [weak self] image, scale in
             self?.scrolling = nil
             if let image { self?.deliver(image, scale: scale) }
         }

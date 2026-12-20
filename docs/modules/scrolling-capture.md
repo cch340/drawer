@@ -1,6 +1,6 @@
 # Scrolling capture
 
-**Files:** `ScrollingCapture.swift` (session and UI), `ScrollStitcher.swift` (matching and stitching). Uses `RegionCapturer` from `ScreenCapturer.swift`.
+**Files:** `ScrollingCapture.swift` (session and UI), `ScrollStitcher.swift` (matching and stitching), `FullPageCapture.swift` (full page capture: Cropmark scrolls). Uses `RegionCapturer` from `ScreenCapturer.swift`.
 
 The user picks an area, then scrolls the page themselves. Cropmark grabs that area about ten times a second, works out how far the content moved since the last kept frame, and appends only the new rows. The result is one tall image.
 
@@ -11,7 +11,7 @@ Created by `CaptureController.startScrolling(displayID:rect:scale:)` with the ov
 `start()`:
 
 1. **`showChrome()`**
-   - A click-through border window (`CaptureAreaView`: magenta crop marks and a dashed edge, drawn 28 pt outside the area). `ignoresMouseEvents` is on, so scrolling reaches the app underneath.
+   - A click-through border window (`CaptureAreaView`: crop marks and a dashed edge in the accent color, drawn 28 pt outside the area). `ignoresMouseEvents` is on, so scrolling reaches the app underneath.
    - A `KeyablePanel` holding the SwiftUI `ScrollPanel` (status, Cancel, Done). It's placed below the area, or above it if there's no room, or inside at the bottom. Return is Done and Esc is Cancel.
    - The selection arrives in display-local top-left points. The window frames need global bottom-left coordinates: `x = screen.frame.minX + rect.minX`, `y = screen.frame.maxY − rect.maxY`.
 2. **`run()`**
@@ -51,8 +51,23 @@ Created by `CaptureController.startScrolling(displayID:rect:scale:)` with the ov
 
 - Down only. Scrolling up gives `.lostTrack` until the user scrolls past the last kept frame again.
 - Fixed footers end up repeated. Large blank areas, or lists of identical rows, can match the wrong shift. The smallest of several equally good shifts wins.
-- The user scrolls by hand. Automatic scrolling would need posting events, which requires Accessibility permission.
+- In a scrolling capture the user scrolls by hand. Full page capture (below) scrolls for them.
+
+## Full page capture (`FullPageCapture`)
+
+The same session with `auto: true` (`CaptureController.startScrolling(…, auto: true)`, mode `.fullPage`, ⌃⇧6, `cropmark://fullpage`). A port of the Windows app's `scrolling/auto.rs`, with the same steps and limits:
+
+1. **Which way is down.** It scrolls a little and compares the looks before and after with `bestShift` both ways (`direction(from:to:)`). If the content moved the wrong way, every later scroll is turned around; if nothing moved, it tries the other way (the page may already be at the bottom). So natural scrolling, or an app that inverts the wheel, doesn't matter.
+2. **To the top.** Scrolls up three areas at a time until a step changes nothing (at most 60 steps).
+3. **Down a step at a time.** After each scroll it looks every 60 ms and stitches every look while the page moves, because browsers animate the scroll; three still looks in a row end the step. `nextAmount` sizes the next step to move about half the area. A `.lostTrack` step is scrolled back and halved. Two steps in a row that move nothing end it (the second waits 700 ms, for pages that load more at the bottom), as does `.full`.
+4. The session then finishes as if Done was pressed. Done stops early and keeps what's stitched; Cancel or Esc throws it away.
+
+`ScreenPage` is the real page: `RegionCapturer` for the looks, and `CGEvent` scroll-wheel events in pixel units, posted at the area's centre after moving the pointer there (scroll events go to the window under the pointer). The pointer goes back where it was when the session ends. Posting events needs **Accessibility** permission: `FullPageCapture.ensurePermission()` asks macOS the first time (`CGRequestPostEventAccess`) and afterwards explains where to turn it on. `CaptureController.start` checks it before showing the overlay.
+
+Limits: it sees the page as shown, so a header that stays at the top can repeat in the picture; the pointer must be left alone while it runs.
 
 ## Checking changes
 
 `--debug-stitch tall.png --frame-height 700 --steps 40,120,90,250,15,300,0,180` cuts frames at those scroll steps, stitches them, and prints each outcome, then **"identical to the original"** if the result matches pixel for pixel. Add `--out result.png` to look at it. Use a release build to check speed.
+
+`--debug-fullpage tall.png` runs full page capture on `SimulatedPage`: the image seen through a 600-row window (`--frame-height`), scrolled `--per-point` rows per point and animated a third of the way per look (`--instant` jumps). `--start Y` starts part way down, `--inverted` turns the wheel around, `--lazy N` holds back the last N rows until the bottom is reached. It prints **"identical to the original"** when the stitched image matches the whole page.

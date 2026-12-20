@@ -1,12 +1,17 @@
 import AppKit
 import SwiftUI
 
-/// Cropmark's visual language: process-ink magenta as the one accent, macOS glass
-/// for panels, and printer's crop marks wherever something is being framed.
+/// Cropmark's visual language: one accent color (process-ink magenta unless changed in
+/// Settings → Appearance), macOS glass for panels, and printer's crop marks wherever
+/// something is being framed.
 enum Brand {
-    /// Process-ink magenta, #E0218A.
+    /// Process-ink magenta, #E0218A: the default accent, and one of the annotation colors.
     static let magenta = NSColor(srgbRed: 0xE0 / 255, green: 0x21 / 255, blue: 0x8A / 255, alpha: 1)
-    static var accent: Color { Color(nsColor: magenta) }
+
+    /// The accent for Cropmark's own controls and marks (selection, crop marks, the Copy button).
+    /// Not for annotations: those keep the color the user drew them in.
+    @MainActor static var accentColor: NSColor { Preferences.shared.accent.color }
+    @MainActor static var accent: Color { Color(nsColor: accentColor) }
 
     /// Annotation colors offered in the editor.
     static let palette: [NSColor] = [

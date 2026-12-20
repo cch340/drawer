@@ -222,7 +222,7 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate {
             let outline = NSBezierPath(rect: state.annotations[i].bounds.insetBy(dx: -4 / zoom, dy: -4 / zoom))
             outline.lineWidth = 1 / zoom
             outline.setLineDash([4 / zoom, 3 / zoom], count: 2, phase: 0)
-            Brand.magenta.setStroke()
+            Brand.accentColor.setStroke()
             outline.stroke()
         }
         NSGraphicsContext.restoreGraphicsState()
@@ -255,7 +255,7 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate {
     }
 
     private func drawMeasurements() {
-        let color = Brand.magenta
+        let color = Brand.accentColor
         color.setStroke()
 
         if let m = measureDrag {

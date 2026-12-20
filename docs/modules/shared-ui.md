@@ -10,7 +10,8 @@ The rule: **one accent, macOS glass for panels, crop marks wherever something is
 
 | Piece | Use |
 |---|---|
-| `Brand.magenta` (`#E0218A`), `Brand.accent` | The single accent: the selected tool, Done and Copy, toast icons, selection outlines, ruler lines. Keep it to the one primary or selected thing in each place. |
+| `Brand.accentColor` (`NSColor`), `Brand.accent` (SwiftUI) | The single accent, from Settings → Appearance (magenta by default): the selected tool, Done and Copy, toast icons, selection outlines, ruler lines, crop marks around a capture area. Keep it to the one primary or selected thing in each place. Main-actor only, because it reads `Preferences`. |
+| `Brand.magenta` (`#E0218A`) | Cropmark's brand color: the default accent and one of the annotation colors. Annotations are content, so they never use the accent. |
 | `Brand.palette`, `paletteNames` | The eight annotation colors in the editor palette |
 | `Brand.menuBarImage()` | The menu bar icon: crop marks around a small print. A template image, so macOS tints it. |
 | `CropMarks.path` / `.draw` | Printer's crop marks: short lines just outside each corner, continuing the edges. `draw` adds a dark halo so they read on any background. Used by the overlay, the crop tool and the scrolling border. |

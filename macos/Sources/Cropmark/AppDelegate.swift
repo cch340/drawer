@@ -27,6 +27,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         item.menu = makeMenu()
         statusItem = item
 
+        NSApp.appearance = prefs.appearance.nsAppearance
+        prefs.$appearance.dropFirst()
+            .sink { choice in MainActor.assumeIsolated { NSApp.appearance = choice.nsAppearance } }
+            .store(in: &subscriptions)
+
         registerShortcuts(prefs.shortcuts, paused: false)
         // @Published emits before the value changes, so use the emitted values.
         prefs.$shortcuts.dropFirst()
@@ -51,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case .fullScreen: capture.start(.fullScreen, delay: delay)
         case .text: capture.start(.text, delay: delay)
         case .scrolling: capture.start(.scrolling, delay: delay)
+        case .fullPage: capture.start(.fullPage, delay: delay)
         case .lastArea: capture.start(.lastArea, delay: delay)
         }
     }
@@ -136,7 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// Links that start captures, for Logi Options+, Raycast, Shortcuts or Terminal:
     ///   cropmark://area   cropmark://fullscreen   cropmark://text
-    ///   cropmark://scrolling   cropmark://lastarea   cropmark://settings
+    ///   cropmark://scrolling   cropmark://fullpage   cropmark://lastarea   cropmark://settings
     /// (Hyphens and capitals are ignored, so cropmark://last-area works too.)
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where url.scheme?.lowercased() == "cropmark" {

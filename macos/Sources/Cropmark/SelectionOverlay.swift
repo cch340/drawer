@@ -221,9 +221,9 @@ final class SelectionView: NSView {
         if isDraggingArea, let sel = selection {
             drawFrame(around: sel, marks: .white)
         } else if let win = hoveredWindow {
-            Brand.magenta.withAlphaComponent(0.07).setFill()
+            Brand.accentColor.withAlphaComponent(0.07).setFill()
             win.fill()
-            drawFrame(around: win, marks: Brand.magenta)
+            drawFrame(around: win, marks: Brand.accentColor)
         }
 
         if let p = dragCurrent ?? pointer { drawLoupe(at: p) }

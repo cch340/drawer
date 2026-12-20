@@ -8,7 +8,7 @@ A menu bar app for macOS that captures your screen, then lets you mark up, measu
 
 ## What it does
 
-- **Capture** an area (drag, or click a window), the full screen, the same area as last time, or a long page while you scroll. Captures can wait 3 or 10 seconds first.
+- **Capture** an area (drag, or click a window), the full screen, the same area as last time, a long page while you scroll, or a whole page that Cropmark scrolls for you. Captures can wait 3 or 10 seconds first.
 - **Mark up** with arrows, lines, boxes, ovals, a pen, a highlighter, text, numbered steps and blur. Pick any color and one of four sizes; select, move, recolor and resize what you've drawn; crop; undo.
 - **Measure and read.** While selecting, a magnifier shows the pixel color under the pointer. In the editor, a ruler measures the distance to the nearest edges. Copy Text reads the text or QR code in any area, on your Mac, using Apple's Vision framework.
 - **Share** by copying, saving a PNG, dragging the image into another app, or pinning it above all your windows.
@@ -23,6 +23,8 @@ Needs macOS 14 Sonoma or later. The glass look appears on macOS 26 and later.
 
 Cropmark lives in the menu bar. While an editor or Settings window is open it also shows in the Dock and in ⌘Tab.
 
+Full page capture (⌃⇧6) scrolls the page for you, which macOS allows only with **Accessibility** permission. The first time, macOS asks: turn on Cropmark in **System Settings → Privacy & Security → Accessibility**, then press ⌃⇧6 again.
+
 **On Windows 11:** Cropmark comes inside **Drawer**, one tray app that also has Clipmark, a clipboard history. Download `Drawer-Windows-<version>.zip` from [Releases](../../releases), unzip it, and run `Drawer.exe`. (Up to version 1.1.0 the download was `Cropmark-Windows-<version>.zip` with `Cropmark.exe`; Drawer takes over its settings.) Keep it somewhere permanent, for example `%LOCALAPPDATA%\Programs\Drawer\`. It isn't signed, so SmartScreen may warn the first time: click **More info → Run anyway**. Drawer lives in the notification area (tray). See [windows/README.md](windows/README.md).
 
 ## Shortcuts
@@ -36,6 +38,7 @@ Change these in **Settings → Shortcuts**.
 | ⌃⇧3 | Copy the text in an area |
 | ⌃⇧4 | Scrolling capture |
 | ⌃⇧5 | Capture the last area again |
+| ⌃⇧6 | Full page capture (Cropmark scrolls for you) |
 
 **While selecting:** drag to select, click a window to take just that window, press **C** to copy the color under the pointer, and press **Esc** or right-click to cancel.
 
@@ -58,6 +61,7 @@ Change these in **Settings → Shortcuts**.
 <img src="docs/images/settings.png" width="360" alt="Cropmark's Capture settings">
 
 - **General:** open at login, shutter sound.
+- **Appearance:** light, dark, or the macOS setting (the default), and one accent color for Cropmark's own controls and marks: magenta (the default), the macOS accent color, or nine others. Open windows change at once. Annotation colors don't change.
 - **Capture:** what happens after a capture (open the editor, copy, save, copy and save, or pin), whether Copy closes the editor, and the save folder.
 - **Shortcuts:** record your own. Cropmark warns you if macOS or another app already uses one.
 
@@ -71,12 +75,13 @@ Cropmark answers these links, so anything that can open a link can start a captu
 | `cropmark://fullscreen` | Capture the full screen |
 | `cropmark://text` | Copy the text in an area |
 | `cropmark://scrolling` | Scrolling capture |
+| `cropmark://fullpage` | Full page capture |
 | `cropmark://lastarea` | Capture the last area again |
 | `cropmark://settings` | Open Settings |
 
 ### Logi Options+
 
-The Cropmark plugin adds these five actions to Logi Options+, so you can put them on a mouse button.
+The Cropmark plugin adds the six capture actions to Logi Options+, so you can put them on a mouse button.
 
 1. Download `Cropmark-Logi-Plugin-<version>.lplug4` from [Releases](../../releases).
 2. Install it with Logitech's plugin tool (needs the [.NET SDK](https://dotnet.microsoft.com/download) 10 or later):
@@ -128,13 +133,14 @@ How each part works is written up in [docs/modules](docs/modules/README.md). The
 ## Known limitations
 
 - Scrolling capture works scrolling down only. Fixed footers and lists of identical rows can confuse it.
+- **Full page capture** selects an area the same way, then scrolls it for you: to the top first, then down to the end (the pointer moves over the area while it runs, so leave the mouse alone; Done stops early and keeps what it has). It works in any app that scrolls, not only browsers, but it sees the page as it's shown, so a header that stays at the top of the page can repeat in the picture.
 - A selection can't span two displays.
 - Cropmark leaves its own windows out of captures, so pinned screenshots never appear in new ones.
 - Release builds aren't notarized, so macOS asks you to allow the app the first time (see [Install](#install)).
 
 ## Windows
 
-There's also a Windows 11 version, written in Rust, in [windows/](windows/README.md). It has the same shortcuts, tools and `cropmark://` links, and runs inside **Drawer**, a tray app that also has Clipmark, a clipboard history. To build and install it, run `windows\scripts\build.ps1 -Run` from PowerShell; see [windows/README.md](windows/README.md) for the rest.
+There's also a Windows 11 version, written in Rust, in [windows/](windows/README.md). It has the same shortcuts, tools and `cropmark://` links, and runs inside **Drawer**, a tray app that also has Clipmark, a clipboard history. Only Windows can split a table screenshot into rows (it sends them to Clipmark). To build and install it, run `windows\scripts\build.ps1 -Run` from PowerShell; see [windows/README.md](windows/README.md) for the rest.
 
 ## Releasing
 

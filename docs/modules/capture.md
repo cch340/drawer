@@ -20,6 +20,7 @@ One instance, owned by `AppDelegate`. It also keeps strong references to open ed
 | `.area` | Overlay → `deliver` |
 | `.text` | Overlay → `copyText(in:)` (OCR) |
 | `.scrolling` | Overlay → `startScrolling` (see [Scrolling capture](scrolling-capture.md)) |
+| `.fullPage` | Checks Accessibility permission first (`FullPageCapture.ensurePermission`), then overlay → `startScrolling(…, auto: true)`: Cropmark scrolls (see [Scrolling capture](scrolling-capture.md#full-page-capture-fullpagecapture)) |
 | `.lastArea` | Crops `lastArea` from the matching display → `deliver`. If there's no last area, or its display is gone, it falls back to `.area`. |
 
 **`lastArea`** is remembered in the overlay's completion for every mode that uses the overlay. It's a display ID plus a rect in points (top-left origin within that display). It's converted to pixels with `image.width / CGDisplayBounds(id).width`.
@@ -62,8 +63,10 @@ macOS usually only applies a newly granted permission after the app restarts. Th
 
 - Runs on a detached task, using Vision's `VNRecognizeTextRequest` (accurate, language correction, automatic language) and `VNDetectBarcodesRequest` in one pass.
 - Vision returns text pieces in no fixed order. `arrangeInReadingOrder` groups pieces whose vertical centres are within half a line height into lines, sorts lines top to bottom and pieces left to right, and joins pieces on one line with two spaces.
+- `zerosInNumbers` fixes zeros read as the letter O, word by word: in a hex word starting `0x`, or a word of only digits, O and number punctuation with at least one digit, O becomes 0 ("2O26" → "2026"). Other words stay as read. The same rule as the Windows app.
 
 ## Checking changes
 
 - `--debug-ocr image.png` prints the recognised text and codes.
+- `--debug-zeros` checks `zerosInNumbers` against the Windows app's test cases.
 - `--debug-capture area|fullscreen|text` runs the real flow (see [Tooling](tooling.md)).

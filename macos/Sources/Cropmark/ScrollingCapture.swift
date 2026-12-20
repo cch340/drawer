@@ -4,12 +4,16 @@ import SwiftUI
 /// Scrolling capture: after the user picks an area, show a dashed border around it
 /// and a small panel, then grab that area about 10 times a second while the user
 /// scrolls, stitching the frames into one tall image.
+/// Full page capture (`auto`) is the same session, but Cropmark does the scrolling
+/// (`FullPageCapture`).
 @MainActor
 final class ScrollingCaptureSession {
     private let displayID: CGDirectDisplayID
     private let rect: CGRect          // points, top-left origin, relative to the display
     private let scale: CGFloat
+    private let auto: Bool
     private let onFinish: (CGImage?, CGFloat) -> Void
+    private var page: ScreenPage?
 
     private let stitcher = ScrollStitcher()
     private var loop: Task<Void, Never>?
@@ -18,12 +22,14 @@ final class ScrollingCaptureSession {
     private let status = ScrollStatus()
     private var finished = false
 
-    init(displayID: CGDirectDisplayID, rect: CGRect, scale: CGFloat,
+    init(displayID: CGDirectDisplayID, rect: CGRect, scale: CGFloat, auto: Bool = false,
          onFinish: @escaping (CGImage?, CGFloat) -> Void) {
         self.displayID = displayID
         self.rect = rect
         self.scale = scale
+        self.auto = auto
         self.onFinish = onFinish
+        status.auto = auto
     }
 
     func start() {
@@ -39,6 +45,7 @@ final class ScrollingCaptureSession {
             status.problem = "Couldn't start: \(error.localizedDescription)"
             return
         }
+        if auto { return await runAuto(capturer) }
         while !Task.isCancelled, !finished {
             do {
                 let frame = try await capturer.capture()
@@ -56,6 +63,28 @@ final class ScrollingCaptureSession {
         }
     }
 
+    /// Cropmark scrolls: to the top, then down to the end, then the result goes out as if Done was pressed.
+    private func runAuto(_ capturer: RegionCapturer) async {
+        let page = ScreenPage(capturer: capturer, displayID: displayID, rect: rect)
+        self.page = page
+        let completed = await FullPageCapture.run(
+            page: page, stitcher: stitcher,
+            isStopped: { [weak self] in Task.isCancelled || self?.finished ?? true },
+            report: { [weak self] progress in
+                guard let self else { return }
+                switch progress {
+                case .rewinding: status.rewinding = true
+                case .step(let outcome, let height):
+                    status.rewinding = false
+                    show(outcome, height: height)
+                case .problem(let message): status.problem = message
+                case .finished: break
+                }
+            },
+            wait: { try? await Task.sleep(for: $0) })
+        if completed { finish(keep: true) }
+    }
+
     private func show(_ outcome: ScrollStitcher.Outcome, height: Int) {
         status.pixels = height
         status.problem = nil
@@ -67,6 +96,8 @@ final class ScrollingCaptureSession {
         guard !finished else { return }
         finished = true
         loop?.cancel()
+        page?.restorePointer()
+        page = nil
         border?.orderOut(nil)
         panel?.orderOut(nil)
         border = nil
@@ -140,6 +171,9 @@ final class ScrollStatus: ObservableObject {
     @Published var pixels = 0
     @Published var lostTrack = false
     @Published var problem: String?
+    /// Full page capture: Cropmark scrolls, not the user.
+    @Published var auto = false
+    @Published var rewinding = false
 }
 
 private struct ScrollPanel: View {
@@ -149,10 +183,10 @@ private struct ScrollPanel: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: status.lostTrack || status.problem != nil
-                  ? "exclamationmark.triangle.fill" : "arrow.down.circle.fill")
+            Image(systemName: status.problem != nil || (status.lostTrack && !status.auto)
+                  ? "exclamationmark.triangle.fill" : (status.rewinding ? "arrow.up.circle.fill" : "arrow.down.circle.fill"))
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(status.lostTrack || status.problem != nil ? Color.orange : Brand.accent)
+                .foregroundStyle(status.problem != nil || (status.lostTrack && !status.auto) ? Color.orange : Brand.accent)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
                     .font(.system(size: 13, weight: .semibold))
@@ -182,11 +216,15 @@ private struct ScrollPanel: View {
 
     private var title: String {
         if status.problem != nil { return "Can't capture" }
+        if status.auto { return status.rewinding ? "Going to the top…" : "Capturing the page…" }
         return status.lostTrack ? "Lost track" : "Scroll down slowly"
     }
 
     private var detail: String {
         if let problem = status.problem { return problem }
+        if status.auto {
+            return status.rewinding ? "Leave the mouse alone" : "\(status.pixels.formatted()) px · Done stops here"
+        }
         if status.lostTrack { return "Scroll back a little, then go slower" }
         return "\(status.pixels.formatted()) px captured"
     }
@@ -206,8 +244,8 @@ private final class CaptureAreaView: NSView {
         let edge = NSBezierPath(rect: area.insetBy(dx: -1.5, dy: -1.5))
         edge.lineWidth = 1
         edge.setLineDash([5, 4], count: 2, phase: 0)
-        Brand.magenta.withAlphaComponent(0.8).setStroke()
+        Brand.accentColor.withAlphaComponent(0.8).setStroke()
         edge.stroke()
-        CropMarks.draw(around: area, color: Brand.magenta, lineWidth: 2.5, length: 16, gap: 6)
+        CropMarks.draw(around: area, color: Brand.accentColor, lineWidth: 2.5, length: 16, gap: 6)
     }
 }
