@@ -1,8 +1,8 @@
 //! The debug harness. `Drawer.exe --debug-…` runs one part of Drawer or of a tool, without the
 //! tray, shortcuts, links or real settings:
 //!
-//! - `--debug-settings 0-5 [--grab-to file.png] [--show-in-captures] [--quit-after S]`: the
-//!   Settings window on General, Appearance, Cropmark, Clipmark, Shortcuts or About, over sample tools
+//! - `--debug-settings 0-6 [--grab-to file.png] [--show-in-captures] [--quit-after S]`: the
+//!   Settings window on General, Appearance, Cropmark, Clipmark, Typemark, Shortcuts or About, over sample tools
 //!   (default settings, a sample history in memory, a local "Open at login"). Prints
 //!   `WINDOW x,y,w,h "Drawer Settings" … HWND n`; `--grab-to` saves an image of it.
 //!   `--theme light|dark` and `--accent teal` (any of Settings' names) set the appearance.
@@ -10,6 +10,7 @@
 //!   Prints `GPU generation N` as Settings' device changes: 0 means it shares the device the
 //!   tools made, and a new number after a loss means it recovered.
 //! - `--debug-popup`, `--debug-read`: Clipmark's (see `clipmark::debug`).
+//! - `--debug-snippets`, `--debug-expand`: Typemark's (see `typemark::debug`).
 //! - Every other `--debug-…` flag is Cropmark's (see `cropmark::debug`).
 
 use crate::app::Drawer;
@@ -33,6 +34,7 @@ pub fn run(args: &[String]) -> i32 {
     match flag.as_str() {
         "--debug-settings" => settings(args),
         "--debug-popup" | "--debug-read" => clipmark::run_debug(args),
+        "--debug-snippets" | "--debug-expand" => typemark::run_debug(args),
         _ => cropmark::run_debug(args),
     }
 }
@@ -43,7 +45,7 @@ fn value(args: &[String], flag: &str) -> Option<String> {
 
 fn settings(args: &[String]) -> i32 {
     let Some(page) = value(args, "--debug-settings").and_then(|s| s.parse::<usize>().ok()).and_then(|n| Page::ALL.get(n).copied()) else {
-        eprintln!("--debug-settings needs a page number 0-5 (General, Appearance, Cropmark, Clipmark, Shortcuts, About)");
+        eprintln!("--debug-settings needs a page number 0-6 (General, Appearance, Cropmark, Clipmark, Typemark, Shortcuts, About)");
         return 2;
     };
     drawer_win::exclude::set_show_in_captures(args.iter().any(|a| a == "--show-in-captures"));

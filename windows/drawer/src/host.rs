@@ -48,6 +48,7 @@ impl LoginStore {
 pub struct Tools {
     pub cropmark: cropmark::app::App,
     pub clipmark: clipmark::app::App,
+    pub typemark: typemark::app::App,
     pub settings: DrawerSettings,
     pub login: LoginStore,
 }
@@ -63,16 +64,23 @@ impl Tools {
         self.clipmark.set_enabled(on);
     }
 
+    pub fn set_typemark_enabled(&mut self, on: bool) {
+        self.settings.typemark = on;
+        self.typemark.set_enabled(on);
+    }
+
     /// Pauses every tool's global shortcuts while Settings records one, or brings them back.
     pub fn pause_shortcuts(&mut self, paused: bool) {
         self.cropmark.pause_shortcuts(paused);
         self.clipmark.pause_shortcuts(paused);
+        self.typemark.pause_shortcuts(paused);
     }
 
     /// A shortcut changed in some tool: each registers its own again.
     pub fn shortcuts_changed(&mut self) {
         self.cropmark.shortcuts_changed();
         self.clipmark.shortcuts_changed();
+        self.typemark.shortcuts_changed();
     }
 }
 

@@ -1,6 +1,6 @@
 //! Drawer's Settings window: General (sign-in, which tools are on), Appearance (theme and
-//! accent, for every tool), Cropmark, Clipmark, Shortcuts (every tool's, with the recorder),
-//! About.
+//! accent, for every tool), Cropmark, Clipmark, Typemark, Shortcuts (every tool's, with the
+//! recorder), About.
 //!
 //! Windows 11 Settings is the model: a sidebar of pages, then each setting as its own row in
 //! a card (an icon, a title, a one-line description, its control on the right). The accent
@@ -38,12 +38,13 @@ pub enum Page {
     Appearance,
     Cropmark,
     Clipmark,
+    Typemark,
     Shortcuts,
     About,
 }
 
 impl Page {
-    pub const ALL: [Page; 6] = [Page::General, Page::Appearance, Page::Cropmark, Page::Clipmark, Page::Shortcuts, Page::About];
+    pub const ALL: [Page; 7] = [Page::General, Page::Appearance, Page::Cropmark, Page::Clipmark, Page::Typemark, Page::Shortcuts, Page::About];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -51,6 +52,7 @@ impl Page {
             Page::Appearance => "Appearance",
             Page::Cropmark => "Cropmark",
             Page::Clipmark => "Clipmark",
+            Page::Typemark => "Typemark",
             Page::Shortcuts => "Shortcuts",
             Page::About => "About",
         }
@@ -63,16 +65,18 @@ impl Page {
             Page::Appearance => glyph::COLOR,
             Page::Cropmark => glyph::CROP,
             Page::Clipmark => glyph::CLIPBOARD,
+            Page::Typemark => glyph::FONT,
             Page::Shortcuts => glyph::KEYBOARD,
             Page::About => glyph::INFO,
         }
     }
 
     /// Whether the page is shown: a tool's page only while that tool is on.
-    pub fn shown(self, cropmark: bool, clipmark: bool) -> bool {
+    pub fn shown(self, tools: &crate::settings::DrawerSettings) -> bool {
         match self {
-            Page::Cropmark => cropmark,
-            Page::Clipmark => clipmark,
+            Page::Cropmark => tools.cropmark,
+            Page::Clipmark => tools.clipmark,
+            Page::Typemark => tools.typemark,
             _ => true,
         }
     }
@@ -84,6 +88,8 @@ pub enum Row {
     Cropmark(Command),
     /// Clipmark's history shortcut.
     Clipmark,
+    /// Typemark's pause shortcut.
+    Typemark,
 }
 
 
@@ -99,10 +105,14 @@ pub fn assign_shortcut(tools: &mut crate::host::Tools, row: Row, s: Option<Short
         if row != Row::Clipmark && tools.clipmark.settings().shortcut == Some(s) {
             tools.clipmark.settings_mut().shortcut = None;
         }
+        if row != Row::Typemark && tools.typemark.settings().pause_shortcut == Some(s) {
+            tools.typemark.settings_mut().pause_shortcut = None;
+        }
     }
     match row {
         Row::Cropmark(c) => tools.cropmark.settings_mut().set_shortcut(c, s),
         Row::Clipmark => tools.clipmark.settings_mut().shortcut = s,
+        Row::Typemark => tools.typemark.settings_mut().pause_shortcut = s,
     }
     tools.shortcuts_changed();
 }
@@ -116,6 +126,8 @@ pub struct SettingsWindow {
     icon: Option<(u32, egui::TextureHandle)>,
     /// The ignored apps being edited, one per line.
     ignored_apps: Option<String>,
+    /// Typemark's excluded apps being edited, one per line.
+    excluded_apps: Option<String>,
     /// "Clear History" was clicked once: ask again.
     confirm_clear: bool,
     /// A collection's Delete was clicked once: ask again.
@@ -136,6 +148,7 @@ impl SettingsWindow {
             choosing_folder: false,
             icon: None,
             ignored_apps: None,
+            excluded_apps: None,
             confirm_clear: false,
             confirm_delete: None,
             win_v_turned_off: false,
@@ -195,8 +208,7 @@ impl SettingsWindow {
 
     /// The page shown, moved to General if its tool was switched off.
     fn visible_page(&mut self, app: &DrawerCtx) {
-        let (crop, clip) = (app.tools.settings.cropmark, app.tools.settings.clipmark);
-        if !self.page.shown(crop, clip) {
+        if !self.page.shown(&app.tools.settings) {
             self.set_page(Page::General);
         }
     }
@@ -222,10 +234,9 @@ impl SettingsWindow {
 
     /// The sidebar: one item per page shown.
     fn sidebar(&mut self, ui: &mut Ui, app: &DrawerCtx) {
-        let (crop, clip) = (app.tools.settings.cropmark, app.tools.settings.clipmark);
         ui.spacing_mut().item_spacing.y = 2.0;
         ui.add_space(4.0);
-        for page in Page::ALL.into_iter().filter(|p| p.shown(crop, clip)) {
+        for page in Page::ALL.into_iter().filter(|p| p.shown(&app.tools.settings)) {
             if nav_item(ui, page.glyph(), page.title(), self.page == page).clicked() {
                 self.set_page(page);
             }
@@ -258,8 +269,13 @@ impl SettingsWindow {
             if setting_row(ui, Some(glyph::CLIPBOARD), "Clipmark", Some("Clipboard history"), |ui| switch(ui, &mut clip, accent())) {
                 app.tools.set_clipmark_enabled(clip);
             }
+            divider(ui);
+            let mut typ = app.tools.settings.typemark;
+            if setting_row(ui, Some(glyph::FONT), "Typemark", Some("Text replacement: abbreviations become text as you type"), |ui| switch(ui, &mut typ, accent())) {
+                app.tools.set_typemark_enabled(typ);
+            }
         });
-        note(ui, "A tool that's off has no shortcuts or menu items, and Clipmark stops keeping what you copy. Settings and history are kept.");
+        note(ui, "A tool that's off has no shortcuts or menu items: Clipmark stops keeping what you copy, and Typemark stops watching what you type. Settings, history and snippets are kept.");
         self.problem_line(ui);
     }
 
@@ -477,6 +493,49 @@ impl SettingsWindow {
         note(ui, "One app per line, by its file name (KeePassXC.exe). Password managers mark most copies as private, and those are never kept; this catches the ones that don't.");
     }
 
+    fn snippets(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
+        page_title(ui, "Typemark");
+        let typemark = &mut app.tools.typemark;
+        let library = typemark.library();
+        let (snippets, groups) = (library.all().count(), library.groups.len());
+        card(ui, |ui| {
+            let mut on = !typemark.settings().paused;
+            let status = typemark.status();
+            if setting_row(ui, Some(glyph::FONT), "Expand snippets", Some(&status), |ui| switch(ui, &mut on, accent())) {
+                typemark.settings_mut().paused = !on;
+            }
+            divider(ui);
+            let what = format!("{snippets} snippet{} in {groups} group{}", if snippets == 1 { "" } else { "s" }, if groups == 1 { "" } else { "s" });
+            setting_row(ui, Some(glyph::EDIT), "Snippets", Some(&what), |ui| {
+                if button(ui, None, "Edit snippets…").clicked() {
+                    typemark.push(typemark::events::TypeEvent::OpenSnippets);
+                }
+            });
+        });
+        section(ui, "When a snippet expands");
+        card(ui, |ui| {
+            ui.add_space(4.0);
+            for option in typemark::settings::Expand::ALL {
+                if radio_row(ui, option.title(), typemark.settings().expand == option, accent()) {
+                    typemark.settings_mut().expand = option;
+                }
+            }
+            ui.add_space(4.0);
+        });
+        note(ui, "After a space is safer: an abbreviation that's also a word, or the start of one, expands only once it's finished. The space or punctuation you typed stays. A snippet can choose its own in the Snippets window.");
+        section(ui, "Don't expand in these apps");
+        let text = self.excluded_apps.get_or_insert_with(|| typemark.settings().excluded_apps_text());
+        card(ui, |ui| {
+            ui.add_space(8.0);
+            let edit = egui::TextEdit::multiline(text).desired_rows(4).desired_width(f32::INFINITY).frame(egui::Frame::NONE);
+            if ui.add(edit).changed() {
+                typemark.settings_mut().set_excluded_apps_text(text);
+            }
+            ui.add_space(8.0);
+        });
+        note(ui, "One app per line, by its file name (Game.exe). Snippets never expand in password fields, and can't in apps running as administrator: Windows keeps other apps from typing into them.");
+    }
+
     fn shortcuts(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
         page_title(ui, "Shortcuts");
         let mut clicked: Option<Row> = None;
@@ -535,12 +594,23 @@ impl SettingsWindow {
                 }
             });
         }
+        if app.tools.settings.typemark {
+            section(ui, "Typemark");
+            card(ui, |ui| {
+                let typemark = &app.tools.typemark;
+                let warning = typemark.is_taken(typemark::app::TypeKey::Pause).then_some("Another app or Windows already uses this shortcut.");
+                if self.shortcut_row(ui, Row::Typemark, "Pause or resume snippets", typemark.settings().pause_shortcut, warning) {
+                    clicked = Some(Row::Typemark);
+                }
+            });
+        }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if button(ui, None, "Restore defaults").clicked() {
                 self.stop_recording(app);
                 app.tools.cropmark.settings_mut().restore_default_shortcuts();
                 app.tools.clipmark.settings_mut().shortcut = Some(DEFAULT_SHORTCUT);
+                app.tools.typemark.settings_mut().pause_shortcut = None;
                 app.tools.shortcuts_changed();
             }
             if show_print_screen_button && button(ui, None, "Open keyboard settings").clicked() {
@@ -600,6 +670,8 @@ impl SettingsWindow {
             setting_row(ui, Some(glyph::CROP), "Cropmark", Some("Screenshots and markup"), |_| {});
             divider(ui);
             setting_row(ui, Some(glyph::CLIPBOARD), "Clipmark", Some("Clipboard history"), |_| {});
+            divider(ui);
+            setting_row(ui, Some(glyph::FONT), "Typemark", Some("Text replacement"), |_| {});
         });
     }
 }
@@ -624,6 +696,7 @@ impl UiWindow<DrawerUi> for SettingsWindow {
                     Page::Appearance => self.appearance(ui, app),
                     Page::Cropmark => self.capture(ui, app),
                     Page::Clipmark => self.clipboard(ui, app),
+                    Page::Typemark => self.snippets(ui, app),
                     Page::Shortcuts => self.shortcuts(ui, app),
                     Page::About => self.about(ui),
                 }
@@ -778,9 +851,11 @@ mod tests {
             assert!(!page.title().is_empty());
             let _ = page.glyph();
         }
-        assert!(!Page::Cropmark.shown(false, true) && Page::Cropmark.shown(true, false));
-        assert!(!Page::Clipmark.shown(true, false) && Page::Clipmark.shown(false, true));
-        assert!(Page::Shortcuts.shown(false, false) && Page::General.shown(false, false));
+        let only = |crop, clip, typ| crate::settings::DrawerSettings { cropmark: crop, clipmark: clip, typemark: typ, ..Default::default() };
+        assert!(!Page::Cropmark.shown(&only(false, true, true)) && Page::Cropmark.shown(&only(true, false, false)));
+        assert!(!Page::Clipmark.shown(&only(true, false, true)) && Page::Clipmark.shown(&only(false, true, false)));
+        assert!(!Page::Typemark.shown(&only(true, true, false)) && Page::Typemark.shown(&only(false, false, true)));
+        assert!(Page::Shortcuts.shown(&only(false, false, false)) && Page::General.shown(&only(false, false, false)));
     }
 
     /// Tools for tests: the debug settings files, an in-memory history, and a local
