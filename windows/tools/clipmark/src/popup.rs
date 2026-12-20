@@ -226,14 +226,14 @@ impl Popup {
         self.matches.get(self.selected).and_then(|i| clips.get(*i))
     }
 
-    fn rematch(&mut self, clips: &[Clip], revision: u64) {
+    fn rematch(&mut self, clips: &[Clip], revision: u64, fuzzy: bool) {
         let text = self.search_text();
-        let key = format!("{:?}|{text}", self.filter);
+        let key = format!("{:?}|{fuzzy}|{text}", self.filter);
         if self.matched.as_ref().is_some_and(|(q, r)| *q == key && *r == revision) {
             return;
         }
         let query_changed = self.matched.as_ref().is_none_or(|(q, _)| *q != key);
-        let mut matches = search(clips, &Query::parse(&text));
+        let mut matches = search(clips, &Query { fuzzy, ..Query::parse(&text) });
         // A collection lists its rows in order; elsewhere collections show only when searched for.
         let typed = !self.query.trim().is_empty();
         let only = self.in_collection();
@@ -444,7 +444,7 @@ impl UiWindow<Clipmark> for Popup {
         }
         self.keys(&ctx, &app.shared.clips, app.events);
         let revision = app.shared.revision;
-        self.rematch(&app.shared.clips, revision);
+        self.rematch(&app.shared.clips, revision, app.shared.settings.fuzzy_search);
 
         let p = palette(ui);
         let frame = egui::Frame::new().fill(p.popup).inner_margin(egui::Margin { left: 12, right: 12, top: 12, bottom: 0 });
@@ -818,15 +818,15 @@ mod tests {
     fn a_reload_keeps_the_selected_clip_and_a_new_search_starts_at_the_top() {
         let mut clips = vec![clip(1, "alpha", false), clip(2, "beta", false), clip(3, "gamma", false)];
         let mut p = Popup::new();
-        p.rematch(&clips, 1);
+        p.rematch(&clips, 1, false);
         p.move_selection(2, &clips);
         assert_eq!(p.selected_clip(&clips).map(|c| c.id), Some(3));
         // A new clip arrives at the top: still on "gamma".
         clips.insert(0, clip(4, "delta", false));
-        p.rematch(&clips, 2);
+        p.rematch(&clips, 2, false);
         assert_eq!(p.selected_clip(&clips).map(|c| c.id), Some(3));
         p.query = "a".into();
-        p.rematch(&clips, 2);
+        p.rematch(&clips, 2, false);
         assert_eq!(p.selected, 0, "typing starts at the best match");
     }
 
@@ -834,13 +834,13 @@ mod tests {
     fn selection_stays_in_range() {
         let clips = vec![clip(1, "a", false), clip(2, "b", false)];
         let mut p = Popup::new();
-        p.rematch(&clips, 1);
+        p.rematch(&clips, 1, false);
         p.move_selection(-5, &clips);
         assert_eq!(p.selected, 0);
         p.move_selection(50, &clips);
         assert_eq!(p.selected, 1);
         p.query = "zzz".into();
-        p.rematch(&clips, 1);
+        p.rematch(&clips, 1, false);
         p.move_selection(1, &clips);
         assert_eq!(p.selected_clip(&clips), None, "no matches: nothing selected");
     }
@@ -862,7 +862,7 @@ mod tests {
         let mut clips = vec![clip(1, "words", false), clip(2, "https://example.com", true)];
         clips[0].kind = Kind::Text;
         p.filter = Filter::Links;
-        p.rematch(&clips, 1);
+        p.rematch(&clips, 1, false);
         assert_eq!(p.matches.len(), 1);
         assert_eq!(p.selected_clip(&clips).map(|c| c.id), Some(2));
     }

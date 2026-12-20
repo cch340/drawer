@@ -275,6 +275,11 @@ pub fn read(marker: Option<&str>, max_image_bytes: usize) -> Result<Snapshot, St
     unsafe {
         let _ = CloseClipboard();
     }
+    // Text on offer that couldn't be fetched (the app hasn't rendered it yet, or it's still
+    // writing): not "nothing there", so the caller tries again.
+    if !snap.private && has(CF_UNICODETEXT) && snap.text.is_none() {
+        return Err("the text on the clipboard isn't ready yet".into());
+    }
     Ok(snap)
 }
 

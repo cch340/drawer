@@ -39,7 +39,7 @@ SQLite through the system `libsqlite3` (`linkerSettings` in `Package.swift`), wr
 
 - `ClipQuery(parsing:)` splits the words from the filters: `is:pinned`, `type:text|image|file|link|email|color|path`, `app:<name>`.
 - `score` matches each word anywhere (`wordScore`: 1000, +300 at the very start, +200 at a word's start, minus its position up to 200), and favours matches at word starts. With `ClipQuery.fuzzy` it also matches a word's letters in order within 3 × its length + 2 characters (`compactSpan`, so `gcm` finds "git commit -m"; 500 minus 10 per extra character). Words also match the app's name at half the score. `searchClips` sorts by score, keeping the history's order for ties.
-- Fuzzy matching follows Settings › Clipmark › Fuzzy search (`ClipmarkSettings.fuzzySearch`, key `clipmark.fuzzySearch`), **off by default**: with hashes, IDs and amounts, a few digits in order turn up in almost any long text. The popup model gets it in `reload()`. (Windows always matches fuzzily.)
+- Fuzzy matching follows Settings › Clipmark › Fuzzy search (`ClipmarkSettings.fuzzySearch`, key `clipmark.fuzzySearch`), **off by default**: with hashes, IDs and amounts, a few digits in order turn up in almost any long text. The popup model gets it in `reload()`. Windows has the same setting (`fuzzy_search`, off by default), passed to `Query::fuzzy` by the popup.
 - `TextKind` says what a text clip looks like (link, email, color, path; Mac paths start with `/` or `~/`). The filters and row icons use it.
 
 ## The popup (`ClipmarkPopup.swift`)

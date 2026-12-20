@@ -21,7 +21,7 @@ Press **Ctrl+Alt+V** in any app. The history opens in the middle of the screen t
 
 | Key | Does |
 |---|---|
-| Type | Search. Words match anywhere; letters in order match too (`gcm` finds "git commit -m") |
+| Type | Search. Words match anywhere, as typed. With **Fuzzy search** on (Settings › Clipmark; off by default), letters in order match too (`gcm` finds "git commit -m") |
 | Up, Down, Page Up, Page Down | Move the selection |
 | Tab, Shift+Tab | The next or previous filter: All, Text, Images, Files, Links, Pinned (or click one) |
 | Enter | Paste into the app you were in, with its formatting (bold, links, tables) if it was copied with some |
@@ -51,7 +51,7 @@ While nothing is typed, clips are grouped under Pinned, Today, Yesterday and Ear
 
 **Settings** (Drawer's Settings window):
 
-- **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing (on by default), clips to keep (100 to 5000), Clear History, and the apps whose copies are never kept.
+- **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing (on by default), fuzzy search (off by default), clips to keep (100 to 5000), Clear History, and the apps whose copies are never kept.
 - **Shortcuts:** the history's shortcut (Ctrl+Alt+V by default; click it and press new keys), and **Win+V opens it too**. Win+V is Windows' own clipboard-history shortcut, so turning this on tells File Explorer to leave Win+V alone; that takes effect when Explorer restarts (Settings has a button) or you sign in again. Details in [windows/README.md](../../README.md#shortcuts).
 - **General:** switch Clipmark off. Off, it doesn't watch the clipboard and has no shortcut or menu items; the history is kept.
 
@@ -66,7 +66,7 @@ While nothing is typed, clips are grouped under Pinned, Today, Yesterday and Ear
 ## Files
 
 - History: `%LOCALAPPDATA%\Clipmark\history.db` (SQLite; local to this PC because it can hold large images). **Encrypted** for your Windows account (DPAPI): the text, the app it came from, images and formatting can only be read by you, signed in on this PC. A copy of the file on its own shows nothing that was copied; readable are only when clips were made, image sizes, use counts and pins. Deleted clips are overwritten. A history from Clipmark's first version (plain text) is encrypted the first time Drawer opens it, and the file is rewritten so no plain text is left.
-- Settings: `%APPDATA%\Clipmark\settings.json`, written by Drawer's Settings window. Fields: `rowsAs` (`image`, `text` or `both`), `shortcut` (`vk` virtual-key code and `mods`: 1 Alt, 2 Ctrl, 4 Shift, 8 Win; `null` for none), `winV`, `maxClips`, `maxImageMb`, `paused`, `hideFromCapture`, `ignoredApps`.
+- Settings: `%APPDATA%\Clipmark\settings.json`, written by Drawer's Settings window. Fields: `rowsAs` (`image`, `text` or `both`), `shortcut` (`vk` virtual-key code and `mods`: 1 Alt, 2 Ctrl, 4 Shift, 8 Win; `null` for none), `winV`, `maxClips`, `maxImageMb`, `paused`, `hideFromCapture`, `ignoredApps`, `fuzzySearch`.
 - Start at sign-in is Drawer's (a `Drawer` value under `HKCU\...\Run`).
 
 ## Debug flags

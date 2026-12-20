@@ -554,28 +554,55 @@ impl App {
         let max_bytes = self.shared.settings.max_image_mb as usize * 1024 * 1024;
         let snap = match clipboard::read(Some(OWN_MARKER), max_bytes) {
             Ok(snap) => snap,
-            // Another app has the clipboard open: try again shortly.
-            Err(_) if attempt < READ_ATTEMPTS => {
+            // Another app has the clipboard open, or hasn't finished writing: try again shortly.
+            Err(e) if attempt < READ_ATTEMPTS => {
+                self.log(format_args!("seq {sequence} try {attempt}: {e}"));
                 self.scheduler.add(Instant::now() + READ_RETRY, ClipEvent::ReadAgain(attempt + 1));
                 return;
             }
             Err(e) => {
-                eprintln!("couldn't read the clipboard: {e}");
+                self.log(format_args!("seq {sequence} gave up after {attempt} tries: {e}"));
                 return;
             }
         };
         self.last_sequence = sequence;
         let source = clipboard::owner_app().or_else(|| input::foreground_window().and_then(input::process_name)).unwrap_or_default();
+        let what = format!(
+            "seq {sequence} try {attempt} from {source:?}: formats {:?}, text {} chars, html {} bytes",
+            snap.formats,
+            snap.text.as_ref().map_or(0, |t| t.chars().count()),
+            snap.html.as_ref().map_or(0, Vec::len)
+        );
         match decide(&snap, &source, &self.shared.settings) {
             Decision::Keep(clip) => match self.shared.store.add(&clip) {
-                Ok(Added::New(_)) => {
+                Ok(Added::New(id)) => {
+                    self.log(format_args!("{what}: kept as {id}"));
                     self.prune();
                     self.requests.push(ToolRequest::MenuChanged);
                 }
-                Ok(Added::Again(_)) => self.reload(),
-                Err(e) => eprintln!("couldn't keep the clip: {e}"),
+                Ok(Added::Again(id)) => {
+                    self.log(format_args!("{what}: same as {id}"));
+                    self.reload();
+                }
+                Err(e) => self.log(format_args!("{what}: couldn't keep it: {e}")),
             },
-            Decision::Skip(_) => {}
+            Decision::Skip(why) => self.log(format_args!("{what}: skipped, {why}")),
+        }
+    }
+
+    /// Notes what became of a clipboard change in `capture.log` next to the history: never
+    /// the content, only its formats and sizes and the decision. The log restarts past 256 KB.
+    fn log(&self, line: std::fmt::Arguments) {
+        if !self.live {
+            return;
+        }
+        use std::io::Write;
+        let path = Store::default_path().with_file_name("capture.log");
+        let start_over = std::fs::metadata(&path).is_ok_and(|m| m.len() > 256 * 1024);
+        let file = std::fs::OpenOptions::new().create(true).write(true).append(!start_over).truncate(start_over).open(&path);
+        if let Ok(mut file) = file {
+            let t = drawer_win::files::LocalTime::now();
+            let _ = writeln!(file, "{:02}:{:02}:{:02} {line}", t.hour, t.minute, t.second);
         }
     }
 

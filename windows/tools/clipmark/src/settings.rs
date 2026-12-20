@@ -60,6 +60,9 @@ pub struct Settings {
     pub ignored_apps: Vec<String>,
     /// What pasting a table row puts on the clipboard.
     pub rows_as: RowsAs,
+    /// Search also matches a word's letters in order (`gcm` finds "git commit -m"). Off by
+    /// default: with hashes, IDs and amounts, a few letters in order turn up in almost any long text.
+    pub fuzzy_search: bool,
 }
 
 impl Default for Settings {
@@ -73,6 +76,7 @@ impl Default for Settings {
             hide_from_capture: true,
             ignored_apps: default_ignored_apps(),
             rows_as: RowsAs::Image,
+            fuzzy_search: false,
         }
     }
 }
