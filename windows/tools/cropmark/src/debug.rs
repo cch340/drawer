@@ -168,6 +168,10 @@ fn editor(image: RgbaImage, zoom: Option<f32>, scroll: Option<f32>, script: Opti
             if let Some(into) = split {
                 content.set_debug_split(into);
             }
+            // `--for-clip`: as Clipmark's Edit opens it (Update Clip leads the toolbar).
+            if std::env::args().any(|a| a == "--for-clip") {
+                content = content.for_clip(1);
+            }
             let spec = WindowSpec { title: content.title(), rect, kind: WindowKind::Normal { min_size: min_size(m.scale), resizable: true }, focus: false };
             h.open(el, spec, Box::new(content));
         },

@@ -123,6 +123,15 @@ fn row_key(id: i64, position: i64) -> i64 {
     ((0x7Au64 << 56) | ((id as u64 & 0xFF_FFFF_FFFF) << 16) | (position as u64 & 0xFFFF)) as i64
 }
 
+/// The hash an edited clip keeps: a collection row keeps the key of its place (collection
+/// and position), a history clip takes its new content's `hash`.
+fn final_hash(clip: &Clip, hash: i64) -> i64 {
+    match clip.collection {
+        Some(collection) => row_key(collection, clip.position),
+        None => hash,
+    }
+}
+
 /// Writes `rows` into collection `id` at positions `first`, `first + 1`, …
 fn insert_rows(tx: &rusqlite::Transaction, id: i64, first: i64, rows: &[NewClip], now: i64) -> Result<(), String> {
     let fail = |e: rusqlite::Error| format!("couldn't keep the rows: {e}");
@@ -354,6 +363,15 @@ impl Store {
 
     /// Adds a collection named `name` holding `rows` in this order; returns its id. Rows are
     /// kept until the collection is deleted (never pruned or cleared with the history).
+    /// Adds table rows to the history as ordinary clips (no collection), so they list in table
+    /// order: the newest clip lists first, so the last row goes in first.
+    pub fn add_rows(&self, rows: &[NewClip]) -> Result<(), String> {
+        for row in rows.iter().rev() {
+            self.add(row)?;
+        }
+        Ok(())
+    }
+
     pub fn add_collection(&mut self, name: &str, rows: &[NewClip]) -> Result<i64, String> {
         let fail = |e: rusqlite::Error| format!("couldn't keep the rows: {e}");
         let now = now_ms();
@@ -431,6 +449,76 @@ impl Store {
             && tx.execute("UPDATE clips SET position = ?1 WHERE id = ?2", params![position, other]).is_ok();
         ok && tx.commit().is_ok()
     }
+
+    /// Replaces text clip `id`'s text with `text` (edited in the history): its formatting is
+    /// dropped, since it no longer matches. Another clip with the same text merges into this
+    /// one (keeping its pin), so the history still has each text once.
+    pub fn update_text(&self, id: i64, text: &str) -> Result<(), String> {
+        let clip = self.get(id).ok_or("that clip was deleted")?;
+        if clip.kind != Kind::Text {
+            return Err("only text can be edited here".into());
+        }
+        if text.trim().is_empty() {
+            return Err("the text is empty".into());
+        }
+        let hash = NewClip::text(text, clip.source.as_str()).content_hash(self.key);
+        self.merge_duplicate(id, clip.collection, hash)?;
+        self.db
+            .execute(
+                "UPDATE clips SET body = ?1, html = NULL, rtf = NULL, hash = ?2 WHERE id = ?3",
+                params![seal_body(&clip.source, text)?, final_hash(&clip, hash), id],
+            )
+            .map_err(|e| e.to_string())?;
+        self.bodies.borrow_mut().remove(&id);
+        Ok(())
+    }
+
+    /// Replaces image clip `id`'s picture (edited in Cropmark's editor). Its text, a table
+    /// row's, stays. Another clip with the same picture merges into this one.
+    pub fn update_image(&self, id: i64, image: &image::RgbaImage) -> Result<(), String> {
+        let clip = self.get(id).ok_or("that clip was deleted")?;
+        if clip.kind != Kind::Image {
+            return Err("that clip isn't an image".into());
+        }
+        let new = crate::capture::image_clip(image, &clip.source);
+        let hash = new.content_hash(self.key);
+        self.merge_duplicate(id, clip.collection, hash)?;
+        self.db
+            .execute(
+                "UPDATE clips SET image = ?1, thumb = ?2, width = ?3, height = ?4, hash = ?5 WHERE id = ?6",
+                params![
+                    seal(new.image_png.as_deref())?,
+                    seal(new.thumb_png.as_deref())?,
+                    new.width,
+                    new.height,
+                    final_hash(&clip, hash),
+                    id
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    /// Before clip `id` takes `hash`: another history clip with that hash is deleted, its pin
+    /// carried over. Collection rows keep their own keys, so they never clash.
+    fn merge_duplicate(&self, id: i64, collection: Option<i64>, hash: i64) -> Result<(), String> {
+        if collection.is_some() {
+            return Ok(());
+        }
+        let other: Option<(i64, i64)> = self
+            .db
+            .query_row("SELECT id, pinned FROM clips WHERE hash = ?1 AND id != ?2", params![hash, id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if let Some((other, pinned)) = other {
+            if pinned != 0 {
+                self.set_pinned(id, true);
+            }
+            self.delete(other);
+        }
+        Ok(())
+    }
+
 
     pub fn get(&self, id: i64) -> Option<Clip> {
         self.db.query_row(&format!("SELECT {COLUMNS} FROM clips WHERE id = ?1"), [id], |r| row_to_clip(r, &self.bodies)).optional().ok().flatten().flatten()
@@ -700,6 +788,55 @@ mod tests {
         let again = s.add_collection("Again", &[row("INV-1\tAcme")]).unwrap();
         assert_ne!(again, id);
         assert_eq!(s.collections().len(), 3);
+    }
+
+    #[test]
+    fn edited_text_replaces_the_clip_and_merges_a_duplicate() {
+        let s = Store::open_in_memory();
+        let Added::New(id) = s.add(&NewClip::text("Hello wrold", "notepad.exe").with_formatting(Some(b"<b>x</b>".to_vec()), None)).unwrap() else { panic!() };
+        let Added::New(twin) = s.add(&NewClip::text("Hello world", "word.exe")).unwrap() else { panic!() };
+        s.set_pinned(twin, true);
+        s.update_text(id, "Hello world").unwrap();
+        let clip = s.get(id).unwrap();
+        assert_eq!((clip.text.as_str(), clip.source.as_str(), clip.formatted, clip.pinned), ("Hello world", "notepad.exe", false, true));
+        assert!(s.get(twin).is_none(), "the same text is kept once");
+        // Copying the edited text again finds the edited clip.
+        assert!(matches!(s.add(&NewClip::text("Hello world", "notepad.exe")).unwrap(), Added::Again(i) if i == id));
+        assert!(s.update_text(id, "   ").is_err());
+        let Added::New(files) = s.add(&NewClip::files(&[PathBuf::from("C:\\a.txt")], "explorer.exe")).unwrap() else { panic!() };
+        assert!(s.update_text(files, "C:\\b.txt").is_err(), "files can't be edited");
+    }
+
+    #[test]
+    fn an_edited_image_replaces_the_picture_and_keeps_a_rows_text() {
+        let mut s = Store::open_in_memory();
+        let img = |v: u8, w: u32| image::RgbaImage::from_pixel(w, 10, image::Rgba([v, v, v, 255]));
+        let Added::New(id) = s.add(&crate::capture::image_clip(&img(10, 20), "SnippingTool.exe")).unwrap() else { panic!() };
+        s.update_image(id, &img(200, 40)).unwrap();
+        let clip = s.get(id).unwrap();
+        assert_eq!((clip.width, clip.height), (40, 10));
+        let png = s.image_png(id).unwrap();
+        assert_eq!(image::load_from_memory(&png).unwrap().to_rgba8().get_pixel(0, 0)[0], 200);
+        let mut r = crate::capture::image_clip(&img(1, 30), "Cropmark");
+        r.text = "INV-1\tAcme".into();
+        let coll = s.add_collection("Invoices", &[r]).unwrap();
+        let row = s.list(10).into_iter().find(|c| c.collection == Some(coll)).unwrap();
+        s.update_image(row.id, &img(2, 30)).unwrap();
+        let row = s.get(row.id).unwrap();
+        assert_eq!((row.text.as_str(), row.collection, row.position), ("INV-1\tAcme", Some(coll), 0));
+        assert!(s.update_image(row.id + 1000, &img(3, 5)).is_err());
+    }
+
+    #[test]
+    fn rows_without_a_collection_join_the_history_in_table_order() {
+        let s = Store::open_in_memory();
+        s.add(&NewClip::text("older clip", "notepad.exe")).unwrap();
+        wait();
+        s.add_rows(&[row("INV-1\tAcme"), row("INV-2\tBolt"), row("INV-3\tCore")]).unwrap();
+        let texts: Vec<String> = s.list(10).into_iter().map(|c| c.text).collect();
+        assert_eq!(texts, ["INV-1\tAcme", "INV-2\tBolt", "INV-3\tCore", "older clip"]);
+        assert!(s.list(10).iter().all(|c| c.collection.is_none()));
+        assert!(s.collections().is_empty());
     }
 
     #[test]

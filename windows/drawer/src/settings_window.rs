@@ -11,6 +11,7 @@ use crate::host::{DrawerCtx, DrawerUi, UiWindow};
 use clipmark::app::HistoryKey;
 use clipmark::settings::{DEFAULT_SHORTCUT, MAX_CLIPS_CHOICES, WIN_V};
 use cropmark::app::commands::Command;
+use cropmark::annotations::model::Tool;
 use cropmark::settings::AfterCapture;
 use cropmark::settings::shortcuts::{PRINT_SCREEN_WARNING, Shortcut, shortcut_warning};
 use drawer_shell::Proxy;
@@ -327,6 +328,24 @@ impl SettingsWindow {
             setting_row(ui, Some(glyph::SOUND), "Play shutter sound", None, |ui| switch(ui, &mut settings.play_sound, accent()));
             divider(ui);
             setting_row(ui, Some(glyph::EDIT), "Close the editor after copying", None, |ui| switch(ui, &mut settings.close_editor_after_copy, accent()));
+            divider(ui);
+            setting_row(ui, Some(glyph::CROP), "Default tool", Some("The tool the editor starts with"), |ui| {
+                egui::ComboBox::from_id_salt("default-tool").selected_text(settings.default_tool.title()).width(150.0).show_ui(ui, |ui| {
+                    for tool in Tool::STARTING {
+                        ui.selectable_value(&mut settings.default_tool, tool, tool.title());
+                    }
+                });
+            });
+        });
+        section(ui, "Split Rows");
+        card(ui, |ui| {
+            setting_row(
+                ui,
+                Some(glyph::CLIPBOARD),
+                "Keep rows together as a collection",
+                Some("On: the rows stay in table order and can be pasted in order. Off: each row goes into Clipmark's history as an ordinary clip."),
+                |ui| switch(ui, &mut settings.rows_into_collection, accent()),
+            );
         });
         section(ui, "Save folder");
         let path = settings.save_folder.display().to_string();

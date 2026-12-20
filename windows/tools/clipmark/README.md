@@ -17,7 +17,7 @@ From `windows\`: `cargo test -p clipmark` for its tests, and `cargo run -p drawe
 
 ## Using it
 
-Press **Ctrl+Alt+V** in any app. The history opens in the middle of the screen the mouse pointer is on (always the same place, like Cropmark's editor), with the search box ready.
+Press **Ctrl+Alt+V** in any app. The history opens in the middle of the screen the mouse pointer is on, with the search box ready. It has two panes: the list on the left (search box, filters, a row of chips for collections, the clips), and the selected clip on the right, large, with where it came from, when it was copied and pasted, and buttons: Paste, Plain text, Edit, Pin and Delete.
 
 | Key | Does |
 |---|---|
@@ -29,21 +29,22 @@ Press **Ctrl+Alt+V** in any app. The history opens in the middle of the screen t
 | Ctrl+1 to Ctrl+9 | Paste that row |
 | Ctrl+P | Pin or unpin. Pinned clips stay at the top and are never deleted |
 | Shift+Delete | Delete the clip |
+| Ctrl+E | **Edit** the clip before pasting. Text is edited in the right pane (Ctrl+S or Save keeps it, Esc cancels); the edited text replaces the clip, without its formatting. An image opens in Cropmark's editor: **Update Clip** there replaces the picture. Files can't be edited |
 | Esc | Close |
 
 Double-clicking a row pastes it. The history closes when you click elsewhere.
 
-**Table rows from Cropmark.** Cropmark's editor can split a screenshot of a table (Excel, a web page) into one image per row (**Split Rows** in its toolbar). The rows arrive here as a **collection**: a chip of their own after the filters, listed in table order, each row titled by its text. Collections are kept until you delete them (Settings › Clipmark): clipping limits and Clear History leave them alone.
+**Table rows from Cropmark.** Cropmark's editor can split a screenshot of a table (Excel, a web page) into one image per row (**Split Rows** in its toolbar). The rows arrive here as a **collection**: a chip on its own row under the filters (collections never mix with the history). Choosing the chip lists its rows in table order, each titled by its text; right-clicking it offers **Paste in order** and **Delete**. Collections are kept until you delete them (there, or in Settings › Clipmark): clipping limits and Clear History leave them alone. With Settings › Cropmark › Split Rows › **Keep rows together as a collection** off, rows arrive in the history as ordinary clips instead.
 
 | In a collection | Does |
 |---|---|
-| Type | Search the rows (a search from All finds rows in every collection too) |
+| Type | Search the rows |
 | Enter | Paste the row (as an image, text or both: Settings › Clipmark › Table rows). A long thin row is pasted with a little blank margin above and below, so chat apps such as Telegram send it as a photo, not a file |
 | Shift+Enter | Paste the row's text: its columns separated by tabs, so it lands in a spreadsheet's cells |
 | Alt+Up, Alt+Down | Move the row up or down (for pasting in a different order) |
 | Ctrl+Enter | **Paste in order** from this row: it's pasted now, and each time you press Ctrl+V in any app the next row is ready. A small panel at the bottom of the screen says which row is next; Esc (or its Stop) ends it, and so does the last row |
 
-While nothing is typed, clips are grouped under Pinned, Today, Yesterday and Earlier; a search lists them by how well they match. The Images filter shows bigger thumbnails, and the card at the bottom previews the selected clip.
+While nothing is typed, clips are grouped under Pinned, Today, Yesterday and Earlier, and the newest unpinned clip is selected (pinned clips sit above it); a search lists them by how well they match. The Images filter and collections show thumbnails; the right pane shows the whole picture.
 
 **Search filters** (the chips under the search box add them, or type them, with words): `is:pinned`, `type:text`, `type:image`, `type:file`, `type:link`, `type:email`, `type:color`, `type:path`, and `app:<name>` for the app it was copied from (`app:chrome`).
 
@@ -73,7 +74,7 @@ While nothing is typed, clips are grouped under Pinned, Today, Yesterday and Ear
 
 The harness never watches or changes the clipboard, and never touches the real history or settings.
 
-- `Drawer.exe --debug-popup [--query text] [--grab-to file.png] [--show-in-captures] [--quit-after S]` opens the popup over a sample history at 120,120 and prints `WINDOW x,y,w,h "Clipmark" SHOWN_MS n HWND h`. `--grab-to` saves an image of the popup (only Clipmark's own window can be grabbed). The sample settings hide the popup from captures, so add `--show-in-captures`, or the image is black.
+- `Drawer.exe --debug-popup [--query text] [--filter images|collection] [--edit] [--grab-to file.png] [--show-in-captures] [--quit-after S]` (`--edit`: editing the selected clip) opens the popup over a sample history at 120,120 and prints `WINDOW x,y,w,h "Clipmark" SHOWN_MS n HWND h`. `--grab-to` saves an image of the popup (only Clipmark's own window can be grabbed). The sample settings hide the popup from captures, so add `--show-in-captures`, or the image is black.
 - `Drawer.exe --debug-read` reads the clipboard as it is, without changing it, and prints what Clipmark would do with it (no content is printed).
 - `Drawer.exe --debug-settings 3` shows the Clipmark page of Settings (see [windows/README.md](../../README.md#debug-flags)).
 

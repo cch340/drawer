@@ -40,6 +40,12 @@ pub enum ClipEvent {
     QueueNext,
     /// Stop pasting in order.
     StopQueue,
+    /// Replace text clip `id` with `text` (edited in the history).
+    EditText { id: i64, text: String },
+    /// Open image clip `id` in Cropmark's editor; the edited picture replaces it.
+    EditImage(i64),
+    /// Delete a collection and its rows (right-click on its chip).
+    DeleteCollection(i64),
 }
 
 impl From<HostSignal> for ClipEvent {

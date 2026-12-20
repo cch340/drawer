@@ -59,6 +59,13 @@ pub enum AppEvent {
     ScrollFinish { keep: bool },
     /// Split into rows finished reading the rows: for Clipmark (through Drawer).
     RowsReady(crate::split::RowBatch),
+    /// An editor measured how wide it must be to show its whole toolbar and palette (points):
+    /// its window may not be made narrower.
+    EditorMinWidth { window: WindowId, width: f32 },
+    /// Open a Clipmark image in a new editor, to edit and send back (clip id).
+    OpenClipEditor { clip: i64, shot: Screenshot },
+    /// The editor finished a Clipmark image: it replaces clip `clip` (through Drawer).
+    ClipEdited { clip: i64, image: image::RgbaImage },
     /// wgpu reported this graphics device lost (a driver update or a GPU reset): the host makes
     /// a new one if it's still the current one.
     GpuLost(u64),

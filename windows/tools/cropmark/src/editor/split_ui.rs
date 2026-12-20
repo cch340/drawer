@@ -28,6 +28,9 @@ pub struct SplitMode {
     pub name: String,
     /// Add to this existing collection instead (the next page of a table).
     pub into: Option<i64>,
+    /// Send the rows as a collection (Settings › Cropmark › Split Rows). Off, they go into
+    /// Clipmark's history as ordinary clips, and the bar has no Into or name.
+    pub to_collection: bool,
     /// Clipmark's collections, to offer.
     collections: Vec<split::Collection>,
     drag: Option<usize>,
@@ -39,7 +42,7 @@ impl SplitMode {
         let cuts = split::find_cuts(&plain);
         let columns = split::vertical_lines(&plain);
         let collections = split::collections();
-        SplitMode { image, plain, cuts, columns, header: Header::Row, name, into: None, collections, drag: None, hover: None }
+        SplitMode { image, plain, cuts, columns, header: Header::Row, name, into: None, to_collection: true, collections, drag: None, hover: None }
     }
 
     fn height(&self) -> u32 {
@@ -200,36 +203,14 @@ impl SplitMode {
                 .response
                 .on_hover_text(self.header.hint());
             ui.add_space(6.0);
-            self.collections = split::collections();
-            if self.target().is_none() {
-                self.into = None;
-            }
-            if roomy {
-                ui.label(egui::RichText::new("Into").size(13.0).color(p.text_secondary));
-            }
-            let chosen = self.target().map_or_else(|| "New collection".to_string(), |c| c.name.clone());
-            egui::ComboBox::from_id_salt("split into")
-                .width(if roomy { 160.0 } else { 130.0 })
-                .selected_text(chosen)
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.into, None, "New collection");
-                    if !self.collections.is_empty() {
-                        ui.separator();
-                    }
-                    for c in &self.collections {
-                        let label = format!("{} · {} row{}", c.name, c.rows, if c.rows == 1 { "" } else { "s" });
-                        ui.selectable_value(&mut self.into, Some(c.id), label).on_hover_text("Add these rows after the ones it has");
-                    }
-                })
-                .response
-                .on_hover_text("A new collection, or one you made before (the next page of the same table)");
-            if self.into.is_none() {
-                let width = if roomy { 150.0 } else { 110.0 };
-                ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(width).hint_text("Name"));
+            if self.to_collection {
+                self.collection_pickers(ui, roomy, p);
             }
             ui.add_space(8.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let (label, hint) = if self.into.is_some() {
+                let (label, hint) = if !self.to_collection {
+                    ("Send to Clipmark", "Each row becomes a clip in Clipmark's history, the first row on top (Enter)")
+                } else if self.into.is_some() {
                     ("Add to Clipmark", "The rows go on the end of the collection (Enter)")
                 } else {
                     ("Send to Clipmark", "Each row becomes a clip in Clipmark (Enter)")
@@ -245,6 +226,37 @@ impl SplitMode {
         choice
     }
 
+    /// Into (a new collection, or one made before) and the new one's name.
+    fn collection_pickers(&mut self, ui: &mut egui::Ui, roomy: bool, p: &drawer_shell::style::Palette) {
+        self.collections = split::collections();
+        if self.target().is_none() {
+            self.into = None;
+        }
+        if roomy {
+            ui.label(egui::RichText::new("Into").size(13.0).color(p.text_secondary));
+        }
+        let chosen = self.target().map_or_else(|| "New collection".to_string(), |c| c.name.clone());
+        egui::ComboBox::from_id_salt("split into")
+            .width(if roomy { 160.0 } else { 130.0 })
+            .selected_text(chosen)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.into, None, "New collection");
+                if !self.collections.is_empty() {
+                    ui.separator();
+                }
+                for c in &self.collections {
+                    let label = format!("{} · {} row{}", c.name, c.rows, if c.rows == 1 { "" } else { "s" });
+                    ui.selectable_value(&mut self.into, Some(c.id), label).on_hover_text("Add these rows after the ones it has");
+                }
+            })
+            .response
+            .on_hover_text("A new collection, or one you made before (the next page of the same table)");
+        if self.into.is_none() {
+            let width = if roomy { 150.0 } else { 110.0 };
+            ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(width).hint_text("Name"));
+        }
+    }
+
     /// What the worker needs to make the rows (everything but the editor's state).
     pub fn job(&self) -> SplitJob {
         SplitJob {
@@ -254,7 +266,8 @@ impl SplitMode {
             columns: self.columns.clone(),
             header: self.header,
             name: if self.name.trim().is_empty() { "Rows".to_string() } else { self.name.trim().to_string() },
-            into: self.target().map(|c| c.id),
+            into: if self.to_collection { self.target().map(|c| c.id) } else { None },
+            collection: self.to_collection,
         }
     }
 }
@@ -307,6 +320,7 @@ pub struct SplitJob {
     header: Header,
     name: String,
     into: Option<i64>,
+    collection: bool,
 }
 
 impl SplitJob {
@@ -333,7 +347,7 @@ impl SplitJob {
                 (picture, text)
             })
             .collect();
-        RowBatch { name: self.name, rows, into: self.into }
+        RowBatch { name: self.name, rows, into: self.into, collection: self.collection }
     }
 }
 
@@ -421,6 +435,19 @@ mod tests {
         assert_eq!(mode.job().into, Some(7));
         mode.collections.clear(); // deleted in the meantime
         assert_eq!(mode.job().into, None, "a new collection instead");
+    }
+
+    #[test]
+    fn without_collections_rows_go_to_the_history() {
+        let img = table();
+        let mut mode = SplitMode::new(img.clone(), img, "Page 2".into());
+        mode.collections = vec![split::Collection { id: 7, name: "Orders".into(), rows: 50 }];
+        mode.into = Some(7);
+        mode.to_collection = false;
+        let batch = mode.job().run(|_| Vec::new());
+        assert!(!batch.collection);
+        assert_eq!(batch.into, None, "an earlier choice of collection doesn't apply");
+        assert_eq!(batch.rows.len(), 4);
     }
 
     #[test]

@@ -208,6 +208,8 @@ pub struct RowBatch {
     pub rows: Vec<(RgbaImage, String)>,
     /// Add to the end of this existing collection instead of making a new one.
     pub into: Option<i64>,
+    /// Keep the rows as a collection; `false` puts them in the history as ordinary clips.
+    pub collection: bool,
 }
 
 /// A collection Clipmark already has, offered in the split bar to add rows to.
