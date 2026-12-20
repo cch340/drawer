@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-This repo is **Drawer** (`github.com/cch340/drawer`, formerly `cropmark`): a suite of small utility apps for macOS and Windows. It holds Cropmark, a screenshot and markup tool, and Clipmark, a clipboard history (see `windows/tools/clipmark/README.md` and `docs/modules/clipmark.md`). On both platforms they run inside one app called Drawer: `Drawer.exe` in the tray on Windows, `Drawer.app` in the menu bar on the Mac. The Mac app doesn't have Split Rows or collections yet. Layout:
+This repo is **Drawer** (`github.com/cch340/drawer`, formerly `cropmark`): a suite of small utility apps for macOS and Windows. It holds Cropmark, a screenshot and markup tool, and Clipmark, a clipboard history (see `windows/tools/clipmark/README.md` and `docs/modules/clipmark.md`). On both platforms they run inside one app called Drawer: `Drawer.exe` in the tray on Windows, `Drawer.app` in the menu bar on the Mac. Layout:
 
 - `macos/`: the Mac app, Drawer. Swift package (`macos/Package.swift`, `macos/Sources/Drawer/`, `macos/Resources/`, `macos/scripts/`). The shell (app delegate, settings, shortcuts, harness, shared UI) is at the top of `Sources/Drawer/`; the tools are in `Sources/Drawer/Cropmark/` and `Sources/Drawer/Clipmark/`.
 - `windows/`: the Windows app, Drawer (Cropmark and Clipmark). Rust (see "Windows port" below).
@@ -34,8 +34,10 @@ There's no test suite and no linter. Check changes with `DebugHarness` (`macos/S
 - `--debug-stitch tall.png --frame-height N --steps 40,120,…`: simulates scrolling and stitching. It prints whether the result is "identical to the original".
 - `--debug-fullpage tall.png [--per-point 2] [--start Y] [--inverted] [--instant] [--lazy N]`: full page capture on a simulated page. It prints whether the result is "identical to the original".
 - `--debug-ocr img.png`, `--debug-zeros` (OCR's O-for-0 rule), `--debug-keys` (shortcut names and macOS clash detection).
-- Clipmark: `--debug-clipmark-checks` (store, search, model and clipboard rules; prints PASS/FAIL per check), `--debug-read` (what Clipmark would keep from the clipboard as it is; reads only, prints no content), `--debug-popup [--query text] [--filter images] [--show-in-captures]` (the history over sample clips in an in-memory store).
-- `--debug-editor img.png [--scale 1] [--zoom 200]`, `--debug-pin`, `--debug-overlay`, `--debug-settings 0-5`, `--debug-toast`, `--debug-capture area|fullscreen|text|scrolling|fullpage`. Add `--theme light|dark` and `--accent teal` to see a window in another appearance. These open real UI and print `WINDOW x,y,w,h` (top-left global points) and `MOUSE x,y`. Add `--quit-after N`, then `screencapture -x -R"x,y,w,h" file.png` to look at just that window.
+- Clipmark: `--debug-clipmark-checks` (store, search, model and clipboard rules; prints PASS/FAIL per check), `--debug-read` (what Clipmark would keep from the clipboard as it is; reads only, prints no content), `--debug-popup [--query text] [--filter images] [--show-in-captures]` (the history over sample clips in an in-memory store; `--filter invoices` opens the sample collection).
+- Split Rows: `--debug-split-checks` (finding rows, row text, the real OCR on a drawn table), `--debug-split-rows [img.png] [--out dir]` (the cuts, columns and each row's text; no UI), `--debug-split [img.png] [--into]` (the editor in Split Rows over a sample Clipmark; the sample table when no image), `--debug-queue` (the paste-in-order panel).
+- Window flags print ` ID n` at the end of each `WINDOW` line: `screencapture -x -o -l<n> file.png` grabs that window even when it's behind others (the harness can't come to the front over VS Code).
+- `--debug-editor img.png [--scale 1] [--zoom 200]`, `--debug-pin`, `--debug-overlay`, `--debug-settings 0-5`, `--debug-toast`, `--debug-capture area|fullscreen|text|scrolling|fullpage`. Add `--theme light|dark` and `--accent teal` to see a window in another appearance. These open real UI and print `WINDOW x,y,w,h` (top-left global points) and `MOUSE x,y`. Add `--quit-after N`, then `screencapture -x -o -l<ID> file.png` (the ID ends the `WINDOW` line) to look at just that window, even behind VS Code.
 
 Things to know about the harness:
 - It runs unbundled. It uses the terminal's Screen Recording permission and the UserDefaults domain `Drawer`, not the app's `local.cropmark`, so test data there doesn't touch the real settings.
@@ -88,7 +90,8 @@ Each area has a deeper write-up in `docs/modules/` (index: `docs/modules/README.
 **Drawer shell and Clipmark.**
 - `AppDelegate` is the shell: the menu bar menu, hot keys (registered only for tools that are on, `DrawerTool` / `Preferences.isEnabled`), links, and at launch it quits a running old `Cropmark` executable (same bundle ID).
 - `ClipmarkController` polls `NSPasteboard.changeCount` every 0.4 s, decides what to keep (`ClipboardIO.decide`: files, then text, then image), and stores it in `ClipStore` (SQLite, same schema as Windows; text, app, images and formatting sealed with AES-GCM, key in the Keychain, dedup by HMAC). The popup is a non-activating `NSPanel` with SwiftUI inside (`ClipmarkPopup.swift`); paste writes the clip with Clipmark's own marker type and posts ⌘V (Accessibility).
-- Details in `docs/modules/clipmark.md`.
+- Split Rows crosses both tools: the editor's `SplitModel`/`SplitBar` (`Cropmark/SplitRows.swift`, cuts by `RowSplitter`, row text by `TextRecognizer.words`) hand a `RowBatch` to `SplitRowsBridge.deliver`, which `AppDelegate` points at Clipmark's `addCollection`/`appendToCollection`; `SplitRowsBridge.collections` offers Clipmark's collections (nil when Clipmark is off). Paste in order (⌘↩ on a collection row) watches ⌘V/Esc with a global `NSEvent` monitor and ignores Clipmark's own ⌘V by its `eventSourceUserData` mark.
+- Details in `docs/modules/clipmark.md` and `docs/modules/editor.md`.
 
 **Look and feel.** `Brand.swift` has:
 - the accent, `Brand.accentColor` / `Brand.accent`: the color chosen in Settings → Appearance (`Preferences.accent`, magenta `#E0218A` by default). Use it for chrome; annotations are content and keep `Brand.magenta` as just one palette color. `NSApp.appearance` follows `Preferences.appearance`.

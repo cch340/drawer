@@ -236,6 +236,8 @@ private struct ClipmarkSettingsView: View {
     @State private var ignored = ClipmarkSettings.shared.ignoredAppsText
     @State private var unpinned = SettingsWindowController.clipmark?.store.unpinnedCount ?? 0
     @State private var confirmClear = false
+    @State private var collections = SettingsWindowController.clipmark?.collections() ?? []
+    @State private var confirmDelete: ClipStore.Collection?
 
     var body: some View {
         Form {
@@ -264,6 +266,39 @@ private struct ClipmarkSettingsView: View {
                 }
             }
             Section {
+                Picker("Pasting a row puts", selection: $settings.rowsAs) {
+                    ForEach(RowsAs.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.radioGroup)
+            } header: {
+                Text("Table rows from Cropmark")
+            } footer: {
+                Text("⇧↩ always pastes a row's text. A row's text is what Cropmark read in it, so a search finds it either way.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            if !collections.isEmpty {
+                Section {
+                    ForEach(collections) { c in
+                        LabeledContent {
+                            Button("Delete…") { confirmDelete = c }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(c.name)
+                                Text("\(c.rows) row\(c.rows == 1 ? "" : "s"), \(clipAge(now: nowMs(), then: c.created))")
+                                    .font(.callout).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Collections")
+                } footer: {
+                    Text("Rows split by Cropmark are kept until you delete them: Clips to keep and Clear History leave them alone.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Section {
                 TextEditor(text: $ignored)
                     .font(.system(size: 12.5))
                     .frame(height: 96)
@@ -285,7 +320,20 @@ private struct ClipmarkSettingsView: View {
         .formStyle(.grouped)
         .frame(width: formWidth)
         .fixedSize(horizontal: false, vertical: true)
-        .onAppear { unpinned = SettingsWindowController.clipmark?.store.unpinnedCount ?? 0 }
+        .onAppear {
+            unpinned = SettingsWindowController.clipmark?.store.unpinnedCount ?? 0
+            collections = SettingsWindowController.clipmark?.collections() ?? []
+        }
+        .confirmationDialog("Delete “\(confirmDelete?.name ?? "")”?", isPresented: Binding(
+            get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }
+        ), presenting: confirmDelete) { c in
+            Button("Delete \(c.rows) Row\(c.rows == 1 ? "" : "s")", role: .destructive) {
+                SettingsWindowController.clipmark?.deleteCollection(c.id)
+                collections = SettingsWindowController.clipmark?.collections() ?? []
+            }
+        } message: { _ in
+            Text("The collection and its rows are deleted from Clipmark.")
+        }
         .confirmationDialog("Clear the clipboard history?", isPresented: $confirmClear) {
             Button("Clear \(unpinned) Clips", role: .destructive) {
                 SettingsWindowController.clipmark?.clearHistory()

@@ -58,6 +58,23 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate {
     /// Space kept clear at the bottom for the floating tool palette.
     var reservedBottom: CGFloat = 0
 
+    /// Split Rows, while it's open: the canvas shows the cuts and takes the mouse for them.
+    var split: SplitModel? {
+        didSet {
+            splitHover = nil
+            splitDrag = nil
+            selectedIndex = nil
+            hoverPoint = nil
+            measureDrag = nil
+            window?.invalidateCursorRects(for: self)
+            needsDisplay = true
+        }
+    }
+    /// Return (true) or Esc (false) while splitting.
+    var onSplitKey: ((Bool) -> Void)?
+    private var splitHover: Int?
+    private var splitDrag: Int?
+
     init(image: CGImage, pixelScale: CGFloat) {
         renderer = AnnotationRenderer(cgImage: image)
         self.pixelScale = max(pixelScale, 1)
@@ -227,8 +244,125 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate {
         }
         NSGraphicsContext.restoreGraphicsState()
 
+        if let split {
+            drawSplit(split)
+            return
+        }
         if let crop = draftCrop { drawCropDraft(crop) }
         if tool == .measure { drawMeasurements() }
+    }
+
+    // MARK: - Split Rows
+
+    /// How near (view points) the pointer must be to a cut to take it.
+    private static let splitGrab: CGFloat = 6
+
+    private func splitViewY(_ y: Int) -> CGFloat {
+        viewPoint(CGPoint(x: region.minX, y: region.minY + CGFloat(y))).y
+    }
+
+    /// The image's pixel row (from the top of the shown area) under a view point.
+    private func splitImageY(_ v: NSPoint) -> CGFloat {
+        unclampedImagePoint(v).y - region.minY
+    }
+
+    private func nearestCut(_ v: NSPoint, in split: SplitModel) -> Int? {
+        split.cuts.indices
+            .map { ($0, abs(splitViewY(split.cuts[$0]) - v.y)) }
+            .filter { $0.1 <= Self.splitGrab }
+            .min { $0.1 < $1.1 }?.0
+    }
+
+    /// The cut lines across the screenshot, a number beside each row, and a shade over the
+    /// first row when it's repeated or left out.
+    private func drawSplit(_ split: SplitModel) {
+        let r = imageRect
+        let accent = Brand.accentColor
+        let rows = RowSplitter.rows(split.cuts, height: split.height)
+        for (i, row) in rows.enumerated() {
+            let top = splitViewY(row.top), bottom = splitViewY(row.bottom)
+            let band = NSRect(x: r.minX, y: top, width: r.width, height: bottom - top)
+            switch (split.header, i) {
+            case (.repeat, 0): accent.withAlphaComponent(0.11).setFill(); band.fill(using: .sourceOver)
+            case (.skip, 0): NSColor.black.withAlphaComponent(0.43).setFill(); band.fill(using: .sourceOver)
+            default: break
+            }
+            guard bottom - top >= 14 else { continue }
+            let label: String = switch (split.header, i) {
+            case (.repeat, 0): "Header"
+            case (.skip, 0): "Left out"
+            case (.row, let n): "\(n + 1)"
+            case (_, let n): "\(n)"
+            }
+            let text = NSAttributedString(string: label, attributes: [
+                .font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.white,
+            ])
+            let size = text.size()
+            let pill = NSRect(x: r.minX + 4, y: (top + bottom) / 2 - 9, width: size.width + 12, height: 18)
+            NSColor.black.withAlphaComponent(0.67).setFill()
+            NSBezierPath(roundedRect: pill, xRadius: 9, yRadius: 9).fill()
+            text.draw(at: NSPoint(x: pill.minX + 6, y: pill.midY - size.height / 2))
+        }
+        for (i, cut) in split.cuts.enumerated() {
+            let y = splitViewY(cut)
+            let width: CGFloat = splitHover == i || splitDrag == i ? 3 : 2
+            for (color, w) in [(NSColor.white.withAlphaComponent(0.6), width + 2), (accent, width)] {
+                let line = NSBezierPath()
+                line.move(to: NSPoint(x: r.minX, y: y))
+                line.line(to: NSPoint(x: r.maxX, y: y))
+                line.lineWidth = w
+                color.setStroke()
+                line.stroke()
+            }
+            // A grip just right of the image, to show the line can be dragged.
+            let grip = NSRect(x: r.maxX + 3, y: y - 7, width: 18, height: 14)
+            accent.setFill()
+            NSBezierPath(roundedRect: grip, xRadius: 4, yRadius: 4).fill()
+            let arrows = NSAttributedString(string: "↕", attributes: [
+                .font: NSFont.systemFont(ofSize: 10, weight: .bold), .foregroundColor: NSColor.white,
+            ])
+            let size = arrows.size()
+            arrows.draw(at: NSPoint(x: grip.midX - size.width / 2, y: grip.midY - size.height / 2))
+        }
+    }
+
+    private func splitMouseDown(_ v: NSPoint, _ split: SplitModel) {
+        if let i = nearestCut(v, in: split) {
+            splitDrag = i
+        } else if imageRect.insetBy(dx: -24, dy: 0).contains(v) {
+            split.addCut(Int(splitImageY(v).rounded()))
+        }
+        needsDisplay = true
+    }
+
+    private func splitMouseDragged(_ v: NSPoint, _ split: SplitModel) {
+        guard let i = splitDrag, i < split.cuts.count else { return }
+        split.cuts[i] = Int(min(max(splitImageY(v).rounded(), 0), CGFloat(split.height)))
+        needsDisplay = true
+    }
+
+    private func splitMouseUp(_ v: NSPoint, _ split: SplitModel) {
+        guard let i = splitDrag else { return }
+        splitDrag = nil
+        let y = splitImageY(v)
+        var cuts = split.cuts
+        // Dragged off the image, or onto its edge: removed.
+        if i < cuts.count, y < CGFloat(RowSplitter.minRow) || y > CGFloat(split.height - RowSplitter.minRow) {
+            cuts.remove(at: i)
+        }
+        split.cuts = Array(Set(cuts)).sorted()
+        splitHover = nearestCut(v, in: split)
+        needsDisplay = true
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        guard let split else { return super.rightMouseDown(with: event) }
+        let v = convert(event.locationInWindow, from: nil)
+        if let i = nearestCut(v, in: split) {
+            split.cuts.remove(at: i)
+            splitHover = nil
+            needsDisplay = true
+        }
     }
 
     private func drawCropDraft(_ crop: CGRect) {
@@ -303,11 +437,12 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate {
     // MARK: - Cursor and hover
 
     override func resetCursorRects() {
-        let cursor: NSCursor = switch tool {
+        var cursor: NSCursor = switch tool {
         case .select: .arrow
         case .text: .iBeam
         default: .crosshair
         }
+        if split != nil { cursor = .crosshair }
         addCursorRect(visibleRect, cursor: cursor)
     }
 
@@ -319,6 +454,15 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate {
     }
 
     override func mouseMoved(with event: NSEvent) {
+        if let split {
+            let near = nearestCut(convert(event.locationInWindow, from: nil), in: split)
+            if near != splitHover {
+                splitHover = near
+                needsDisplay = true
+            }
+            (near != nil ? NSCursor.resizeUpDown : NSCursor.crosshair).set()
+            return
+        }
         guard tool == .measure else { return }
         let v = convert(event.locationInWindow, from: nil)
         hoverPoint = imageRect.contains(v) ? imagePoint(v) : nil
@@ -342,6 +486,7 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate {
             return
         }
         let v = convert(event.locationInWindow, from: nil)
+        if let split { return splitMouseDown(v, split) }
         let p = imagePoint(v)
         let inside = imageRect.contains(v)
 
@@ -394,6 +539,7 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if let split { return splitMouseDragged(convert(event.locationInWindow, from: nil), split) }
         let p = imagePoint(convert(event.locationInWindow, from: nil))
         let shift = event.modifierFlags.contains(.shift)
 
@@ -427,6 +573,7 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if let split { return splitMouseUp(convert(event.locationInWindow, from: nil), split) }
         defer {
             dragStart = nil
             draft = nil
@@ -667,6 +814,14 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate {
     // MARK: - Keys
 
     override func keyDown(with event: NSEvent) {
+        if split != nil {
+            switch event.keyCode {
+            case 53: onSplitKey?(false)      // Esc
+            case 36, 76: onSplitKey?(true)   // Return, Enter
+            default: super.keyDown(with: event)
+            }
+            return
+        }
         let plain = event.modifierFlags.intersection([.command, .control, .option]).isEmpty
         let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
         switch event.keyCode {

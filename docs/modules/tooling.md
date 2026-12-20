@@ -73,15 +73,19 @@ swift build
 | `--debug-settings 0-5`, `--debug-toast` | A Settings tab; a sample toast |
 | `--debug-clipmark-checks` | Clipmark's checks (store, search, model, clipboard rules), ported from the Windows tests; prints PASS/FAIL per check and a total |
 | `--debug-read` | What Clipmark would keep from the clipboard as it is now. Reads only, and prints types and decisions, never content |
-| `--debug-popup [--query text] [--filter images] [--show-in-captures]` | Clipmark's history over sample clips in an in-memory store (never the real history). It's hidden from captures unless `--show-in-captures` is given |
+| `--debug-popup [--query text] [--filter images] [--show-in-captures]` | Clipmark's history over sample clips in an in-memory store (never the real history). `--filter` also takes the start of a collection's name. It's hidden from captures unless `--show-in-captures` is given |
+| `--debug-queue` | The paste-in-order panel over the sample collection (never pastes or watches keys) |
+| `--debug-split-checks` | Split Rows' checks, ported from the Windows tests, plus the real OCR on a drawn table |
+| `--debug-split-rows [img.png] [--out folder]` | The cuts, columns and each row's text Split Rows finds (the sample table when no image); `--out` writes the row pictures |
+| `--debug-split [img.png] [--into]` | The editor open in Split Rows over a sample Clipmark |
 | `--debug-capture area\|fullscreen\|text\|scrolling\|fullpage` | The real capture flow on the real screens. `scrolling` skips the overlay and uses a 600 × 400 pt area around the pointer. `fullpage` scrolls other apps for real, so don't use it in an unattended session. |
 | `--theme light\|dark`, `--accent teal` | With any window flag: the appearance and accent to show it in |
 
-Window-opening flags print `WINDOW x,y,w,h <class> "<title>"` (global top-left points), `POLICY` (Dock or menu-bar only) and `MOUSE x,y`. Add `--quit-after N` so it closes by itself, and capture just that window:
+Window-opening flags print `WINDOW x,y,w,h <class> "<title>" ID <n>` (global top-left points, and the window number), `POLICY` (Dock or menu-bar only) and `MOUSE x,y`. Add `--quit-after N` so it closes by itself, and capture just that window. `screencapture -l<ID>` grabs it even when it's behind other windows, which it usually is, because macOS doesn't let the harness come to the front:
 
 ```sh
 .build/debug/Drawer --debug-editor sample.png --scale 1 --quit-after 5 > log.txt &
-sleep 2.5; screencapture -x -R"$(grep -m1 NSWindow log.txt | awk '{print $2}')" editor.png; wait
+sleep 2.5; screencapture -x -o -l"$(grep -m1 NSWindow log.txt | awk '{print $NF}')" editor.png; wait
 ```
 
 `screencapture -R` can't take regions above the main display's top edge, which happens with a second display arranged higher. Use `screencapture -D <n>` and crop instead.

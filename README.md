@@ -17,6 +17,7 @@ Each can be switched off in Settings › General.
 - **Mark up** with arrows, lines, boxes, ovals, a pen, a highlighter, text, numbered steps and blur. Pick any color and one of four sizes; select, move, recolor and resize what you've drawn; crop; undo.
 - **Measure and read.** While selecting, a magnifier shows the pixel color under the pointer. In the editor, a ruler measures the distance to the nearest edges. Copy Text reads the text or QR code in any area, on your Mac, using Apple's Vision framework.
 - **Share** by copying, saving a PNG, dragging the image into another app, or pinning it above all your windows.
+- **Split a table into rows.** **Split Rows** in the editor cuts a screenshot of a table (a spreadsheet, a web page) into one image per row, reads each row's text, and sends the rows to Clipmark, ready to paste one by one.
 
 ## Clipmark
 
@@ -34,9 +35,18 @@ Press **⌃⌥V** in any app. The clipboard history opens in the middle of the s
 | ⌘⌫ | Delete the clip |
 | Esc | Close |
 
+**Table rows from Cropmark** arrive as a **collection**: a chip of their own after the filters, listed in table order, each row titled by its text. Collections are kept until you delete them (Settings › Clipmark).
+
+| In a collection | Does |
+|---|---|
+| ↩ | Paste the row (as an image, text or both: Settings › Clipmark › Table rows). A long thin row gets a little blank margin, so chat apps send it as a photo, not a file |
+| ⇧↩ | Paste the row's text: its columns separated by tabs, so it lands in a spreadsheet's cells |
+| ⌥↑, ⌥↓ | Move the row up or down |
+| ⌘↩ | **Paste in order** from this row: it's pasted now, and each time you press ⌘V in any app the next row is ready. A small panel at the bottom of the screen says which row is next; Esc (or its Stop) ends it, and so does the last row |
+
 Double-clicking a row pastes it, and clicking elsewhere closes the history. While nothing is typed, clips are grouped under Pinned, Today, Yesterday and Earlier; a search lists them by how well they match. You can also type filters: `is:pinned`, `type:text`, `type:image`, `type:file`, `type:link`, `type:email`, `type:color`, `type:path`, and `app:<name>` (`app:safari`).
 
-Pasting types ⌘V for you, which macOS allows only with **Accessibility** permission (the same one full page capture uses). Without it, the clip is put on the clipboard and Drawer tells you to press ⌘V yourself.
+Pasting types ⌘V for you, and paste in order watches for your ⌘V and Esc. macOS allows both only with **Accessibility** permission (the same one full page capture uses). Without it, the clip is put on the clipboard and Drawer tells you to press ⌘V yourself.
 
 **What it keeps:** text (with its formatting, when the app offered it), images (up to 20 MB) and file lists. Copying the same thing again moves it to the top. The 500 most recent unpinned clips are kept (change it in Settings); pinned clips are always kept.
 
@@ -95,7 +105,7 @@ Change these in **Settings → Shortcuts**.
 - **General:** open at login, and which tools are on. A tool that's off has no shortcuts or menu items; Clipmark off doesn't watch the clipboard (its history is kept).
 - **Appearance:** light, dark, or the macOS setting (the default), and one accent color for Drawer's own controls and marks: magenta (the default), the macOS accent color, or nine others. Open windows change at once. Annotation colors don't change.
 - **Cropmark:** what happens after a capture (open the editor, copy, save, copy and save, or pin), whether Copy closes the editor, the save folder, and the shutter sound.
-- **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing, clips to keep (100 to 5000), Clear History (keeps pins), and the apps whose copies are never kept.
+- **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing, clips to keep (100 to 5000), Clear History (keeps pins), what pasting a table row puts on the clipboard, the collections (to delete one), and the apps whose copies are never kept.
 - **Shortcuts:** record your own, grouped by tool. Drawer warns you if macOS or another app already uses one.
 
 The menu bar icon also has Show, Pause and Clear Clipboard History.
@@ -164,6 +174,7 @@ How each part works is written up in [docs/modules](docs/modules/README.md). The
 | `macos/Sources/Drawer/Cropmark/Annotations.swift` | Annotation types and how they're drawn and exported |
 | `macos/Sources/Drawer/Cropmark/ScrollStitcher.swift`, `ScrollingCapture.swift`, `FullPageCapture.swift` | Scrolling and full page capture |
 | `macos/Sources/Drawer/Cropmark/TextRecognizer.swift` | Text and QR code reading |
+| `macos/Sources/Drawer/Cropmark/RowSplitter.swift`, `SplitRows.swift` | Split Rows: finding the rows, the split bar, the hand-over to Clipmark |
 | `macos/Sources/Drawer/Clipmark/` | The clipboard history: watching, the encrypted store, search, the popup |
 | `integrations/CropmarkPlugin/` | The Logi Options+ plugin (C#, Logi Actions SDK) |
 
@@ -173,7 +184,6 @@ How each part works is written up in [docs/modules](docs/modules/README.md). The
 - **Full page capture** selects an area the same way, then scrolls it for you: to the top first, then down to the end (the pointer moves over the area while it runs, so leave the mouse alone; Done stops early and keeps what it has). It works in any app that scrolls, not only browsers, but it sees the page as it's shown, so a header that stays at the top of the page can repeat in the picture.
 - A selection can't span two displays.
 - Drawer leaves its own windows out of captures, so pinned screenshots never appear in new ones.
-- Splitting a table screenshot into rows (and pasting them in order from Clipmark) is on Windows only so far.
 - Release builds aren't notarized, so macOS asks you to allow the app the first time (see [Install](#install)).
 
 ## Windows

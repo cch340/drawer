@@ -49,6 +49,17 @@ final class PixelBuffer {
         return UInt32(data[i]) << 24 | UInt32(data[i + 1]) << 16 | UInt32(data[i + 2]) << 8 | UInt32(data[i + 3])
     }
 
+    /// Every pixel's luminance (0–255), row by row: `[y * width + x]`. Split Rows reads these.
+    func luma() -> [Int32] {
+        var out = [Int32](repeating: 0, count: width * height)
+        data.withUnsafeBufferPointer { d in
+            for i in 0..<(width * height) {
+                out[i] = (Int32(d[i * 4]) * 299 + Int32(d[i * 4 + 1]) * 587 + Int32(d[i * 4 + 2]) * 114) / 1000
+            }
+        }
+        return out
+    }
+
     /// From (x, y), how far the same color continues in each direction.
     /// Returns inclusive pixel bounds — the ruler's "distance to the nearest edge".
     func span(x: Int, y: Int, tolerance: Int = 12) -> (left: Int, right: Int, top: Int, bottom: Int) {

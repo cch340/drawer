@@ -49,6 +49,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     /// The palette capsule plus its margin; the hover label above it floats over the image.
     private let paletteHeight: CGFloat = 64
     private let zoomControl = NSSegmentedControl()
+    private var palette: NSView?
+    /// Split Rows' bar, while it's open (in the palette's place).
+    private var splitBar: NSView?
+    private var splitModel: SplitModel?
 
     init(image: CGImage, scale: CGFloat) {
         pixelScale = max(scale, 1)
@@ -97,6 +101,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         canvas.size = model.size
         canvas.onSizeChangedByKey = { [weak self] size in self?.model.size = size }
         canvas.onEscape = { [weak self] in self?.window?.performClose(nil) }
+        canvas.onSplitKey = { [weak self] send in send ? self?.sendSplit() : self?.cancelSplit() }
         canvas.onZoomChanged = { [weak self] percent in
             self?.zoomControl.setLabel("\(Int(percent.rounded()))%", forSegment: 1)
         }
@@ -109,6 +114,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         scrollView.backgroundColor = .underPageBackgroundColor
 
         let palette = PaletteHostingView(rootView: ToolPalette(model: model))
+        self.palette = palette
 
         let content = NSView()
         for view in [scrollView, palette] as [NSView] {
@@ -188,6 +194,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
 
     private enum Item {
         static let copyText = NSToolbarItem.Identifier("copyText")
+        static let split = NSToolbarItem.Identifier("split")
         static let pin = NSToolbarItem.Identifier("pin")
         static let drag = NSToolbarItem.Identifier("drag")
         static let undo = NSToolbarItem.Identifier("undo")
@@ -197,7 +204,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Item.undo, Item.zoom, .flexibleSpace, Item.copyText, Item.pin, Item.drag, Item.save, Item.copy]
+        [Item.undo, Item.zoom, .flexibleSpace, Item.copyText, Item.split, Item.pin, Item.drag, Item.save, Item.copy]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -209,6 +216,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         switch id {
         case Item.undo: return button(id, "arrow.uturn.backward", "Undo", tip: "Undo (⌘Z)", #selector(undoClicked(_:)))
         case Item.copyText: return button(id, "text.viewfinder", "Copy Text", tip: "Copy the text in this screenshot", #selector(copyTextClicked(_:)))
+        case Item.split: return button(id, "tablecells", "Split Rows", tip: "Cut a table into one image per row, for Clipmark", #selector(splitClicked(_:)))
         case Item.pin: return button(id, "pin", "Pin", tip: "Pin: float this screenshot above all windows", #selector(pinClicked(_:)))
         case Item.save: return button(id, "square.and.arrow.down", "Save", tip: "Save as PNG (⌘S)", #selector(saveDocument(_:)))
         case Item.zoom:
@@ -327,7 +335,84 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         if undo.canUndo { undo.undo() }
     }
 
-    func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? { undo }
+    func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? {
+        splitModel == nil ? undo : nil // the rows are cut from the image as it was
+    }
+
+    // MARK: - Split Rows
+
+    @objc private func splitClicked(_ sender: Any?) {
+        splitModel == nil ? startSplit() : cancelSplit()
+    }
+
+    /// Opens Split Rows on the finished screenshot: Cropmark finds the rows, the person
+    /// adjusts them, and Send hands them to Clipmark.
+    func startSplit() {
+        guard splitModel == nil, let window else { return }
+        guard let collections = SplitRowsBridge.collections() else {
+            Toast.show("Clipmark is off", detail: "Turn it on in Drawer's Settings › General to keep table rows.", symbol: "info.circle.fill", duration: 3)
+            return
+        }
+        guard let image = canvas.renderFinalImage() else { return }
+        let model = SplitModel(image: image, plain: canvas.plainImage, name: SplitModel.defaultName(), collections: collections)
+        model.objectWillChange
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.canvas.needsDisplay = true } }
+            .store(in: &subscriptions)
+        splitModel = model
+        canvas.split = model
+        canvas.zoomToFit(nil)
+        palette?.isHidden = true
+
+        let bar = PaletteHostingView(rootView: SplitBar(model: model, onSend: { [weak self] in self?.sendSplit() },
+                                                        onCancel: { [weak self] in self?.cancelSplit() }))
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        window.contentView?.addSubview(bar)
+        if let content = window.contentView {
+            NSLayoutConstraint.activate([
+                bar.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+                bar.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -14),
+            ])
+        }
+        splitBar = bar
+        window.makeFirstResponder(canvas)
+    }
+
+    func cancelSplit() {
+        guard splitModel != nil else { return }
+        splitModel = nil
+        canvas.split = nil
+        splitBar?.removeFromSuperview()
+        splitBar = nil
+        palette?.isHidden = false
+        window?.makeFirstResponder(canvas)
+    }
+
+    /// Cuts the rows and reads their text off the main thread, then hands them to Clipmark.
+    private func sendSplit() {
+        guard let model = splitModel else { return }
+        let job = model.job()
+        let n = job.rowCount
+        guard n > 0 else {
+            Toast.show("No rows to send", symbol: "info.circle.fill")
+            return
+        }
+        cancelSplit()
+        Toast.show("Reading \(n) row\(n == 1 ? "" : "s")…", symbol: "text.viewfinder", duration: 3)
+        Task.detached(priority: .userInitiated) {
+            let batch = job.run(read: TextRecognizer.words(in:))
+            await MainActor.run { SplitRowsBridge.deliver(batch) }
+        }
+    }
+
+    /// The harness's `--debug-split`: opens straight into Split Rows; `into` adds to the
+    /// newest collection, leaving out the first row.
+    func startSplitForTesting(into: Bool) {
+        startSplit()
+        if into, let model = splitModel {
+            model.into = model.collections.first?.id
+            model.header = .skip
+        }
+    }
 
     @objc private func copyTextClicked(_ sender: Any?) {
         let image = canvas.plainImage
@@ -591,7 +676,7 @@ private struct ToolPalette: View {
 }
 
 /// Hosts the palette. The hover label's strip at the top lets clicks through to the canvas.
-private final class PaletteHostingView<Content: View>: NSHostingView<Content> {
+final class PaletteHostingView<Content: View>: NSHostingView<Content> {
     static var labelHeight: CGFloat { 28 }
 
     override func hitTest(_ point: NSPoint) -> NSView? {

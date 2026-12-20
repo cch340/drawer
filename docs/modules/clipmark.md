@@ -2,7 +2,7 @@
 
 **Files:** everything in `Clipmark/`: `ClipmarkController.swift`, `ClipboardIO.swift`, `ClipStore.swift`, `ClipSearch.swift`, `ClipModel.swift`, `ClipmarkPopup.swift`, `ClipmarkSettings.swift`, `ClipmarkChecks.swift`
 
-The clipboard history: watching the clipboard, the encrypted SQLite store, search, the popup, and pasting back. It's a port of the Windows tool (`windows/tools/clipmark/`). The store schema, search rules and what is kept are the same there, so the Windows README is the reference for behaviour. Split Rows, collections and paste in order aren't on the Mac yet: the store and popup already handle collections, but nothing creates them.
+The clipboard history: watching the clipboard, the encrypted SQLite store, search, the popup, and pasting back. It's a port of the Windows tool (`windows/tools/clipmark/`). The store schema, search rules and what is kept are the same there, so the Windows README is the reference for behaviour. Collections come from Cropmark's Split Rows (see [Editor](editor.md#split-rows)).
 
 ## Lifetime (`ClipmarkController`)
 
@@ -60,13 +60,33 @@ SQLite through the system `libsqlite3` (`linkerSettings` in `Package.swift`), wr
 | ⌘P | Pin or unpin |
 | ⌘⌫ (also ⇧⌦, ⇧⌫) | Delete |
 | ⌥↑ ⌥↓ | In a collection: move the row |
-| ⌘↩ | In a collection: paste in order (stage 2; does nothing yet) |
+| ⌘↩ | In a collection: paste in order |
 
 ## Pasting (`paste`, `ClipboardIO.write`)
 
 1. `write` puts the clip on the general pasteboard with Clipmark's own marker type, so the watcher doesn't keep it again. Formatted text carries its HTML/RTF unless plain was asked for; files go as file URLs, or their paths as text when plain. Collection rows follow `rowsAs` (image, text or both), and a long thin row image is padded to at most 19 : 1 (`photoShaped`) so chat apps send it as a photo.
 2. `lastChangeCount` is updated and the clip is `touch`ed (it moves up).
 3. The popup closes, and 60 ms later Drawer posts ⌘V with `CGEvent` at the HID tap. That needs **Accessibility** (`CGPreflightPostEventAccess`). Without it, a toast says to press ⌘V, and the system prompt is asked for once (`askedForPostEventAccess`).
+
+## Collections
+
+Rows from Split Rows are clips with a `collection` and a `position`. Each is an image clip (`ClipboardIO.imageClip`, source "Cropmark") whose text is the row's text, so it's searchable and titled by it. Their `hash` is made from the collection and position (`rowKey`), so two identical rows are both kept.
+
+- `addCollection(name:rows:)` and `appendToCollection(_:rows:)` are what `AppDelegate.handOverRows` calls with a `RowBatch`. Appending to a collection that was deleted meanwhile fails with "That collection was deleted."
+- `prune` and `clearUnpinned` leave collection rows alone; `deleteCollection` (Settings › Clipmark › Collections) removes one with its rows.
+- The popup lists each collection as a filter chip after the fixed ones, rows in `position` order. ⌥↑/⌥↓ swap a row with its neighbour (`moveInCollection`).
+- Pasting a row follows `rowsAs`: the image, the text (columns separated by tabs), or both. ⇧↩ always pastes the text.
+
+## Paste in order
+
+⌘↩ on a collection row: `startQueue(from:)` pastes that row, then each ⌘V the person presses in any app gets the next one.
+
+- It needs Accessibility (`AXIsProcessTrusted`), for the paste and for the global key monitor; without it a toast says so and nothing starts.
+- `NSEvent.addGlobalMonitorForEvents(.keyDown)` watches for ⌘V (key code `kVK_ANSI_V`, or a layout's "v") and Esc. It only listens: the keys still reach the app. Clipmark's own ⌘V is marked with `eventSourceUserData = ownEventMark` and ignored.
+- After the person's ⌘V, the next row goes on the clipboard 250 ms later (the app reads the clipboard first). After Clipmark's own first paste it waits 60 ms + 2 × 250 ms. A `queueGeneration` counter drops steps scheduled for an earlier run.
+- Past the last row, on Esc, on the panel's Stop, or when Clipmark is switched off or that collection is deleted, `stopQueue()` removes the monitor and closes the panel.
+- The panel (`PasteInOrderPanel`, 540 × 64 pt) is a non-activating `NSPanel` at the bottom middle of the screen under the pointer: "Pasting in order · <collection>", "Row 3 of 12 is on the clipboard · ⌘V pastes it · Esc stops", and Stop. Its state is `PasteInOrderStatus`.
+- The harness (`live` false) shows the panel but never pastes, touches the clipboard or watches keys.
 
 ## Settings (`ClipmarkSettings`)
 
@@ -79,7 +99,7 @@ SQLite through the system `libsqlite3` (`linkerSettings` in `Package.swift`), wr
 | `paused` | `false` (Settings shows it inverted as "Keep clipboard history") |
 | `hideFromCapture` | `true` |
 | `ignoredApps` | 1Password, Bitwarden, KeePassXC, Dashlane, LastPass, Passwords, Keychain Access |
-| `rowsAs` | `image` (for collections; no control for it yet) |
+| `rowsAs` | `image` (what pasting a collection row puts on the clipboard: Settings › Clipmark › Table rows) |
 
 The Settings tab is `ClipmarkSettingsView` in `SettingsWindow.swift` (see [Settings and shortcuts](settings-and-shortcuts.md)).
 
@@ -88,6 +108,8 @@ The Settings tab is `ClipmarkSettingsView` in `SettingsWindow.swift` (see [Setti
 - `--debug-clipmark-checks`: about 100 checks ported from the Windows unit tests (model, search, store with an in-memory key, `decide`, `photoShaped`). Every line should say PASS.
 - `--debug-popup [--query text] [--filter images] [--show-in-captures] [--quit-after N]`: the popup over sample clips in an in-memory store. Prints `WINDOW …` like the other window flags; add `--show-in-captures` before grabbing it with `screencapture`, or the area is blank.
 - `--debug-read`: what would happen to the clipboard as it is (read only).
-- `--debug-settings 3`: the Clipmark tab.
+- `--debug-settings 3`: the Clipmark tab, over the sample history (with a collection).
+- `--debug-popup --filter invoices`: the sample collection.
+- `--debug-queue`: the paste-in-order panel over the sample collection.
 
 Never run the real app in an unattended session: it watches and records the clipboard, and a paste types ⌘V into whatever is in front.
