@@ -6,7 +6,7 @@ import SwiftUI
 final class SettingsWindowController: NSWindowController {
     static let shared = SettingsWindowController()
 
-    enum Tab: Int { case general, capture, shortcuts, about }
+    enum Tab: Int { case general, appearance, capture, shortcuts, about }
 
     private let tabs = NSTabViewController()
 
@@ -16,6 +16,7 @@ final class SettingsWindowController: NSWindowController {
         super.init(window: window)
 
         add(GeneralSettings(), title: "General", symbol: "gearshape")
+        add(AppearanceSettings(), title: "Appearance", symbol: "paintpalette")
         add(CaptureSettings(), title: "Capture", symbol: "camera.viewfinder")
         add(ShortcutSettings(), title: "Shortcuts", symbol: "command")
         add(AboutSettings(), title: "About", symbol: "info.circle")
@@ -75,6 +76,76 @@ private struct GeneralSettings: View {
     }
 }
 
+private struct AppearanceSettings: View {
+    @ObservedObject private var prefs = Preferences.shared
+
+    var body: some View {
+        Form {
+            Section("Appearance") {
+                Picker("Appearance", selection: $prefs.appearance) {
+                    ForEach(AppearanceChoice.allCases) { choice in
+                        Text(choice.title).tag(choice)
+                    }
+                }
+                .pickerStyle(.radioGroup)
+                .labelsHidden()
+            }
+            Section {
+                LabeledContent("Accent color") {
+                    HStack(spacing: 7) {
+                        ForEach(AccentChoice.allCases) { choice in
+                            AccentSwatch(choice: choice, selected: prefs.accent == choice) {
+                                prefs.accent = choice
+                            }
+                        }
+                    }
+                }
+                Text("\(prefs.accent.title). Used for selections, crop marks, switches and the Copy button. Annotation colors don't change.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .formStyle(.grouped)
+        .tint(Brand.accent)
+        .frame(width: formWidth)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// A round color button, ringed when chosen. The macOS accent swatch is split, as in System Settings.
+private struct AccentSwatch: View {
+    let choice: AccentChoice
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                if choice == .system {
+                    Circle().fill(AngularGradient(colors: [.red, .orange, .yellow, .green, .blue, .purple, .pink, .red],
+                                                  center: .center))
+                    Circle().fill(Color(nsColor: choice.color)).padding(4)
+                } else {
+                    Circle().fill(Color(nsColor: choice.color))
+                }
+                if selected {
+                    Circle().fill(.white).frame(width: 6, height: 6)
+                }
+            }
+            .frame(width: 18, height: 18)
+            .overlay(Circle().stroke(Color.primary.opacity(0.15), lineWidth: 0.5))
+            .padding(2)
+            .overlay(Circle().stroke(selected ? Color(nsColor: choice.color) : .clear, lineWidth: 1.5))
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(choice.title)
+        .accessibilityLabel(choice.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 private struct CaptureSettings: View {
     @ObservedObject private var prefs = Preferences.shared
 
@@ -89,7 +160,7 @@ private struct CaptureSettings: View {
                 .pickerStyle(.radioGroup)
                 .labelsHidden()
                 .tint(Brand.accent)
-                Text("Applies to area, full-screen, last-area and scrolling captures. Copy Text always copies text.")
+                Text("Applies to area, full-screen, last-area, scrolling and full-page captures. Copy Text always copies text.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

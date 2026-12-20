@@ -4,7 +4,7 @@ import ServiceManagement
 
 /// The capture commands that can have a global shortcut.
 enum CommandID: String, CaseIterable, Codable {
-    case area, fullScreen, text, scrolling, lastArea
+    case area, fullScreen, text, scrolling, fullPage, lastArea
 
     var title: String {
         switch self {
@@ -12,6 +12,7 @@ enum CommandID: String, CaseIterable, Codable {
         case .fullScreen: "Capture Full Screen"
         case .text: "Copy Text from Area"
         case .scrolling: "Scrolling Capture"
+        case .fullPage: "Capture Full Page"
         case .lastArea: "Capture Last Area"
         }
     }
@@ -24,6 +25,7 @@ enum CommandID: String, CaseIterable, Codable {
         case .text: Shortcut(keyCode: kVK_ANSI_3, carbonModifiers: ctrlShift)
         case .scrolling: Shortcut(keyCode: kVK_ANSI_4, carbonModifiers: ctrlShift)
         case .lastArea: Shortcut(keyCode: kVK_ANSI_5, carbonModifiers: ctrlShift)
+        case .fullPage: Shortcut(keyCode: kVK_ANSI_6, carbonModifiers: ctrlShift)
         }
     }
 }
@@ -126,6 +128,64 @@ enum AfterCapture: String, CaseIterable, Identifiable {
     }
 }
 
+/// Light, dark, or whatever macOS is set to.
+enum AppearanceChoice: String, CaseIterable, Identifiable {
+    case system, light, dark
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .system: "Use the macOS setting"
+        case .light: "Light"
+        case .dark: "Dark"
+        }
+    }
+
+    /// For `NSApp.appearance`; nil follows macOS.
+    var nsAppearance: NSAppearance? {
+        switch self {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
+/// The one accent color for Cropmark's own controls and marks (the same choices as Drawer on
+/// Windows). Annotation colors are content and don't follow it.
+enum AccentChoice: String, CaseIterable, Identifiable {
+    case system, magenta, red, orange, green, teal, cyan, blue, indigo, purple, graphite
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .system: "macOS accent color"
+        default: rawValue.capitalized
+        }
+    }
+
+    var color: NSColor {
+        func rgb(_ r: Int, _ g: Int, _ b: Int) -> NSColor {
+            NSColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
+        }
+        return switch self {
+        case .system: .controlAccentColor
+        case .magenta: Brand.magenta
+        case .red: rgb(0xD6, 0x33, 0x2F)
+        case .orange: rgb(0xE0, 0x6C, 0x00)
+        case .green: rgb(0x2E, 0x9E, 0x4F)
+        case .teal: rgb(0x00, 0x96, 0x88)
+        case .cyan: rgb(0x00, 0x98, 0xDA)
+        case .blue: rgb(0x00, 0x67, 0xC0)
+        case .indigo: rgb(0x4F, 0x5B, 0xD5)
+        case .purple: rgb(0x88, 0x4D, 0xD8)
+        case .graphite: rgb(0x6B, 0x6F, 0x78)
+        }
+    }
+}
+
 /// Settings, kept in UserDefaults.
 @MainActor
 final class Preferences: ObservableObject {
@@ -144,6 +204,12 @@ final class Preferences: ObservableObject {
     @Published var saveFolderPath: String {
         didSet { defaults.set(saveFolderPath, forKey: "saveFolder") }
     }
+    @Published var appearance: AppearanceChoice {
+        didSet { defaults.set(appearance.rawValue, forKey: "appearance") }
+    }
+    @Published var accent: AccentChoice {
+        didSet { defaults.set(accent.rawValue, forKey: "accent") }
+    }
     /// A command with no entry has no shortcut.
     @Published var shortcuts: [CommandID: Shortcut] {
         didSet { saveShortcuts() }
@@ -161,11 +227,20 @@ final class Preferences: ObservableObject {
         closeEditorAfterCopy = defaults.bool(forKey: "closeEditorAfterCopy")
         let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first?.path ?? NSHomeDirectory()
         saveFolderPath = defaults.string(forKey: "saveFolder") ?? desktop
+        appearance = AppearanceChoice(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .system
+        accent = AccentChoice(rawValue: defaults.string(forKey: "accent") ?? "") ?? .magenta
 
         if let data = defaults.data(forKey: "shortcuts"),
            let stored = try? JSONDecoder().decode([String: Shortcut].self, from: data) {
             var map: [CommandID: Shortcut] = [:]
             for (key, value) in stored { if let id = CommandID(rawValue: key) { map[id] = value } }
+            // Commands added since the shortcuts were saved get their default, if it's free.
+            // (Saves before this list existed knew the first five.)
+            let known = Set(defaults.stringArray(forKey: "shortcutCommands")
+                            ?? ["area", "fullScreen", "text", "scrolling", "lastArea"])
+            for id in CommandID.allCases where !known.contains(id.rawValue) && !map.values.contains(id.defaultShortcut) {
+                map[id] = id.defaultShortcut
+            }
             shortcuts = map
         } else {
             shortcuts = Self.defaultShortcuts
@@ -183,6 +258,7 @@ final class Preferences: ObservableObject {
     private func saveShortcuts() {
         let stored = Dictionary(uniqueKeysWithValues: shortcuts.map { ($0.key.rawValue, $0.value) })
         if let data = try? JSONEncoder().encode(stored) { defaults.set(data, forKey: "shortcuts") }
+        defaults.set(CommandID.allCases.map(\.rawValue), forKey: "shortcutCommands")
     }
 
     // MARK: - Open at login

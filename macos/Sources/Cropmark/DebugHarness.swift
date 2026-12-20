@@ -10,9 +10,13 @@ import ImageIO
 ///   Cropmark --debug-overlay image.png [--quit-after 6]
 ///   Cropmark --debug-ocr     image.png          (prints the text and exits)
 ///   Cropmark --debug-render  image.png --out result.png   (draws every annotation type)
-///   Cropmark --debug-settings 0|1|2|3 [--quit-after 6]   (General, Capture, Shortcuts, About)
+///   Cropmark --debug-settings 0-4 [--quit-after 6]   (General, Appearance, Capture, Shortcuts, About)
+///   Any window flag also takes --theme system|light|dark and --accent magenta|teal|… (see AccentChoice).
 ///   Cropmark --debug-toast [--quit-after 4]
-///   Cropmark --debug-capture area|fullscreen|text|scrolling [--quit-after 6]   (the real capture flow)
+///   Cropmark --debug-capture area|fullscreen|text|scrolling|fullpage [--quit-after 6]   (the real capture flow)
+///   Cropmark --debug-fullpage tall.png [--frame-height 600] [--per-point 2] [--start 0] [--inverted] [--instant] [--lazy N]
+///                                          (full page capture on a simulated page; prints whether the result is identical)
+///   Cropmark --debug-zeros                 (checks OCR's 0-for-O rule and exits)
 ///
 /// Prints each visible window's frame (top-left origin, points) so a screenshot can be cropped to it.
 @MainActor
@@ -34,6 +38,28 @@ enum DebugHarness {
             }
             exit(0)
         }
+
+        if flag == "--debug-zeros" {
+            let cases: [(String, String)] = [
+                ("OxOf7a27...2e34fd", "0x0f7a27...2e34fd"), ("oXo1", "0X01"), ("2O26/12/15", "2026/12/15"),
+                ("1O42", "1042"), ("47,74O.5O", "47,740.50"),
+                ("0x0f7a2749acc200cbc7a41921a6ba5e859138f0c57eab6d18d170d069e02e34fd".replacingOccurrences(of: "0", with: "O"),
+                 "0x0f7a2749acc200cbc7a41921a6ba5e859138f0c57eab6d18d170d069e02e34fd"),
+            ] + ["OK", "Order", "O", "Ox", "Oxford", "0xZZ", "A12-O53", "To", "From", "Finalized", "", "·"].map { ($0, $0) }
+            var failed = 0
+            for (input, expected) in cases {
+                let got = TextRecognizer.zerosInNumbers(input)
+                if got != expected { failed += 1; print("FAIL \"\(input)\" -> \"\(got)\", expected \"\(expected)\"") }
+            }
+            print("RESULT: \(failed == 0 ? "all \(cases.count) cases pass" : "\(failed) of \(cases.count) cases fail")")
+            exit(failed == 0 ? 0 : 1)
+        }
+
+        // --theme light|dark and --accent teal work with every window flag. Debug runs use the
+        // "Cropmark" defaults domain, so these don't touch the app's settings.
+        if let theme = argument("--theme").flatMap(AppearanceChoice.init(rawValue:)) { Preferences.shared.appearance = theme }
+        if let accent = argument("--accent").flatMap(AccentChoice.init(rawValue:)) { Preferences.shared.accent = accent }
+        NSApplication.shared.appearance = Preferences.shared.appearance.nsAppearance
 
         // Settings window or a sample pop-up, no image needed.
         if flag == "--debug-settings" || flag == "--debug-toast" {
@@ -62,6 +88,7 @@ enum DebugHarness {
             switch argument("--debug-capture") {
             case "fullscreen": controller.start(.fullScreen)
             case "text": controller.start(.text)
+            case "fullpage": controller.start(.fullPage)
             case "scrolling":
                 // Skip the overlay: scroll-capture a 600 × 400 pt area around the pointer.
                 if let screen = NSScreen.underMouse, let id = screen.displayID {
@@ -114,6 +141,11 @@ enum DebugHarness {
                 await stitchTest(image, frameHeight: Int(argument("--frame-height") ?? "") ?? 600,
                                  steps: (argument("--steps") ?? "40,120,90,250,15,300,0,180").split(separator: ",").compactMap { Int($0) },
                                  out: argument("--out"))
+                exit(0)
+            }
+        case "--debug-fullpage":
+            Task {
+                await fullPageTest(image)
                 exit(0)
             }
         case "--debug-ocr":
@@ -196,6 +228,41 @@ enum DebugHarness {
               let a = PixelBuffer(result), let b = PixelBuffer(expected) else { print("RESULT: height mismatch"); return }
         var mismatched = 0
         for y in 0..<expectedHeight { for x in stride(from: 0, to: image.width, by: 3) where a.color(x: x, y: y) != b.color(x: x, y: y) { mismatched += 1 } }
+        print("RESULT: \(mismatched == 0 ? "identical to the original" : "\(mismatched) sampled pixels differ")")
+    }
+
+    /// Runs full page capture on a simulated page cut from `image` and compares the result with it.
+    private static func fullPageTest(_ image: CGImage) async {
+        let view = Int(argument("--frame-height") ?? "") ?? 600
+        let lazy = Int(argument("--lazy") ?? "")
+        let total = image.height - (lazy ?? 0)
+        let page = SimulatedPage(source: image, total: total, view: min(view, total),
+                                 perPoint: Double(argument("--per-point") ?? "") ?? 2,
+                                 start: Int(argument("--start") ?? "") ?? 0,
+                                 inverted: CommandLine.arguments.contains("--inverted"),
+                                 instant: CommandLine.arguments.contains("--instant"), lazyRows: lazy)
+        let stitcher = ScrollStitcher()
+        var steps = 0, lost = 0
+        let started = Date()
+        await FullPageCapture.run(page: page, stitcher: stitcher, isStopped: { false }, report: { progress in
+            switch progress {
+            case .rewinding: print("rewinding")
+            case .step(let outcome, _):
+                steps += 1
+                if case .lostTrack = outcome { lost += 1 }
+            case .problem(let message): print("problem: \(message)")
+            case .finished: print("finished")
+            }
+        }, wait: { _ in })
+        guard let result = await stitcher.compose()?.cgImage else { print("compose failed"); return }
+        let expected = page.image
+        print("stitched \(result.width) x \(result.height), page \(expected.width) x \(expected.height), \(steps) steps, \(lost) lost, \(page.looks) looks, \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
+        if let out = argument("--out"), let png = ImageExport.pngData(result, scale: 1) { try? png.write(to: URL(fileURLWithPath: out)) }
+        guard result.height == expected.height, let a = PixelBuffer(result), let b = PixelBuffer(expected) else {
+            print("RESULT: height mismatch"); return
+        }
+        var mismatched = 0
+        for y in 0..<expected.height { for x in stride(from: 0, to: expected.width, by: 3) where a.color(x: x, y: y) != b.color(x: x, y: y) { mismatched += 1 } }
         print("RESULT: \(mismatched == 0 ? "identical to the original" : "\(mismatched) sampled pixels differ")")
     }
 

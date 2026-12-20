@@ -11,7 +11,7 @@ All Swift code is one target, `macos/Sources/Cropmark`. The "modules" here are g
 | [Selection overlay](selection-overlay.md) | `SelectionOverlay.swift`, `PixelBuffer.swift` | the frozen-screen selection, window picking, the magnifier |
 | [Editor](editor.md) | `EditorWindowController.swift`, `EditorCanvasView.swift` | the editor window, toolbar, palette, mouse handling, zoom, undo |
 | [Annotations](annotations.md) | `Annotations.swift` | annotation types, how they're drawn and exported, adding a tool |
-| [Scrolling capture](scrolling-capture.md) | `ScrollingCapture.swift`, `ScrollStitcher.swift` | long screenshots and the stitching algorithm |
+| [Scrolling capture](scrolling-capture.md) | `ScrollingCapture.swift`, `ScrollStitcher.swift`, `FullPageCapture.swift` | long screenshots, the stitching algorithm, and full page capture (Cropmark scrolls) |
 | [Settings and shortcuts](settings-and-shortcuts.md) | `Preferences.swift`, `SettingsWindow.swift` | stored settings, the Settings window, recording shortcuts |
 | [Shared UI](shared-ui.md) | `Brand.swift`, `Toast.swift`, `PinWindow.swift`, `ImageExport.swift` | the look, pop-up messages, pinned screenshots, PNG and clipboard output |
 | [Logi Options+ plugin](logi-plugin.md) | `integrations/CropmarkPlugin/` | the C# plugin that adds Cropmark actions to Logi Options+ |

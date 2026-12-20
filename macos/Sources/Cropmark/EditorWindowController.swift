@@ -148,6 +148,18 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
                 MainActor.assumeIsolated { self?.canvas.color = color }
             }
             .store(in: &subscriptions)
+        // A new accent in Settings → Appearance repaints the Copy button and the selection outline.
+        // (@Published emits before the value changes, so use the emitted one.)
+        Preferences.shared.$accent.dropFirst()
+            .sink { [weak self] accent in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if #available(macOS 26.0, *) { self.copyItem?.backgroundTintColor = accent.color }
+                    self.copyButton.bezelColor = accent.color
+                    self.canvas.needsDisplay = true
+                }
+            }
+            .store(in: &subscriptions)
     }
 
     /// Opens at the screenshot's natural size, shrunk to fit the screen if needed.
@@ -227,13 +239,13 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
                 item.title = "Copy"
                 item.isBordered = true
                 item.style = .prominent
-                item.backgroundTintColor = Brand.magenta
+                item.backgroundTintColor = Brand.accentColor
                 item.target = self
                 item.action = #selector(copy(_:))
                 return item
             }
             copyButton.bezelStyle = .push
-            copyButton.bezelColor = Brand.magenta
+            copyButton.bezelColor = Brand.accentColor
             copyButton.target = self
             copyButton.action = #selector(copy(_:))
             copyButton.keyEquivalent = "" // ⌘C comes through the Edit menu, so text fields still get it
@@ -415,6 +427,8 @@ private struct PaletteHint: Equatable {
 /// shows its name (and shortcut key) right away, above the palette.
 private struct ToolPalette: View {
     @ObservedObject var model: EditorModel
+    /// Redraws the palette when the accent changes in Settings.
+    @ObservedObject private var prefs = Preferences.shared
     @State private var hint: PaletteHint?
     @State private var showSizes = false
 

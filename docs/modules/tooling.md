@@ -64,12 +64,15 @@ swift build
 |---|---|
 | `--debug-render img.png --out out.png` | Every annotation type drawn onto `img.png`; prints the ruler's edge span |
 | `--debug-stitch tall.png --frame-height N --steps a,b,c [--out r.png]` | Simulated scrolling plus stitching; prints "identical to the original" when it works |
+| `--debug-fullpage tall.png [--frame-height N] [--per-point P] [--start Y] [--inverted] [--instant] [--lazy N]` | Full page capture on a simulated page; prints "identical to the original" when it works |
 | `--debug-ocr img.png` | Recognised text and codes |
+| `--debug-zeros` | Checks OCR's rule that reads O as 0 in numbers (`TextRecognizer.zerosInNumbers`) |
 | `--debug-keys` | Shortcut names, menu keys and macOS clash detection |
 | `--debug-editor img.png [--scale 1] [--zoom 200]` | The editor |
 | `--debug-pin img.png`, `--debug-overlay img.png` | A pin; the selection overlay over an image |
-| `--debug-settings 0-3`, `--debug-toast` | A Settings tab; a sample toast |
-| `--debug-capture area\|fullscreen\|text\|scrolling` | The real capture flow on the real screens. `scrolling` skips the overlay and uses a 600 × 400 pt area around the pointer. |
+| `--debug-settings 0-4`, `--debug-toast` | A Settings tab; a sample toast |
+| `--debug-capture area\|fullscreen\|text\|scrolling\|fullpage` | The real capture flow on the real screens. `scrolling` skips the overlay and uses a 600 × 400 pt area around the pointer. `fullpage` scrolls other apps for real, so don't use it in an unattended session. |
+| `--theme light\|dark`, `--accent teal` | With any window flag: the appearance and accent to show it in |
 
 Window-opening flags print `WINDOW x,y,w,h <class> "<title>"` (global top-left points), `POLICY` (Dock or menu-bar only) and `MOUSE x,y`. Add `--quit-after N` so it closes by itself, and capture just that window:
 

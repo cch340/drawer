@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-This repo is **Drawer** (`github.com/cch340/drawer`, formerly `cropmark`): a suite of small utility apps for macOS and Windows. It holds Cropmark (both platforms) and Clipmark, a clipboard history (Windows only so far, first version: see `windows/tools/clipmark/README.md`). On Windows both run inside one tray app, `Drawer.exe`. Layout:
+This repo is **Drawer** (`github.com/cch340/drawer`, formerly `cropmark`): a suite of small utility apps for macOS and Windows. It holds Cropmark (both platforms; the Mac app lacks only Split Rows, which needs Clipmark) and Clipmark, a clipboard history (Windows only so far, first version: see `windows/tools/clipmark/README.md`). On Windows both run inside one tray app, `Drawer.exe`. Layout:
 
 - `macos/`: the Mac app. Swift package (`macos/Package.swift`, `macos/Sources/`, `macos/Resources/`, `macos/scripts/`).
 - `windows/`: the Windows app, Drawer (Cropmark and Clipmark). Rust (see "Windows port" below).
@@ -32,12 +32,13 @@ There's no test suite and no linter. Check changes with `DebugHarness` (`macos/S
 
 - `--debug-render img.png --out out.png`: draws every annotation type and checks the ruler's edge finding. Read `out.png` to verify.
 - `--debug-stitch tall.png --frame-height N --steps 40,120,…`: simulates scrolling and stitching. It prints whether the result is "identical to the original".
-- `--debug-ocr img.png`, `--debug-keys` (shortcut names and macOS clash detection).
-- `--debug-editor img.png [--scale 1] [--zoom 200]`, `--debug-pin`, `--debug-overlay`, `--debug-settings 0-3`, `--debug-toast`, `--debug-capture area|fullscreen|text|scrolling`. These open real UI and print `WINDOW x,y,w,h` (top-left global points) and `MOUSE x,y`. Add `--quit-after N`, then `screencapture -x -R"x,y,w,h" file.png` to look at just that window.
+- `--debug-fullpage tall.png [--per-point 2] [--start Y] [--inverted] [--instant] [--lazy N]`: full page capture on a simulated page. It prints whether the result is "identical to the original".
+- `--debug-ocr img.png`, `--debug-zeros` (OCR's O-for-0 rule), `--debug-keys` (shortcut names and macOS clash detection).
+- `--debug-editor img.png [--scale 1] [--zoom 200]`, `--debug-pin`, `--debug-overlay`, `--debug-settings 0-4`, `--debug-toast`, `--debug-capture area|fullscreen|text|scrolling|fullpage`. Add `--theme light|dark` and `--accent teal` to see a window in another appearance. These open real UI and print `WINDOW x,y,w,h` (top-left global points) and `MOUSE x,y`. Add `--quit-after N`, then `screencapture -x -R"x,y,w,h" file.png` to look at just that window.
 
 Things to know about the harness:
 - It runs unbundled. It uses the terminal's Screen Recording permission and the UserDefaults domain `Cropmark`, not the app's `local.cropmark`, so test data there doesn't touch the real settings.
-- You can't send key presses or clicks to test interactions. An Esc sent to VS Code would interrupt the session.
+- You can't send key presses or clicks to test interactions. An Esc sent to VS Code would interrupt the session. For the same reason, don't run `--debug-capture fullpage` unattended: it moves the pointer and scrolls whatever is under it.
 - `ScrollStitcher` matching takes about 1 s per frame in debug builds and about 20 ms in release. Time it with `swift build -c release`.
 
 ## Architecture
@@ -61,8 +62,8 @@ Each area has a deeper write-up in `docs/modules/` (index: `docs/modules/README.
 2. `ScreenCapturer.captureDisplays` grabs every display with `SCScreenshotManager`, excluding Cropmark's own windows. Pins and toasts therefore never appear in captures.
 3. Per mode:
    - full screen and last area crop directly
-   - area, text and scrolling show `SelectionOverlayController`: one window per screen with the frozen image, plus window rects from `CGWindowList` for click-to-capture
-4. The result goes to `deliver()`, which follows `Preferences.afterCapture` (editor, copy, save, pin). Text mode goes to `TextRecognizer`, which uses Vision for OCR and barcodes. Scrolling goes to `ScrollingCaptureSession`, which repeatedly captures that region through `RegionCapturer` and feeds the frames to the `ScrollStitcher` actor.
+   - area, text, scrolling and full page show `SelectionOverlayController`: one window per screen with the frozen image, plus window rects from `CGWindowList` for click-to-capture
+4. The result goes to `deliver()`, which follows `Preferences.afterCapture` (editor, copy, save, pin). Text mode goes to `TextRecognizer`, which uses Vision for OCR and barcodes. Scrolling goes to `ScrollingCaptureSession`, which repeatedly captures that region through `RegionCapturer` and feeds the frames to the `ScrollStitcher` actor. Full page is the same session with `auto: true`: `FullPageCapture` scrolls the page itself with posted scroll-wheel events (Accessibility permission), to the top and then down to the end.
 
 **Coordinates (the usual source of bugs).**
 - Overlay and canvas views are flipped (top-left origin), so view rects map straight onto `CGImage` rows and `cropping(to:)` needs no flip.
@@ -84,13 +85,13 @@ Each area has a deeper write-up in `docs/modules/` (index: `docs/modules/README.
   - Step numbers are computed at draw time.
 
 **Look and feel.** `Brand.swift` has:
-- the magenta accent `#E0218A`
+- the accent, `Brand.accentColor` / `Brand.accent`: the color chosen in Settings → Appearance (`Preferences.accent`, magenta `#E0218A` by default). Use it for chrome; annotations are content and keep `Brand.magenta` as just one palette color. `NSApp.appearance` follows `Preferences.appearance`.
 - `CropMarks`: the corner-mark motif used for selections, crop and the scrolling border
 - `HUDLabel`: drawn capsules for overlays that redraw on every mouse move
 - `View.glass(in:)`: Liquid Glass on macOS 26+, a translucent material before that
 - `Keycap`
 
-Keep magenta for the one primary or selected thing in each place.
+Keep the accent for the one primary or selected thing in each place.
 
 ## Gotchas
 

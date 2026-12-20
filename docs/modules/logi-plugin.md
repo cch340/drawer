@@ -2,7 +2,7 @@
 
 **Folder:** `integrations/CropmarkPlugin/` (C#, Logi Actions SDK)
 
-Adds five Cropmark actions to Logi Options+ so they can go on a mouse button: Capture Area, Capture Full Screen, Copy Text from Area, Scrolling Capture and Capture Last Area.
+Adds six Cropmark actions to Logi Options+ so they can go on a mouse button: Capture Area, Capture Full Screen, Copy Text from Area, Scrolling Capture, Capture Full Page and Capture Last Area. Each opens a link with `/usr/bin/open`, so the plugin works on the Mac only (`pluginFolderWin` is left out of `LoupedeckPackage.yaml`).
 
 ## How it works
 
@@ -44,7 +44,7 @@ For quick development, a plain `dotnet build` is enough: the link plus the reloa
 cat ~/Library/Application\ Support/Logi/LogiPluginService/Logs/plugin_logs/Cropmark.log
 ```
 
-You should see five "Dynamic action added" lines, "5 dynamic actions loaded", and the folder it loaded from. In Options+, the actions are under the **Cropmark** plugin when assigning a button. If they're missing, use Options+ settings → Restart Logi Plugin Service.
+You should see six "Dynamic action added" lines, "6 dynamic actions loaded", and the folder it loaded from. In Options+, the actions are under the **Cropmark** plugin when assigning a button. If they're missing, use Options+ settings → Restart Logi Plugin Service.
 
 ## Adding an action
 

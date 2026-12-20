@@ -37,7 +37,7 @@ Window rects arrive in global top-left coordinates from `CGWindowListCopyWindowI
 |---|---|
 | Drag (3 pt or more) | Selects that area |
 | Click without dragging | Selects the window that was under the pointer at mouse-down (`clickedWindow`) |
-| Hover | Dims everything except the window under the pointer and outlines it in magenta |
+| Hover | Dims everything except the window under the pointer and outlines it in the accent color |
 | C | Copies the hex color of the pixel under the pointer (`onColorPicked`) and closes |
 | Esc, right-click | Cancels |
 

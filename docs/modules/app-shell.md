@@ -20,7 +20,7 @@ Starts the app, owns the menu bar icon and its menu, registers the global shortc
 
 ## Commands
 
-The five capture actions are `CommandID` cases (defined in `Preferences.swift`). Every way of starting one ends in `AppDelegate.run(_:fromMenu:)` → `CaptureController.start(_:delay:countdown:)`.
+The six capture actions are `CommandID` cases (defined in `Preferences.swift`). Every way of starting one ends in `AppDelegate.run(_:fromMenu:)` → `CaptureController.start(_:delay:countdown:)`.
 
 | Trigger | Where |
 |---|---|

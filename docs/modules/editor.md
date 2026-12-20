@@ -24,7 +24,7 @@ EditorWindowController  (NSWindowController, NSToolbarDelegate)
 - The custom color goes through `NSColorPanel`, with the model as its target.
 
 **The toolbar** is built in `toolbar(_:itemForItemIdentifier:…)` with `displayMode = .iconAndLabel`.
-- Copy uses `NSToolbarItem.style = .prominent` with a magenta tint on macOS 26 and later, and a tinted `NSButton` before that.
+- Copy uses `NSToolbarItem.style = .prominent` with the accent tint on macOS 26 and later, and a tinted `NSButton` before that.
 - Zoom is a three-segment control: the middle segment pops up a menu of presets.
 - Drag is a `DragSourceView`. It renders the final image, writes it to a temporary PNG, and starts a drag of that file URL.
 
