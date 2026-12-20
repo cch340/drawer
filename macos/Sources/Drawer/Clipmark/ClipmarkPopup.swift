@@ -60,6 +60,8 @@ final class ClipmarkPopupModel: ObservableObject {
     /// Bumped to scroll the selection into view.
     @Published private(set) var revealToken = 0
     var rowsAs: RowsAs = .image
+    /// Settings › Clipmark › Fuzzy search.
+    var fuzzySearch = false
 
     var onAction: (PopupAction) -> Void = { _ in }
     private var thumbs: [Int64: NSImage] = [:]
@@ -106,7 +108,7 @@ final class ClipmarkPopupModel: ObservableObject {
     private func rematch(keepSelection: Bool, selectedID: Int64? = nil) {
         let keepID = keepSelection ? (selectedID ?? selectedClip?.id) : nil
         let text = [query, filter.term].filter { !$0.isEmpty }.joined(separator: " ")
-        let q = ClipQuery(parsing: text)
+        let q = ClipQuery(parsing: text, fuzzy: fuzzySearch)
         if let collection = inCollection {
             // A collection's rows, in their order (a search narrows them).
             let rows = clips.indices.filter { clips[$0].collection == collection }

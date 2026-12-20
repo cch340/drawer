@@ -25,7 +25,7 @@ Press **⌃⌥V** in any app. The clipboard history opens in the middle of the s
 
 | Key | Does |
 |---|---|
-| Type | Search. Words match anywhere; letters in order match too (`gcm` finds "git commit -m") |
+| Type | Search. Words match anywhere in a clip, as typed. With **Fuzzy search** on (Settings › Clipmark; off by default), letters in order match too (`gcm` finds "git commit -m") |
 | ↑, ↓, Page Up, Page Down | Move the selection |
 | Tab, ⇧Tab | The next or previous filter: All, Text, Images, Files, Links, Pinned (or click one) |
 | ↩ | Paste into the app you were in, with its formatting (bold, links, tables) if it was copied with some |
@@ -105,7 +105,7 @@ Change these in **Settings → Shortcuts**.
 - **General:** open at login, and which tools are on. A tool that's off has no shortcuts or menu items; Clipmark off doesn't watch the clipboard (its history is kept).
 - **Appearance:** light, dark, or the macOS setting (the default), and one accent color for Drawer's own controls and marks: magenta (the default), the macOS accent color, or nine others. Open windows change at once. Annotation colors don't change.
 - **Cropmark:** what happens after a capture (open the editor, copy, save, copy and save, or pin), whether Copy closes the editor, the save folder, and the shutter sound.
-- **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing, clips to keep (100 to 5000), Clear History (keeps pins), what pasting a table row puts on the clipboard, the collections (to delete one), and the apps whose copies are never kept.
+- **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing, fuzzy search (off by default), clips to keep (100 to 5000), Clear History (keeps pins), what pasting a table row puts on the clipboard, the collections (to delete one), and the apps whose copies are never kept.
 - **Shortcuts:** record your own, grouped by tool. Drawer warns you if macOS or another app already uses one.
 
 The menu bar icon also has Show, Pause and Clear Clipboard History.

@@ -107,6 +107,7 @@ final class ClipmarkController {
     /// Reads the list again (after a change, or when the popup opens).
     func reload() {
         model.rowsAs = settings.rowsAs
+        model.fuzzySearch = settings.fuzzySearch
         model.load(clips: store.list(limit: listLimit), collections: store.collections())
     }
 
@@ -174,6 +175,14 @@ final class ClipmarkController {
         }
         self.panel = panel
         panel.makeKeyAndOrderFront(nil)
+        // The search box takes the typing at once. SwiftUI's focus doesn't reach a panel that
+        // isn't key yet, so the field is made first responder here, once the panel is, and
+        // again a moment later: SwiftUI only makes the field's view during its first layout.
+        focusSearch(in: panel)
+        Task { [weak self, weak panel] in
+            try? await Task.sleep(for: .milliseconds(50))
+            if let panel, panel === self?.panel { self?.focusSearch(in: panel) }
+        }
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let handled = MainActor.assumeIsolated {
@@ -181,6 +190,18 @@ final class ClipmarkController {
                 return self.model.key(event)
             }
             return handled ? nil : event
+        }
+    }
+
+    private func focusSearch(in panel: NSPanel) {
+        func field(in view: NSView) -> NSTextField? {
+            if let f = view as? NSTextField, f.isEditable { return f }
+            for sub in view.subviews { if let f = field(in: sub) { return f } }
+            return nil
+        }
+        panel.contentView?.layoutSubtreeIfNeeded() // SwiftUI makes the field's view in layout
+        if let view = panel.contentView, let search = field(in: view) {
+            panel.makeFirstResponder(search)
         }
     }
 
@@ -228,7 +249,7 @@ final class ClipmarkController {
         guard CGPreflightPostEventAccess() else {
             Toast.show("Copied: press ⌘V to paste", detail: "To paste for you, Drawer needs Accessibility permission.",
                        symbol: "doc.on.clipboard", duration: 3)
-            Self.askForPostEventAccessOnce()
+            Self.askForPostEventAccess()
             return
         }
         // Let the panel finish going away so the keystroke lands in the app underneath.
@@ -238,10 +259,11 @@ final class ClipmarkController {
         }
     }
 
-    private static func askForPostEventAccessOnce() {
-        let key = "askedForPostEventAccess"
-        guard !UserDefaults.standard.bool(forKey: key) else { return }
-        UserDefaults.standard.set(true, forKey: key)
+    /// Asks macOS for Accessibility every time it's missing: the first time it shows its own
+    /// prompt; after that it shows nothing but puts this build (its current signature) in the
+    /// list in System Settings. Asking only once left a grant for an earlier signature (the
+    /// old Cropmark.app) in the list, so switching it on didn't let Drawer paste.
+    private static func askForPostEventAccess() {
         _ = CGRequestPostEventAccess()
     }
 
@@ -308,7 +330,7 @@ final class ClipmarkController {
             hidePopup()
             Toast.show("Paste in order needs Accessibility", detail: "Turn on Drawer in System Settings › Privacy & Security › Accessibility, then try again.",
                        symbol: "hand.raised.fill", duration: 4)
-            Self.askForPostEventAccessOnce()
+            Self.askForPostEventAccess()
             return
         }
         stopQueue()

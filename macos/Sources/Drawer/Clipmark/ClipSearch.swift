@@ -3,9 +3,10 @@ import Foundation
 /// Finding clips: what the user types in the history's search box.
 /// A port of the Windows app's `clipmark/src/search.rs`.
 ///
-/// Words are matched fuzzily against a clip's text and its app (all must match): a word that
-/// appears as-is ranks highest, especially at the start of a word; otherwise its letters in
-/// order (`gtcm` finds "git commit"). Filters narrow the list first:
+/// Words are matched against a clip's text and its app (all must match): a word that appears
+/// as-is ranks highest, especially at the start of a word. With `fuzzy` (Settings › Clipmark ›
+/// Fuzzy search, off by default) a word also matches its letters in order (`gtcm` finds "git
+/// commit"). Filters narrow the list first:
 /// - `is:pinned`
 /// - `type:text|image|file|link|email|color|path`
 /// - `app:<name>`, matching the start of the app's name (`app:saf` → Safari)
@@ -16,6 +17,8 @@ struct ClipQuery: Equatable {
     var kind: String?
     /// An `app:` value (lowercase).
     var app: String?
+    /// Also match a word's letters in order, not only the word as-is.
+    var fuzzy = true
 
     init(words: [String] = [], pinnedOnly: Bool = false, kind: String? = nil, app: String? = nil) {
         self.words = words
@@ -24,7 +27,8 @@ struct ClipQuery: Equatable {
         self.app = app
     }
 
-    init(parsing text: String) {
+    init(parsing text: String, fuzzy: Bool = true) {
+        self.fuzzy = fuzzy
         for token in text.split(whereSeparator: \.isWhitespace) {
             let lower = token.lowercased()
             if lower == "is:pinned" {
@@ -66,8 +70,8 @@ struct ClipQuery: Equatable {
         var total = 0
         for word in words {
             let w = Array(word)
-            let inText = wordScore(w, text)
-            let inSource = wordScore(w, source).map { $0 / 2 }
+            let inText = wordScore(w, text, fuzzy: fuzzy)
+            let inSource = wordScore(w, source, fuzzy: fuzzy).map { $0 / 2 }
             guard let best = [inText, inSource].compactMap({ $0 }).max() else { return nil }
             total += best
         }
@@ -76,14 +80,15 @@ struct ClipQuery: Equatable {
 }
 
 /// `word` in `hay`: as-is (more at the start of a word, most at the very start), or failing
-/// that its letters in order within a short stretch (see `compactSpan`), tighter first.
-func wordScore(_ word: [Character], _ hay: [Character]) -> Int? {
+/// that, with `fuzzy`, its letters in order within a short stretch (see `compactSpan`),
+/// tighter first.
+func wordScore(_ word: [Character], _ hay: [Character], fuzzy: Bool = true) -> Int? {
     if word.isEmpty { return 0 }
     if let at = firstIndex(of: word, in: hay) {
         let startsWord = at == 0 || !(hay[at - 1].isLetter || hay[at - 1].isNumber)
         return 1000 + (at == 0 ? 300 : startsWord ? 200 : 0) - min(at, 200)
     }
-    guard let span = compactSpan(word, hay) else { return nil }
+    guard fuzzy, let span = compactSpan(word, hay) else { return nil }
     return 500 - (span - word.count) * 10
 }
 

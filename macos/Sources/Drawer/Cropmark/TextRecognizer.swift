@@ -52,7 +52,9 @@ enum TextRecognizer {
     private static func words(in image: CGImage, languages: [String]) -> [(word: RowSplitter.Word, top: CGFloat, bottom: CGFloat)] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = true
+        // No language correction: table cells are mostly IDs, hashes and amounts, which it
+        // "corrects" toward dictionary words. (Copy Text keeps it, for sentences.)
+        request.usesLanguageCorrection = false
         request.recognitionLanguages = languages
         try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
         let w = CGFloat(image.width), h = CGFloat(image.height)

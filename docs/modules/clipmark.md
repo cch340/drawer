@@ -38,12 +38,14 @@ SQLite through the system `libsqlite3` (`linkerSettings` in `Package.swift`), wr
 ## Search (`ClipSearch`, `ClipModel`)
 
 - `ClipQuery(parsing:)` splits the words from the filters: `is:pinned`, `type:text|image|file|link|email|color|path`, `app:<name>`.
-- `score` matches each word anywhere (`wordScore`), or its letters in order (`compactSpan`, so `gcm` finds "git commit -m"), and favours matches at word starts. `searchClips` sorts by score, keeping the history's order for ties.
+- `score` matches each word anywhere (`wordScore`: 1000, +300 at the very start, +200 at a word's start, minus its position up to 200), and favours matches at word starts. With `ClipQuery.fuzzy` it also matches a word's letters in order within 3 × its length + 2 characters (`compactSpan`, so `gcm` finds "git commit -m"; 500 minus 10 per extra character). Words also match the app's name at half the score. `searchClips` sorts by score, keeping the history's order for ties.
+- Fuzzy matching follows Settings › Clipmark › Fuzzy search (`ClipmarkSettings.fuzzySearch`, key `clipmark.fuzzySearch`), **off by default**: with hashes, IDs and amounts, a few digits in order turn up in almost any long text. The popup model gets it in `reload()`. (Windows always matches fuzzily.)
 - `TextKind` says what a text clip looks like (link, email, color, path; Mac paths start with `/` or `~/`). The filters and row icons use it.
 
 ## The popup (`ClipmarkPopup.swift`)
 
 - `ClipmarkPopupModel` holds the clips, the query, the filter (`ClipFilter`: All, Text, Images, Files, Links, Pinned, then one per collection), the selection and the groups (Pinned, Today, Yesterday, Earlier while nothing is typed). `key(_:)` handles the keys and turns them into a `PopupAction` for the controller.
+- The search box has the focus when the popup opens. `focusSearch(in:)` makes SwiftUI's text field (an `NSTextField`) first responder once the panel is key, and again 50 ms later, because SwiftUI only makes that view during its first layout (`@FocusState` alone doesn't reach a panel that isn't key yet). The harness prints `FOCUS key _SystemTextFieldFieldEditor` when it worked.
 - `ClipmarkPopupView` (600 × 680 pt): search field, filter chips, the list (`ClipRow`, with ⌘1–⌘9 keycaps on the first rows), and a preview card (`ClipPreview`) for the selected clip.
 - The window is a `ClipmarkPanel`: a borderless, non-activating `NSPanel` at `.popUpMenu` level that can become key without activating Drawer, so the app you were in stays frontmost and gets the paste. It closes when it loses key status (a click elsewhere). Its background is an `NSVisualEffectView` (`.popover`, `state = .active`: an inactive material turns flat gray because Drawer isn't the active app), masked to 16 pt corners.
 - It opens a little above the middle of the visible frame of the screen under the pointer. `sharingType = .none` while hide-from-captures is on, so screenshots and screen sharing show nothing there.
@@ -66,7 +68,7 @@ SQLite through the system `libsqlite3` (`linkerSettings` in `Package.swift`), wr
 
 1. `write` puts the clip on the general pasteboard with Clipmark's own marker type, so the watcher doesn't keep it again. Formatted text carries its HTML/RTF unless plain was asked for; files go as file URLs, or their paths as text when plain. Collection rows follow `rowsAs` (image, text or both), and a long thin row image is padded to at most 19 : 1 (`photoShaped`) so chat apps send it as a photo.
 2. `lastChangeCount` is updated and the clip is `touch`ed (it moves up).
-3. The popup closes, and 60 ms later Drawer posts ⌘V with `CGEvent` at the HID tap. That needs **Accessibility** (`CGPreflightPostEventAccess`). Without it, a toast says to press ⌘V, and the system prompt is asked for once (`askedForPostEventAccess`).
+3. The popup closes, and 60 ms later Drawer posts ⌘V with `CGEvent` at the HID tap. That needs **Accessibility** (`CGPreflightPostEventAccess`). Without it, a toast says to press ⌘V, and `CGRequestPostEventAccess` is called every time: macOS prompts the first time, and later it puts this build's signature in the Accessibility list (a grant for an older signature, such as the old Cropmark.app, doesn't cover it; `tccutil reset Accessibility local.cropmark` clears one).
 
 ## Collections
 
@@ -99,6 +101,7 @@ Rows from Split Rows are clips with a `collection` and a `position`. Each is an 
 | `paused` | `false` (Settings shows it inverted as "Keep clipboard history") |
 | `hideFromCapture` | `true` |
 | `ignoredApps` | 1Password, Bitwarden, KeePassXC, Dashlane, LastPass, Passwords, Keychain Access |
+| `fuzzySearch` | `false` (Search also matches letters in order) |
 | `rowsAs` | `image` (what pasting a collection row puts on the clipboard: Settings › Clipmark › Table rows) |
 
 The Settings tab is `ClipmarkSettingsView` in `SettingsWindow.swift` (see [Settings and shortcuts](settings-and-shortcuts.md)).

@@ -252,6 +252,14 @@ private struct ClipmarkSettingsView: View {
                     }
                 }
                 .tint(Brand.accent)
+                Toggle(isOn: $settings.fuzzySearch) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Fuzzy search")
+                        Text("Also find a word's letters in order: “gcm” finds “git commit -m”. Off, a search finds only the words as typed, which suits IDs, hashes and amounts.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                .tint(Brand.accent)
                 Picker("Clips to keep", selection: $settings.maxClips) {
                     ForEach(ClipmarkSettings.maxClipsChoices, id: \.self) { Text("\($0)").tag($0) }
                 }
