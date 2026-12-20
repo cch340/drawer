@@ -1,5 +1,6 @@
-//! Drawer's tray icon and menu: each tool's items (Cropmark's captures, Clipmark's history),
-//! then Settings, About and Quit. The menu is built again whenever a tool's items change.
+//! Drawer's tray icon and menu: each tool's items (Cropmark's captures, Clipmark's history,
+//! Typemark's snippets), then Settings, About and Quit. The menu is built again whenever a
+//! tool's items change.
 
 use crate::host::Tools;
 use std::collections::HashMap;
@@ -66,6 +67,12 @@ fn build_menu(tools: &mut Tools) -> (Menu, HashMap<MenuId, TrayAction>) {
         let _ = menu.append(&PredefinedMenuItem::separator());
     } else {
         tools.clipmark.append_menu(&Menu::new());
+    }
+    if tools.typemark.enabled() {
+        tools.typemark.append_menu(&menu);
+        let _ = menu.append(&PredefinedMenuItem::separator());
+    } else {
+        tools.typemark.append_menu(&Menu::new());
     }
     let mut actions = HashMap::new();
     for (text, action) in [("Settings…", TrayAction::Settings), ("About Drawer", TrayAction::About), ("Quit Drawer", TrayAction::Quit)] {

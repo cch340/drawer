@@ -10,12 +10,14 @@ pub struct LocalTime {
     pub hour: u16,
     pub minute: u16,
     pub second: u16,
+    /// 0 is Sunday.
+    pub weekday: u16,
 }
 
 impl LocalTime {
     pub fn now() -> LocalTime {
         let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-        LocalTime { year: t.wYear, month: t.wMonth, day: t.wDay, hour: t.wHour, minute: t.wMinute, second: t.wSecond }
+        LocalTime { year: t.wYear, month: t.wMonth, day: t.wDay, hour: t.wHour, minute: t.wMinute, second: t.wSecond, weekday: t.wDayOfWeek }
     }
 }
 

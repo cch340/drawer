@@ -8,6 +8,7 @@ pub mod drag;
 pub mod dwm;
 pub mod exclude;
 pub mod files;
+pub mod focus;
 pub mod grab;
 pub mod hotkeys;
 pub mod input;
@@ -18,6 +19,7 @@ pub mod protect;
 pub mod registry;
 pub mod scheduler;
 pub mod shortcut;
+pub mod typing;
 pub mod winkeys;
 
 #[cfg(test)]

@@ -15,7 +15,7 @@ mod tests {
 
     #[test]
     fn file_name_format() {
-        let t = LocalTime { year: 2026, month: 11, day: 30, hour: 21, minute: 5, second: 9 };
+        let t = LocalTime { year: 2026, month: 11, day: 30, hour: 21, minute: 5, second: 9, weekday: 1 };
         assert_eq!(screenshot_file_name(&t), "Screenshot 2026-11-30 at 21.05.09.png");
     }
 }

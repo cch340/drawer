@@ -7,11 +7,13 @@ use winit::window::WindowId;
 
 pub use clipmark::events::ClipEvent;
 pub use cropmark::app::events::AppEvent;
+pub use typemark::events::TypeEvent;
 
 #[derive(Debug)]
 pub enum DrawerEvent {
     Cropmark(AppEvent),
     Clipmark(ClipEvent),
+    Typemark(TypeEvent),
     Shell(ShellEvent),
 }
 

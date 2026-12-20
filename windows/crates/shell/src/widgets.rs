@@ -336,6 +336,8 @@ pub mod glyph {
     pub const PIN: char = '\u{E718}';
     pub const WARNING: char = '\u{E7BA}';
     pub const CHECK: char = '\u{E73E}';
+    pub const ADD: char = '\u{E710}';
+    pub const FONT: char = '\u{E8D2}';
 }
 
 #[cfg(test)]
