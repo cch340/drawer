@@ -1,8 +1,9 @@
 //! Finding clips: what the user types in the popup's search box.
 //!
-//! Words are matched fuzzily against a clip's text and its app (all must match): a word that
-//! appears as-is ranks highest, especially at the start of a word; otherwise its letters in
-//! order (`gtcm` finds "git commit"). Filters narrow the list first:
+//! Words are matched against a clip's text and its app (all must match), as typed, ranked
+//! higher at the start of a word. With [`Query::fuzzy`] (Settings › Clipmark › Fuzzy search, off
+//! by default) a word's letters in order match too, below matches as typed (`gtcm` finds
+//! "git commit"). Filters narrow the list first:
 //! - `is:pinned`
 //! - `type:text|image|file|link|email|color|path`
 //! - `app:<name>`, matching the start of the app's file name (`app:code` → Code.exe)
@@ -17,6 +18,8 @@ pub struct Query {
     pub kind: Option<String>,
     /// An `app:` value (lowercase).
     pub app: Option<String>,
+    /// Words also match by their letters in order. Never typed: the popup sets it from Settings.
+    pub fuzzy: bool,
 }
 
 impl Query {
@@ -74,7 +77,7 @@ impl Query {
         let source = clip.source.to_lowercase();
         let mut total = 0;
         for word in &self.words {
-            let best = word_score(word, &text).max(word_score(word, &source).map(|s| s / 2));
+            let best = word_score(word, &text, self.fuzzy).max(word_score(word, &source, self.fuzzy).map(|s| s / 2));
             total += best?;
         }
         Some(total)
@@ -82,14 +85,18 @@ impl Query {
 }
 
 /// `word` in `hay`: as-is (more at the start of a word, most at the very start), or failing
-/// that its letters in order within a short stretch (see [`compact_span`]), tighter first.
-fn word_score(word: &str, hay: &str) -> Option<i64> {
+/// that, when `fuzzy`, its letters in order within a short stretch (see [`compact_span`]),
+/// tighter first.
+fn word_score(word: &str, hay: &str, fuzzy: bool) -> Option<i64> {
     if word.is_empty() {
         return Some(0);
     }
     if let Some(at) = hay.find(word) {
         let starts_word = at == 0 || !hay[..at].chars().next_back().is_some_and(char::is_alphanumeric);
         return Some(1000 + if at == 0 { 300 } else if starts_word { 200 } else { 0 } - (at.min(200) as i64));
+    }
+    if !fuzzy {
+        return None;
     }
     let word: Vec<char> = word.chars().collect();
     let span = compact_span(&word, hay)?;
@@ -141,19 +148,26 @@ pub fn search(clips: &[Clip], query: &Query) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::Settings;
 
     fn clip(id: i64, kind: Kind, text: &str, source: &str, pinned: bool) -> Clip {
         Clip { id, kind, text: text.into(), width: 0, height: 0, source: source.into(), created: 0, used: 0, uses: 0, pinned, formatted: false, collection: None, position: 0 }
     }
 
+    /// What a search finds with Fuzzy search on.
     fn texts(clips: &[Clip], q: &str) -> Vec<String> {
+        search(clips, &Query { fuzzy: true, ..Query::parse(q) }).into_iter().map(|i| clips[i].text.clone()).collect()
+    }
+
+    /// What a search finds with Fuzzy search off (the default).
+    fn texts_as_typed(clips: &[Clip], q: &str) -> Vec<String> {
         search(clips, &Query::parse(q)).into_iter().map(|i| clips[i].text.clone()).collect()
     }
 
     #[test]
     fn parses_filters_and_words() {
         let q = Query::parse("  Is:Pinned type:Links app:Code hello WORLD ");
-        assert_eq!(q, Query { words: vec!["hello".into(), "world".into()], pinned_only: true, kind: Some("link".into()), app: Some("code".into()) });
+        assert_eq!(q, Query { words: vec!["hello".into(), "world".into()], pinned_only: true, kind: Some("link".into()), app: Some("code".into()), fuzzy: false });
         assert!(Query::parse("   ").is_empty());
         assert_eq!(Query::parse("type:").words, ["type:"], "an empty filter is a word");
     }
@@ -179,7 +193,23 @@ mod tests {
         assert_eq!(compact_span(&['g', 't', 'c', 'm'], "git commit -m"), Some(7));
         assert_eq!(compact_span(&['a', 'b'], "a........ab"), Some(2), "the tightest stretch wins");
         let long = format!("t{}he", " ".repeat(5000));
-        assert_eq!(word_score("the", &long), None);
+        assert_eq!(word_score("the", &long, true), None);
+    }
+
+    #[test]
+    fn without_fuzzy_only_words_as_typed_match() {
+        let clips = [
+            clip(1, Kind::Text, "git commit -m", "", false),
+            clip(2, Kind::Text, "tx 0x9f3a2b7c", "", false),
+            clip(3, Kind::Text, "Ünïcode Straße", "", false),
+        ];
+        assert!(texts_as_typed(&clips, "gcm").is_empty(), "letters in order don't match");
+        assert!(texts_as_typed(&clips, "9327").is_empty(), "digits scattered in a hash don't match");
+        assert_eq!(texts(&clips, "9327"), ["tx 0x9f3a2b7c"], "they do with fuzzy on");
+        assert_eq!(texts_as_typed(&clips, "commit"), ["git commit -m"]);
+        assert_eq!(texts_as_typed(&clips, "3a2b"), ["tx 0x9f3a2b7c"]);
+        assert_eq!(texts_as_typed(&clips, "straße"), ["Ünïcode Straße"]);
+        assert!(!Settings::default().fuzzy_search, "off by default, as on the Mac");
     }
 
     #[test]

@@ -115,7 +115,7 @@ Each tool keeps its own file: `%APPDATA%\Drawer\settings.json` (which tools are 
 - **General:** open at login (a `Drawer` value under `HKCU\...\Run`), and which tools are on. A tool that's off has no shortcuts or menu items, and Clipmark stops watching the clipboard; settings and history are kept.
 - **Appearance:** light, dark, or Windows' setting (the default), and one accent color for every tool: a choice of ten, or Windows' own accent color (magenta by default). Open windows change at once. The editor's annotation colors don't change.
 - **Cropmark:** what happens after a capture (open the editor, copy, save, copy and save, or pin), shutter sound, whether Copy closes the editor, and the save folder (default `Pictures\Screenshots`).
-- **Clipmark:** keep history (off pauses it), hide from screenshots and screen sharing (on by default), how many clips to keep, Clear History, and the apps whose copies are never kept.
+- **Clipmark:** keep history (off pauses it), hide from screenshots and screen sharing (on by default), fuzzy search (off by default), how many clips to keep, Clear History, and the apps whose copies are never kept.
 - **Shortcuts:** record your own, for both tools. A combination given to one row is taken from any other row, in either tool. A row shows a warning if another app or Windows already owns the combination, or if it's Print Screen while Windows' own Print Screen capture is on.
 - **About:** icon, name, version.
 

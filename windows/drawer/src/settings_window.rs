@@ -358,6 +358,15 @@ impl SettingsWindow {
                 Some("Others see a blank area where the history is (Teams, Zoom, recordings). You still see it."),
                 |ui| switch(ui, hide, accent()),
             );
+            divider(ui);
+            let fuzzy = &mut clipmark.settings_mut().fuzzy_search;
+            setting_row(
+                ui,
+                Some(glyph::SEARCH),
+                "Fuzzy search",
+                Some("Letters in order match too: gcm finds \"git commit -m\". Off finds only words as typed, which suits IDs, hashes and amounts."),
+                |ui| switch(ui, fuzzy, accent()),
+            );
         });
         section(ui, "History");
         let unpinned = clipmark.unpinned_clips();
