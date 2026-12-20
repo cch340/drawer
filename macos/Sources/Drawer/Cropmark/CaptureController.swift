@@ -233,13 +233,16 @@ final class CaptureController {
     private func ensurePermission() -> Bool {
         if ScreenCapturer.hasPermission { return true }
 
+        // Ask macOS every time. The first time it shows its own prompt; after that it shows
+        // nothing, but it puts this build (its current signature) in the list in System Settings.
+        // Without this, a grant recorded for an earlier signature (Cropmark.app, a downloaded
+        // build) stays in the list, switching it on doesn't cover this build, and the app never
+        // appears to be allowed.
         let askedKey = "askedForScreenRecording"
-        if !UserDefaults.standard.bool(forKey: askedKey) {
-            // First time: macOS shows its own prompt and adds the app to the list in System Settings.
-            UserDefaults.standard.set(true, forKey: askedKey)
-            CGRequestScreenCaptureAccess()
-            return false
-        }
+        let firstTime = !UserDefaults.standard.bool(forKey: askedKey)
+        UserDefaults.standard.set(true, forKey: askedKey)
+        CGRequestScreenCaptureAccess()
+        if firstTime { return false }
 
         NSApp.activate()
         let alert = NSAlert()
@@ -247,7 +250,7 @@ final class CaptureController {
         alert.informativeText = """
             Turn on Drawer in System Settings → Privacy & Security → Screen & System Audio Recording.
 
-            Then quit and reopen Drawer.
+            Then quit and reopen Drawer. If it's already on and this keeps appearing, remove Drawer (and any Cropmark) from that list with the − button, then try again.
             """
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Cancel")

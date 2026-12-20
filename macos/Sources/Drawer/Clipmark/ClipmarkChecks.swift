@@ -112,6 +112,12 @@ enum ClipmarkChecks {
         eq(searchClips(mixed, ClipQuery(parsing: "type:files")), [3])
         eq(searchClips(mixed, ClipQuery(parsing: "type:text")), [0, 1, 4])
         eq(searchClips(mixed, ClipQuery(parsing: "")), [0, 1, 2, 3, 4], "no query: everything, in order")
+        // Fuzzy search off (the default setting): only words as typed.
+        let hashes = [clip(0, .text, "A9-731 shipped 16 Dec, 3 parcels, 6 kg"), clip(1, .text, "0x8df8e4...b963a6"), clip(2, .text, "git commit -m fix")]
+        eq(searchClips(hashes, ClipQuery(parsing: "963a6", fuzzy: false)), [1], "fuzzy off: only the exact match")
+        eq(searchClips(hashes, ClipQuery(parsing: "963a6", fuzzy: true)).first, 1, "fuzzy on: the exact match first")
+        eq(searchClips(hashes, ClipQuery(parsing: "gcm", fuzzy: false)), [], "fuzzy off: letters in order don't match")
+        eq(searchClips(hashes, ClipQuery(parsing: "gcm", fuzzy: true)), [2], "fuzzy on: letters in order match")
 
         let world = [clip(1, .text, "你好，世界"), clip(2, .text, "Ünïcode Straße")]
         eq(texts(world, "世界"), ["你好，世界"])

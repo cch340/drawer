@@ -42,8 +42,8 @@ Runs `TextRecognizer`. If any barcodes or QR codes were found, it copies those. 
 ### Permission
 
 Screen Recording permission is checked with `CGPreflightScreenCaptureAccess`.
-- **The first time ever** (UserDefaults key `askedForScreenRecording`), it calls `CGRequestScreenCaptureAccess`, which shows macOS's own prompt and adds Drawer to the list in System Settings.
-- **After that**, it shows an alert that can open the Screen Recording pane.
+- Whenever it's missing, it calls `CGRequestScreenCaptureAccess`. The first time ever (UserDefaults key `askedForScreenRecording`) macOS shows its own prompt and that's all.
+- **After that**, the call shows nothing but records this build's signature in the list in System Settings, and Drawer shows an alert that can open the Screen Recording pane. (Calling it only the first time broke the move from Cropmark: the old grant was for another signature, the flag was already set, so the new build never got into the list and switching the old entry on didn't help. `tccutil reset ScreenCapture local.cropmark` clears a stale entry.)
 
 macOS usually only applies a newly granted permission after the app restarts. The permission is tied to the app's code signature, so see the signing notes in [Tooling](tooling.md).
 

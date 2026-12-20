@@ -278,6 +278,20 @@ struct RowBatch: @unchecked Sendable {
     var into: Int64?
 }
 
+/// The words each band read, filled in from several threads at once.
+private final class WordsFound: @unchecked Sendable {
+    private var bands: [[(word: RowSplitter.Word, top: CGFloat, bottom: CGFloat)]]
+    private let lock = NSLock()
+
+    init(count: Int) { bands = Array(repeating: [], count: count) }
+
+    func set(_ i: Int, _ words: [(word: RowSplitter.Word, top: CGFloat, bottom: CGFloat)]) {
+        lock.withLock { bands[i] = words }
+    }
+
+    var all: [(word: RowSplitter.Word, top: CGFloat, bottom: CGFloat)] { lock.withLock { bands.flatMap { $0 } } }
+}
+
 /// What it takes to make the rows, off the main thread (everything but the editor's state).
 struct SplitJob: @unchecked Sendable {
     let image: CGImage
@@ -295,15 +309,43 @@ struct SplitJob: @unchecked Sendable {
 
     var rowCount: Int { Self.rowCount(cuts: cuts, height: image.height, header: header) }
 
-    /// Cuts the rows and gives each the text `read` finds in it. `read` reads the words of the
-    /// whole plain image at once (`TextRecognizer.words`, or a stand-in for the checks), each
-    /// with its vertical extent in pixels from the top; a word belongs to the row its middle is in.
-    func run(read: (CGImage) -> [(word: RowSplitter.Word, top: CGFloat, bottom: CGFloat)]) -> RowBatch {
+    /// The tallest band of rows read in one OCR pass, in pixels. Vision reads a big image at a
+    /// reduced size, so one pass over a long table blurs small text (hashes, IDs) into
+    /// misreadings; bands of rows keep it at full resolution. A taller row is a band of its own.
+    static let bandHeight = 600
+
+    /// Consecutive rows grouped into bands of at most `bandHeight` pixels.
+    static func bands(_ strips: [(top: Int, bottom: Int)]) -> [(top: Int, bottom: Int)] {
+        var out: [(top: Int, bottom: Int)] = []
+        for strip in strips {
+            if let last = out.last, strip.bottom - last.top <= bandHeight {
+                out[out.count - 1].bottom = strip.bottom
+            } else {
+                out.append(strip)
+            }
+        }
+        return out
+    }
+
+    /// Cuts the rows and gives each the text `read` finds in it. `read` reads the words of one
+    /// band of rows (`TextRecognizer.words`, or a stand-in for the checks), each with its
+    /// vertical extent in pixels from the band's top; bands are read in parallel. A word belongs
+    /// to the row its middle is in.
+    func run(read: @Sendable (CGImage) -> [(word: RowSplitter.Word, top: CGFloat, bottom: CGFloat)]) -> RowBatch {
         let strips = RowSplitter.rows(cuts, height: image.height)
         let first = header == .row ? nil : strips.first
         let repeated = header == .repeat ? first : nil
         let gap = max(CGFloat(image.width) * 0.02, 16)
-        let words = read(plain)
+        let bands = Self.bands(Array(strips.dropFirst(first == nil ? 0 : 1)))
+        let found = WordsFound(count: bands.count)
+        let plain = plain
+        DispatchQueue.concurrentPerform(iterations: bands.count) { i in
+            let band = bands[i]
+            guard let crop = plain.cropping(to: CGRect(x: 0, y: band.top, width: plain.width, height: band.bottom - band.top)) else { return }
+            let offset = CGFloat(band.top)
+            found.set(i, read(crop).map { ($0.word, $0.top + offset, $0.bottom + offset) })
+        }
+        let words = found.all
         let rows: [(image: CGImage, text: String)] = strips.dropFirst(first == nil ? 0 : 1).compactMap { strip in
             guard let picture = RowSplitter.rowImage(image, strip, header: repeated) else { return nil }
             let mine = words.filter {

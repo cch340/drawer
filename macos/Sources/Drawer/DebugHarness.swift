@@ -437,6 +437,8 @@ enum DebugHarness {
         for window in NSApp.windows where window.isVisible {
             let f = window.frame
             print("WINDOW \(Int(f.minX)),\(Int(primaryHeight - f.maxY)),\(Int(f.width)),\(Int(f.height)) \(type(of: window)) \"\(window.title)\" ID \(window.windowNumber)")
+            // A text field being typed in shows as its field editor (an NSTextView).
+            print("FOCUS \(window.isKeyWindow ? "key" : "not key") \(window.firstResponder.map { String(describing: type(of: $0)) } ?? "none")")
         }
         print("POLICY \(NSApp.activationPolicy() == .regular ? "regular (Dock + Cmd-Tab)" : "accessory (menu bar only)")")
         let mouse = NSEvent.mouseLocation

@@ -237,12 +237,13 @@ extension FullPageCapture {
     /// Accessibility permission. Asks for it the first time; after that, explains where to turn it on.
     static func ensurePermission() -> Bool {
         if CGPreflightPostEventAccess() { return true }
+        // Ask every time (see ClipmarkController.askForPostEventAccess): the first time macOS
+        // prompts; later it only puts this build in the list in System Settings.
         let askedKey = "askedForPostEventAccess"
-        if !UserDefaults.standard.bool(forKey: askedKey) {
-            UserDefaults.standard.set(true, forKey: askedKey)
-            if CGRequestPostEventAccess() { return true }
-            return false
-        }
+        let firstTime = !UserDefaults.standard.bool(forKey: askedKey)
+        UserDefaults.standard.set(true, forKey: askedKey)
+        if CGRequestPostEventAccess() { return true }
+        if firstTime { return false }
         NSApp.activate()
         let alert = NSAlert()
         alert.messageText = "Accessibility permission needed"

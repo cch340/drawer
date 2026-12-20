@@ -25,6 +25,7 @@ enum SplitChecks {
         text()
         jobs()
         realTable()
+        hashTable()
         print("RESULT: \(failures == 0 ? "all \(count) checks pass" : "\(failures) of \(count) checks fail")")
         return failures == 0
     }
@@ -151,7 +152,7 @@ enum SplitChecks {
     }
 
     /// A stand-in for OCR: an "x" in the middle of every 30 px row.
-    private static func xInEveryRow(_ image: CGImage) -> [(word: RowSplitter.Word, top: CGFloat, bottom: CGFloat)] {
+    nonisolated private static func xInEveryRow(_ image: CGImage) -> [(word: RowSplitter.Word, top: CGFloat, bottom: CGFloat)] {
         stride(from: 0, to: image.height - 1, by: 30).map { (RowSplitter.Word(left: 10, right: 40, text: "x"), CGFloat($0 + 10), CGFloat($0 + 20)) }
     }
 
@@ -222,6 +223,58 @@ enum SplitChecks {
         }
         NSGraphicsContext.restoreGraphicsState()
         return ctx.makeImage()!
+    }
+
+    /// A long table like a block explorer's: `rows` rows 90 px tall, each a truncated hash
+    /// ("0x8df8e4...b963a6"), a date, a block number and an amount, in 26 px type, 2000 px wide.
+    /// Returns the image and each row's hash ending.
+    static func hashTable(rows: Int = 80) -> (image: CGImage, endings: [String]) {
+        var generator = SystemRandomNumberGenerator()
+        let hex = Array("0123456789abcdef")
+        func hexes(_ n: Int) -> String { String((0..<n).map { _ in hex[Int.random(in: 0..<16, using: &generator)] }) }
+        let rowH = 90, w = 2000, h = rowH * rows + 1
+        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.translateBy(x: 0, y: CGFloat(h))
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.setFillColor(CGColor(srgbRed: 0.08, green: 0.08, blue: 0.09, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.setFillColor(CGColor(srgbRed: 0.2, green: 0.2, blue: 0.22, alpha: 1))
+        for r in 0...rows { ctx.fill(CGRect(x: 0, y: r * rowH, width: w, height: 1)) }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+        let font: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 26, weight: .medium), .foregroundColor: NSColor.white]
+        let dim: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 26), .foregroundColor: NSColor.gray]
+        var endings: [String] = []
+        for r in 0..<rows {
+            let ending = hexes(6)
+            endings.append(ending)
+            let y = CGFloat(r * rowH) + 28
+            NSAttributedString(string: "0x\(hexes(6))...\(ending)", attributes: font).draw(at: NSPoint(x: 20, y: y))
+            NSAttributedString(string: "2026/12/15 18:\(10 + r % 50):53", attributes: dim).draw(at: NSPoint(x: 420, y: y))
+            NSAttributedString(string: "\(33794845 - r * 7)", attributes: font).draw(at: NSPoint(x: 800, y: y))
+            NSAttributedString(string: "0.000\(70128 + r)", attributes: dim).draw(at: NSPoint(x: 1700, y: y))
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        return (ctx.makeImage()!, endings)
+    }
+
+    /// Every hash in a long table is read, so a search for its ending finds the row.
+    private static func hashTable() {
+        let (image, endings) = hashTable()
+        let model = SplitModel(image: image, plain: image, name: "Hashes", collections: [])
+        eq(model.rowCount, endings.count, "the long table's rows")
+        let started = Date()
+        let banded = model.job().run(read: TextRecognizer.words(in:))
+        let seconds = Date().timeIntervalSince(started)
+        let found = zip(banded.rows, endings).filter { $0.0.text.lowercased().contains($0.1) }.count
+        // The old way, one pass over the whole image, for comparison (not a check).
+        let whole = TextRecognizer.words(in: image)
+        let wholeFound = RowSplitter.rows(model.cuts, height: image.height).enumerated().filter { i, strip in
+            i < endings.count && whole.contains { ($0.top + $0.bottom) / 2 >= CGFloat(strip.top) && ($0.top + $0.bottom) / 2 < CGFloat(strip.bottom) && $0.word.text.lowercased().contains(endings[i]) }
+        }.count
+        print(String(format: "INFO long table: %d of %d hash endings read in bands (%.1f s); one pass over the whole image read %d", found, endings.count, seconds, wholeFound))
+        check(found >= endings.count - 1, "hash endings read in a long table: \(found) of \(endings.count)")
     }
 
     private static func realTable() {
