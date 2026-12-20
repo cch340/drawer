@@ -21,6 +21,17 @@ pub struct Shared {
     pub settings: Settings,
     /// Windows' date and time formats, for previews.
     pub formats: Formats,
+    /// Sentences typed again and again, offered as snippets (memory only).
+    pub suggestions: Vec<Suggestion>,
+    /// Suggestions dismissed or made into snippets, not offered again until Drawer restarts.
+    pub dismissed: std::collections::HashSet<String>,
+}
+
+/// A sentence typed again and again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Suggestion {
+    pub text: String,
+    pub count: u32,
 }
 
 /// What a window's content can reach.

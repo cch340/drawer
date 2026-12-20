@@ -156,6 +156,8 @@ pub struct Popup {
     dark: bool,
     /// The collections (id, name, rows), as of this frame.
     collections: Vec<(i64, String, usize)>,
+    /// Save as snippet is offered (Typemark is on).
+    snippets: bool,
     /// The selected image, larger than its thumbnail, for the preview pane.
     previews: HashMap<i64, Option<TextureHandle>>,
     /// Text being edited: the clip's id and the text so far.
@@ -188,6 +190,7 @@ impl Popup {
             thumbs: HashMap::new(),
             dark: drawer_shell::theme::dark_mode(),
             collections: Vec::new(),
+            snippets: false,
             previews: HashMap::new(),
             editing: None,
             focus_editor: false,
@@ -520,6 +523,7 @@ impl UiWindow<Clipmark> for Popup {
         let ctx = ui.ctx().clone();
         self.dark = ui.visuals().dark_mode;
         self.collections = app.shared.collections.iter().map(|c| (c.id, c.name.clone(), c.rows)).collect();
+        self.snippets = app.shared.snippets;
         if let Filter::Collection(id) = self.filter
             && !self.collections.iter().any(|(c, _, _)| *c == id)
         {
@@ -992,6 +996,9 @@ impl Popup {
             if button(ui, Some(glyph::EDIT), "Edit").on_hover_text(tip).clicked() {
                 self.start_edit(clip, events);
             }
+        }
+        if self.snippets && clip.kind == Kind::Text && has_text && button(ui, None, "Save as snippet").on_hover_text("Make a Typemark snippet of this text").clicked() {
+            events.push(ClipEvent::SaveAsSnippet(clip.id));
         }
         if clip.collection.is_none() {
             let label = if clip.pinned { "Unpin" } else { "Pin" };

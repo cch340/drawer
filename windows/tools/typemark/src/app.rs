@@ -5,17 +5,23 @@
 //! - `Expand` checks the focus is still there and isn't a password field, deletes the
 //!   abbreviation with Backspace and types the text. Text with line breaks, or long text, is
 //!   pasted instead (Enter would send a chat message), and the clipboard is put back after.
+//! - A snippet with blanks (`{ask:…}`) opens the fill-in form first (`form`). Its answer
+//!   gives the focus back to the app it was typed in, and the text goes in a moment later
+//!   (`FinishFill`), once that app has the focus.
 //!
 //! Typemark runs inside Drawer: Drawer owns the event loop, the tray icon (Typemark adds its
 //! items, `append_menu`) and the Settings window, and passes Typemark its events.
 
 use crate::engine::{self, Rules};
 use crate::events::{Pending, TypeEvent};
+use crate::form::{FillForm, WIDTH as FORM_WIDTH, estimated_height};
 use crate::host::{GpuPool, Host, Shared, WindowKind, WindowSpec, new_host};
-use crate::library::Library;
+use crate::library::{Library, Snippet};
 use crate::manager::{MIN_SIZE as MANAGER_MIN, SIZE as MANAGER_SIZE, SnippetsWindow};
 use crate::matcher::{apply_case, entries};
-use crate::render::{Formats, render};
+use crate::render::{Formats, fields, render};
+use crate::search::{SIZE as SEARCH_SIZE, SearchPopup};
+use crate::rich;
 use crate::settings::Settings;
 use crate::tray::TrayAction;
 use drawer_shell::{PixelRect, Proxy};
@@ -47,11 +53,32 @@ const VK_BACK: u16 = 0x08;
 const VK_LEFT: u16 = 0x25;
 const VK_RETURN: u16 = 0x0D;
 const VK_TAB: u16 = 0x09;
+/// How long the app the abbreviation was typed in gets to take the focus back from the
+/// fill-in form before the text is typed.
+const REFOCUS_AFTER: Duration = Duration::from_millis(150);
+/// The group Clipmark's Save as snippet adds to.
+const FROM_CLIPMARK: &str = "From Clipmark";
+
+/// A snippet with blanks, waiting for the fill-in form and then for its app to have the focus
+/// again.
+struct Fill {
+    /// The form, while it's open.
+    window: Option<WindowId>,
+    pending: Pending,
+    /// The snippet's abbreviation, for the log.
+    name: String,
+    /// Its text with the snippets it puts in written out.
+    text: String,
+    formatted: bool,
+    /// What the form said: the values, or `None` to leave the abbreviation as typed.
+    values: Option<HashMap<String, String>>,
+}
 
 /// The shortcuts Typemark registers.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TypeKey {
     Pause,
+    Search,
 }
 
 pub struct App {
@@ -80,6 +107,11 @@ pub struct App {
     /// What was on the clipboard before a snippet was pasted.
     saved_clipboard: Option<clipboard::Snapshot>,
     pub(crate) manager: Option<WindowId>,
+    fill: Option<Fill>,
+    /// How often each finished sentence was typed (suggestions on; memory only).
+    phrases: HashMap<String, u32>,
+    /// The search popup, while it's open, and the window that was in front (an HWND).
+    search: Option<(WindowId, isize)>,
     started: bool,
     /// False for the harness: no keyboard watching, shortcut or saving.
     live: bool,
@@ -91,6 +123,10 @@ pub struct App {
     pub(crate) quit_at: Option<Instant>,
     /// Harness: open the Snippets window at start, at this rect, with this snippet chosen.
     pub(crate) open_at_start: Option<(PixelRect, Option<String>)>,
+    /// Harness: open the fill-in form for this snippet (its abbreviation) at start, here.
+    pub(crate) form_at_start: Option<(PixelRect, String)>,
+    /// Harness: open the search popup at start, here.
+    pub(crate) search_at_start: Option<PixelRect>,
     /// Harness: save an image of the Snippets window here, once it's shown.
     pub(crate) grab_to: Option<PathBuf>,
     grab_at: Option<Instant>,
@@ -116,7 +152,7 @@ impl App {
             saved_library: library.clone(),
             seen_library: library.clone(),
             library_changed: None,
-            shared: Shared { library, settings, formats: if live { Formats::from_windows() } else { Formats::default() } },
+            shared: Shared { library, settings, formats: if live { Formats::from_windows() } else { Formats::default() }, suggestions: Vec::new(), dismissed: Default::default() },
             settings_path,
             library_path,
             events: Vec::new(),
@@ -129,6 +165,9 @@ impl App {
             watch_error: None,
             saved_clipboard: None,
             manager: None,
+            fill: None,
+            phrases: HashMap::new(),
+            search: None,
             started: false,
             live,
             enabled: true,
@@ -137,6 +176,8 @@ impl App {
             requests: Vec::new(),
             quit_at: None,
             open_at_start: None,
+            form_at_start: None,
+            search_at_start: None,
             grab_to: None,
             grab_at: None,
             report_window: false,
@@ -238,6 +279,31 @@ impl App {
         self.open_manager(el, None, None);
     }
 
+    /// Makes a snippet of `text` (Clipmark's Save as snippet) in the group "From Clipmark",
+    /// and opens it in the Snippets window to give it an abbreviation. Braces in the text are
+    /// doubled, so it types exactly as it was copied.
+    pub fn new_snippet_from(&mut self, el: &ActiveEventLoop, text: &str) {
+        if !self.enabled {
+            return;
+        }
+        let library = &mut self.shared.library;
+        let group = match library.groups.iter().find(|g| g.name == FROM_CLIPMARK) {
+            Some(g) => g.id,
+            None => library.add_group(FROM_CLIPMARK),
+        };
+        let id = library.add_snippet(group);
+        if let Some(s) = library.snippet_mut(id) {
+            s.text = text.replace('{', "{{").replace('}', "}}");
+        }
+        self.open_manager(el, None, None);
+        if let Some(window) = self.manager
+            && let Some(content) = self.host.content_mut::<SnippetsWindow>(window)
+        {
+            content.edit_new(id);
+            self.host.request_repaint(window);
+        }
+    }
+
     // ---- inside ----
 
     /// Watches the keyboard while on and not paused; registers the shortcut while on.
@@ -272,7 +338,7 @@ impl App {
             return;
         }
         if self.enabled && !self.shortcuts_paused {
-            let wanted = [(TypeKey::Pause, self.shared.settings.pause_shortcut.map(|s| s.key()))];
+            let wanted = [(TypeKey::Pause, self.shared.settings.pause_shortcut.map(|s| s.key())), (TypeKey::Search, self.shared.settings.search_shortcut.map(|s| s.key()))];
             self.unavailable = self.hotkeys.register_all(wanted);
         } else {
             self.hotkeys.unregister_all();
@@ -289,6 +355,7 @@ impl App {
             entries: entries(&self.shared.library, &self.shared.settings),
             excluded: self.shared.settings.excluded_apps.iter().map(|a| a.to_lowercase()).collect(),
             own_app: own_app(),
+            suggest: self.shared.settings.suggest,
         };
         if let Ok(mut r) = self.rules.lock() {
             *r = rules;
@@ -313,16 +380,31 @@ impl App {
             TypeEvent::Repaint(id) => self.host.request_repaint(id),
             TypeEvent::GpuLost(generation) => self.host.gpu_lost(generation),
             TypeEvent::HotKey(id) => {
-                if self.enabled && self.hotkeys.action_for(id) == Some(TypeKey::Pause) {
-                    self.toggle_pause();
+                match self.hotkeys.action_for(id).filter(|_| self.enabled) {
+                    Some(TypeKey::Pause) => self.toggle_pause(),
+                    Some(TypeKey::Search) => self.open_search(el, None),
+                    None => {}
                 }
             }
+            TypeEvent::Picked { id, refocus } => self.picked(el, id, refocus),
+            TypeEvent::Phrase(text) => self.notice_phrase(text),
+            TypeEvent::ImportBeeftext => match crate::import::beeftext_file() {
+                Some(path) => self.import_file(&path),
+                None => self.tell_manager("Beeftext's snippets weren't found".into()),
+            },
+            TypeEvent::ChooseImport => self.choose_file(false),
+            TypeEvent::ChooseExport => self.choose_file(true),
+            TypeEvent::ImportFrom(Some(path)) => self.import_file(&path),
+            TypeEvent::ExportTo(Some(path)) => self.export_file(&path),
+            TypeEvent::ImportFrom(None) | TypeEvent::ExportTo(None) => {}
             TypeEvent::Menu(id) => match self.menu_actions.get(&id).copied() {
                 Some(TrayAction::Snippets) => self.open_manager(el, None, None),
                 Some(TrayAction::TogglePause) => self.toggle_pause(),
                 None => {}
             },
-            TypeEvent::Expand(pending) => self.expand(pending),
+            TypeEvent::Expand(pending) => self.expand(pending, el),
+            TypeEvent::FormDone { values, refocus } => self.form_done(values, refocus),
+            TypeEvent::FinishFill => self.finish_fill(),
             TypeEvent::TypingIn { app, chars, resets } => {
                 let here = if app == own_app() {
                     "every snippet applies (Drawer's own window)".to_string()
@@ -339,17 +421,18 @@ impl App {
         }
     }
 
-    /// Replaces the abbreviation just typed with its snippet's text.
-    fn expand(&mut self, pending: Pending) {
-        let retype = |ch: char| match ch {
-            '\n' => typing::press(VK_RETURN, 1),
-            '\t' => typing::press(VK_TAB, 1),
-            _ => typing::type_text(&ch.to_string()),
-        };
+    /// Replaces the abbreviation just typed with its snippet's text, first asking for its
+    /// blanks if it has any.
+    fn expand(&mut self, pending: Pending, el: &ActiveEventLoop) {
         let name = self.shared.library.snippet(pending.found.snippet).map_or(String::new(), |s| s.abbreviation.clone());
         // Focus moved on in the meantime: the held key went nowhere, so there's nothing to fix.
         if input::foreground_window().map(|h| h.0 as isize) != Some(pending.window) {
             self.log(format_args!("found {name:?}, not expanded: another window has the focus now"));
+            return;
+        }
+        // Typed into the search popup's box: that's searching, not a place to put text.
+        if self.search.and_then(|(id, _)| self.host.hwnd(id)).is_some_and(|h| h.0 as isize == pending.window) {
+            give_back(&pending);
             return;
         }
         let password = drawer_win::focus::focus_is_password();
@@ -357,25 +440,305 @@ impl App {
         let Some(snippet) = snippet.filter(|_| self.enabled && !self.shared.settings.paused && !password) else {
             let why = if password { "a password field" } else { "paused, off, or the snippet is gone" };
             self.log(format_args!("found {name:?}, not expanded: {why}"));
-            retype(pending.held.0);
+            give_back(&pending);
             return;
         };
-        let rendered = render(&snippet.text, &LocalTime::now(), &self.shared.formats, &mut || clipboard::read(None, 0).ok().and_then(|s| s.text));
+        self.use_snippet(el, pending, &snippet);
+    }
+
+    /// Puts `snippet` in where `pending` says: right away, or after the fill-in form when it
+    /// has blanks.
+    fn use_snippet(&mut self, el: &ActiveEventLoop, pending: Pending, snippet: &Snippet) {
+        let fill = Fill { window: None, pending, name: snippet.abbreviation.clone(), text: self.shared.library.full_text(snippet), formatted: snippet.formatted, values: None };
+        if fields(&fill.text).is_empty() {
+            self.insert(&fill, &HashMap::new());
+        } else if self.fill.is_some() {
+            self.log(format_args!("found {:?}, not expanded: a fill-in form is already open", fill.name));
+            give_back(&fill.pending);
+        } else {
+            self.log(format_args!("found {:?}: asking for its blanks", fill.name));
+            self.open_form(el, fill, None);
+        }
+    }
+
+    /// Harness: two sample suggestions.
+    pub(crate) fn sample_suggestions(&mut self) {
+        self.shared.suggestions = vec![
+            crate::host::Suggestion { text: "Please provide marketing video or photo for the claim".into(), count: 5 },
+            crate::host::Suggestion { text: "Submitted for processing, will update you soon.".into(), count: 3 },
+        ];
+    }
+
+    /// Counts a finished sentence; typed three times, it's offered as a snippet (unless a
+    /// snippet already types it, or it was dismissed). At most 500 are counted.
+    fn notice_phrase(&mut self, text: String) {
+        if !self.shared.settings.suggest || self.shared.dismissed.contains(&text) || self.shared.library.all().any(|(_, s)| s.text.trim() == text) {
+            return;
+        }
+        if self.phrases.len() >= 500 && !self.phrases.contains_key(&text) {
+            // Forget the ones typed least.
+            let least = self.phrases.values().copied().min().unwrap_or(0);
+            self.phrases.retain(|_, n| *n > least);
+        }
+        let count = self.phrases.entry(text.clone()).or_insert(0);
+        *count += 1;
+        let count = *count;
+        if count < 3 {
+            return;
+        }
+        match self.shared.suggestions.iter_mut().find(|s| s.text == text) {
+            Some(s) => s.count = count,
+            None => {
+                self.shared.suggestions.push(crate::host::Suggestion { text, count });
+                self.log(format_args!("a sentence typed {count} times is offered as a snippet"));
+            }
+        }
+        self.shared.suggestions.sort_by_key(|s| std::cmp::Reverse(s.count));
+        if let Some(id) = self.manager {
+            self.host.request_repaint(id);
+        }
+    }
+
+    /// Asks where to import from or export to, over the Snippets window, on a thread of its
+    /// own so the other windows keep working.
+    fn choose_file(&mut self, export: bool) {
+        let Some(window) = self.manager.and_then(|id| self.host.hwnd(id)) else { return };
+        let parent = window.0 as isize;
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let parent = Parent(parent);
+            let dialog = rfd::AsyncFileDialog::new().set_parent(&parent);
+            let path = if export {
+                let dialog = dialog.set_file_name("Typemark snippets.csv").add_filter("CSV", &["csv"]);
+                pollster::block_on(dialog.save_file()).map(|f| f.path().to_path_buf())
+            } else {
+                let dialog = dialog.add_filter("Beeftext, Espanso or CSV", &["json", "yml", "yaml", "csv"]);
+                pollster::block_on(dialog.pick_file()).map(|f| f.path().to_path_buf())
+            };
+            let _ = proxy.send_event(if export { TypeEvent::ExportTo(path) } else { TypeEvent::ImportFrom(path) });
+        });
+    }
+
+    /// Imports the snippets in `path` and says how it went in the Snippets window.
+    fn import_file(&mut self, path: &std::path::Path) {
+        let notice = match crate::import::read_file(path) {
+            Ok((found, source)) => {
+                let result = self.shared.library.import(found, source);
+                let plural = |n: usize| if n == 1 { "" } else { "s" };
+                let mut notice = format!("Imported {} snippet{} from {source}", result.added, plural(result.added));
+                if result.skipped > 0 {
+                    notice.push_str(&format!("; {} left out (the abbreviation is already used, or empty)", result.skipped));
+                }
+                self.log(format_args!("imported {} snippets from {source}, {} left out", result.added, result.skipped));
+                notice
+            }
+            Err(e) => e,
+        };
+        self.tell_manager(notice);
+    }
+
+    fn export_file(&mut self, path: &std::path::Path) {
+        let notice = match std::fs::write(path, crate::import::to_csv(&self.shared.library)) {
+            Ok(()) => format!("Exported {} snippets to {}", self.shared.library.all().count(), path.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())),
+            Err(e) => format!("Couldn't export: {e}"),
+        };
+        self.tell_manager(notice);
+    }
+
+    fn tell_manager(&mut self, notice: String) {
+        if let Some(id) = self.manager {
+            if let Some(content) = self.host.content_mut::<SnippetsWindow>(id) {
+                content.set_notice(notice);
+            }
+            self.host.request_repaint(id);
+        }
+    }
+
+    /// Opens the search popup over the app in front (or brings it forward), in the middle of
+    /// the screen under the mouse pointer. `at` places it exactly (the harness).
+    pub(crate) fn open_search(&mut self, el: &ActiveEventLoop, at: Option<PixelRect>) {
+        if let Some((id, _)) = self.search {
+            if let Some(hwnd) = self.host.hwnd(id) {
+                input::bring_to_front(hwnd);
+            }
+            return;
+        }
+        if self.fill.is_some() {
+            return;
+        }
+        let target = input::foreground_window().map_or(0, |h| h.0 as isize);
+        let rect = at.unwrap_or_else(|| {
+            let (x, y) = input::cursor_position();
+            let (area, scale) = input::work_area_at(x, y);
+            let (w, h) = ((SEARCH_SIZE.0 * scale).round() as i32, (SEARCH_SIZE.1 * scale).round() as i32);
+            PixelRect { x: area.left + (area.right - area.left - w) / 2, y: area.top + ((area.bottom - area.top - h) / 3).max(0), w: w as u32, h: h as u32 }
+        });
+        let spec = WindowSpec { title: "Typemark: search snippets".into(), rect, kind: WindowKind::Panel, focus: true };
+        match self.host.open(el, spec, Box::new(SearchPopup::new()), &mut self.shared, &mut self.events) {
+            Ok(id) => {
+                if self.live
+                    && let Some(hwnd) = self.host.hwnd(id)
+                {
+                    input::bring_to_front(hwnd);
+                }
+                self.search = Some((id, target));
+            }
+            Err(e) => self.log(format_args!("couldn't open the search popup: {e}")),
+        }
+    }
+
+    /// A snippet was chosen in the search popup (or it was closed): it goes into the app that
+    /// was in front, through the fill-in form when it has blanks.
+    fn picked(&mut self, el: &ActiveEventLoop, id: Option<u64>, refocus: bool) {
+        let Some((window, target)) = self.search.take() else { return };
+        self.host.close(window);
+        let snippet = id.and_then(|id| self.shared.library.snippet(id)).cloned();
+        if !self.live {
+            println!("PICKED {}", snippet.as_ref().map_or("nothing", |s| s.abbreviation.as_str()));
+            return;
+        }
+        let back_to = windows::Win32::Foundation::HWND(target as *mut _);
+        let Some(snippet) = snippet else {
+            if target != 0 && refocus {
+                input::bring_to_front(back_to);
+            }
+            return;
+        };
+        if target == 0 {
+            self.log(format_args!("{:?} not put in: no window to put it in", snippet.abbreviation));
+            return;
+        }
+        let found = crate::matcher::Match { snippet: snippet.id, chars: 0, separator: None, case: crate::matcher::Case::AsIs, captures: Vec::new() };
+        let fill = Fill { window: None, pending: Pending { found, held: None, window: target }, name: snippet.abbreviation.clone(), text: self.shared.library.full_text(&snippet), formatted: snippet.formatted, values: None };
+        self.log(format_args!("chose {:?} in the search popup", fill.name));
+        if fields(&fill.text).is_empty() {
+            self.refocus_then_finish(Fill { values: Some(HashMap::new()), ..fill });
+        } else {
+            self.open_form(el, fill, None);
+        }
+    }
+
+    /// Opens the fill-in form, next to the text cursor if the app shows where it is,
+    /// otherwise in the middle of the screen under the mouse pointer.
+    fn open_form(&mut self, el: &ActiveEventLoop, mut fill: Fill, at: Option<PixelRect>) {
+        let n = fields(&fill.text).len();
+        let rect = at.unwrap_or_else(|| {
+            let caret = input::caret_position();
+            let (x, y) = caret.map_or_else(input::cursor_position, |(x, y, _)| (x, y));
+            let (area, scale) = input::work_area_at(x, y);
+            let (w, h) = ((FORM_WIDTH * scale).round() as i32, (estimated_height(n) * scale).round() as i32);
+            let (left, top) = match caret {
+                Some((x, y, bottom)) => input::place_popup(x, y, bottom, w, h, area),
+                None => (area.left + (area.right - area.left - w) / 2, area.top + ((area.bottom - area.top - h) / 3).max(0)),
+            };
+            PixelRect { x: left, y: top, w: w as u32, h: h as u32 }
+        });
+        let spec = WindowSpec { title: "Typemark: fill in".into(), rect, kind: WindowKind::Panel, focus: true };
+        let content = FillForm::new(&fill.name, &fill.text, fill.pending.found.capture_values());
+        match self.host.open(el, spec, Box::new(content), &mut self.shared, &mut self.events) {
+            Ok(id) => {
+                if self.live
+                    && let Some(hwnd) = self.host.hwnd(id)
+                {
+                    input::bring_to_front(hwnd);
+                }
+                fill.window = Some(id);
+                self.fill = Some(fill);
+            }
+            Err(e) => {
+                self.log(format_args!("couldn't open the fill-in form: {e}"));
+                give_back(&fill.pending);
+            }
+        }
+    }
+
+    /// The form was answered: close it, go back to the app (unless another window was
+    /// clicked), and finish once that app has the focus.
+    fn form_done(&mut self, values: Option<HashMap<String, String>>, refocus: bool) {
+        let Some(mut fill) = self.fill.take() else { return };
+        if let Some(id) = fill.window.take() {
+            self.host.close(id);
+        }
+        if !self.live {
+            println!("FORM {} {}", fill.name, values.as_ref().map_or("cancelled".to_string(), |v| format!("{:?}", values_sorted(v))));
+            return;
+        }
+        if !refocus {
+            self.log(format_args!("{:?} not expanded: another window was clicked while the form was open", fill.name));
+            return;
+        }
+        fill.values = values;
+        self.refocus_then_finish(fill);
+    }
+
+    /// Gives the focus back to the window `fill` came from, and finishes a moment later.
+    fn refocus_then_finish(&mut self, fill: Fill) {
+        input::bring_to_front(windows::Win32::Foundation::HWND(fill.pending.window as *mut _));
+        self.fill = Some(fill);
+        self.scheduler.add(Instant::now() + REFOCUS_AFTER, TypeEvent::FinishFill);
+    }
+
+    /// Types the snippet with the values from the form, or puts back the held key if the form
+    /// was cancelled, once the app it was typed in has the focus again.
+    fn finish_fill(&mut self) {
+        let Some(fill) = self.fill.take_if(|f| f.window.is_none()) else { return };
+        if input::foreground_window().map(|h| h.0 as isize) != Some(fill.pending.window) {
+            self.log(format_args!("{:?} not expanded: its window didn't take the focus back", fill.name));
+            return;
+        }
+        if drawer_win::focus::focus_is_password() {
+            self.log(format_args!("{:?} not expanded: a password field", fill.name));
+            return;
+        }
+        match &fill.values {
+            Some(values) => self.insert(&fill, values),
+            None => {
+                self.log(format_args!("{:?} left as typed: the form was cancelled", fill.name));
+                give_back(&fill.pending);
+            }
+        }
+    }
+
+    /// Deletes the abbreviation and types (or pastes) the snippet's text.
+    fn insert(&mut self, fill: &Fill, values: &HashMap<String, String>) {
+        let pending = &fill.pending;
+        let name = &fill.name;
+        let mut values = values.clone();
+        values.extend(pending.found.capture_values());
+        let rendered = render(&fill.text, &LocalTime::now(), &self.shared.formats, &mut || clipboard::read(None, 0).ok().and_then(|s| s.text), &values);
         let text = apply_case(&rendered.text, pending.found.case);
         // Right away, the held key was the abbreviation's last character: it never arrived.
-        let typed = pending.found.chars - usize::from(pending.found.separator.is_none());
+        let typed = pending.found.chars.saturating_sub(usize::from(pending.found.separator.is_none() && pending.held.is_some()));
         let deleted = typing::press(VK_BACK, typed);
-        let paste = text.contains('\n') || text.chars().count() > TYPE_AT_MOST;
-        let how = if paste && self.paste(&text) {
-            "pasted".to_string()
+        let mut back = rendered.cursor_back;
+        let how = if let Some(path) = rich::only_image(&text) {
+            back = 0;
+            match image::open(&path) {
+                Ok(img) if self.paste(vec![Data::Image(&img.to_rgba8(), 1.0)]) => "pasted a picture".to_string(),
+                Ok(_) => "couldn't use the clipboard for the picture".to_string(),
+                Err(e) => format!("couldn't open the picture {}: {e}", path.display()),
+            }
+        } else if fill.formatted || rich::has_image(&text) {
+            // Where the cursor goes is marked, then found again in the plain text.
+            let at = text.chars().count() - back.min(text.chars().count());
+            let marked: String = text.chars().take(at).chain((back > 0).then_some(rich::CURSOR_MARK)).chain(text.chars().skip(at)).collect();
+            let (plain, html) = if fill.formatted { (rich::to_plain(&marked), rich::to_html(&marked)) } else { (rich::strip_images(&marked), rich::plain_to_html(&marked)) };
+            back = plain.find(rich::CURSOR_MARK).map_or(0, |i| plain[i..].chars().count() - 1 - plain[i..].matches('\r').count());
+            let plain = plain.replace(rich::CURSOR_MARK, "");
+            let html = rich::cf_html(&html.replace(rich::CURSOR_MARK, ""));
+            if self.paste(vec![Data::Text(&plain), Data::Named(HTML_FORMAT, &html)]) { "pasted formatted text".to_string() } else { "couldn't use the clipboard".to_string() }
         } else {
-            let ok = typing::type_text(&text);
-            format!("typed {} characters{}", text.chars().count(), if ok { "" } else { ", but Windows refused the keys" })
+            let paste = text.contains('\n') || text.chars().count() > TYPE_AT_MOST;
+            if paste && self.paste(vec![Data::Text(&text)]) {
+                "pasted".to_string()
+            } else {
+                let ok = typing::type_text(&text);
+                format!("typed {} characters{}", text.chars().count(), if ok { "" } else { ", but Windows refused the keys" })
+            }
         };
         self.log(format_args!("expanded {name:?}: deleted {typed}{}, {how}", if deleted { "" } else { " (Windows refused the keys)" }));
         // The space or punctuation that ended the abbreviation goes after the text.
-        let mut back = rendered.cursor_back;
-        if let Some(separator) = pending.found.separator {
+        if let Some(separator) = pending.found.separator.filter(|_| pending.held.is_some()) {
             retype(separator);
             if back > 0 {
                 back += 1;
@@ -418,14 +781,15 @@ impl App {
         }
     }
 
-    /// Pastes `text`, keeping what was on the clipboard to put back after. False if the
+    /// Pastes `items` (with Clipmark's marker), keeping what was on the clipboard to put back after. False if the
     /// clipboard couldn't be used (the text is typed instead).
-    fn paste(&mut self, text: &str) -> bool {
+    fn paste(&mut self, mut items: Vec<Data>) -> bool {
         let saved = match clipboard::read(None, 64 * 1024 * 1024) {
             Ok(snapshot) => snapshot,
             Err(_) => return false,
         };
-        if clipboard::write(&[Data::Text(text), Data::Marker(crate::CLIPMARK_MARKER)]).is_err() {
+        items.push(Data::Marker(crate::CLIPMARK_MARKER));
+        if clipboard::write(&items).is_err() {
             return false;
         }
         input::send_paste();
@@ -490,7 +854,11 @@ impl App {
         let spec = WindowSpec { title: "Typemark Snippets".into(), rect, kind: WindowKind::Normal { min_size: min, resizable: true }, focus: self.live };
         let mut content = SnippetsWindow::new();
         if let Some(abbreviation) = select {
-            content.select_abbreviation(&self.shared.library, &abbreviation);
+            if abbreviation == "suggestions" {
+                content.show_suggestions();
+            } else {
+                content.select_abbreviation(&self.shared.library, &abbreviation);
+            }
         }
         match self.host.open(el, spec, Box::new(content), &mut self.shared, &mut self.events) {
             Ok(id) => self.manager = Some(id),
@@ -527,6 +895,11 @@ impl App {
         }
         let before = std::mem::replace(&mut self.saved_settings, self.shared.settings.clone());
         self.update_rules();
+        if before.suggest && !self.shared.settings.suggest {
+            // Off: what was noticed is forgotten.
+            self.phrases.clear();
+            self.shared.suggestions.clear();
+        }
         if before.paused != self.shared.settings.paused {
             self.apply_enabled();
             self.requests.push(ToolRequest::MenuChanged);
@@ -562,15 +935,21 @@ impl App {
         wake
     }
 
+    /// The window the harness reports and grabs: the fill-in form if it's open, otherwise the
+    /// Snippets window.
+    fn harness_window(&self) -> Option<WindowId> {
+        self.fill.as_ref().and_then(|f| f.window).or(self.search.map(|(id, _)| id)).or(self.manager)
+    }
+
     fn harness_checks(&mut self) {
         if self.report_window
-            && let Some(id) = self.manager
+            && let Some(id) = self.harness_window()
             && let Some(shown) = self.host.shown_after(id)
         {
             self.report_window = false;
             let r = self.host.outer_rect(id).unwrap_or_default();
             let hwnd = self.host.hwnd(id).map_or(0, |h| h.0 as isize);
-            println!("WINDOW {},{},{},{} \"Typemark Snippets\" SHOWN_MS {} HWND {hwnd}", r.x, r.y, r.w, r.h, shown.as_millis());
+            println!("WINDOW {},{},{},{} SHOWN_MS {} HWND {hwnd}", r.x, r.y, r.w, r.h, shown.as_millis());
             if self.grab_to.is_some() {
                 self.grab_at = Some(Instant::now() + Duration::from_millis(600));
             }
@@ -579,7 +958,7 @@ impl App {
             && Instant::now() >= at
         {
             self.grab_at = None;
-            if let (Some(path), Some(hwnd)) = (self.grab_to.take(), self.manager.and_then(|id| self.host.hwnd(id))) {
+            if let (Some(path), Some(hwnd)) = (self.grab_to.take(), self.harness_window().and_then(|id| self.host.hwnd(id))) {
                 match drawer_win::grab::own_window(hwnd).and_then(|img| img.save(&path).map_err(|e| e.to_string())) {
                     Ok(()) => println!("GRABBED {}", path.display()),
                     Err(e) => println!("GRAB_FAILED {e}"),
@@ -591,6 +970,29 @@ impl App {
     fn after(&mut self, el: &ActiveEventLoop) {
         let wake = self.update(el);
         el.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+    }
+}
+
+/// The values sorted by name, for the harness's output.
+fn values_sorted(values: &HashMap<String, String>) -> Vec<(&String, &String)> {
+    let mut list: Vec<_> = values.iter().collect();
+    list.sort();
+    list
+}
+
+/// Types the key held back from the app, if there was one.
+fn give_back(pending: &Pending) {
+    if let Some((ch, _)) = pending.held {
+        retype(ch);
+    }
+}
+
+/// Types a key that was held back from the app, after all.
+fn retype(ch: char) -> bool {
+    match ch {
+        '\n' => typing::press(VK_RETURN, 1),
+        '\t' => typing::press(VK_TAB, 1),
+        _ => typing::type_text(&ch.to_string()),
     }
 }
 
@@ -614,6 +1016,24 @@ impl ApplicationHandler<TypeEvent> for App {
             if let Some((rect, select)) = self.open_at_start.take() {
                 self.open_manager(el, Some(rect), select);
             }
+            if let Some(rect) = self.search_at_start.take() {
+                self.open_search(el, Some(rect));
+            }
+            if let Some((rect, abbreviation)) = self.form_at_start.take() {
+                let snippet = self.shared.library.all().map(|(_, s)| s).find(|s| s.abbreviation == abbreviation).cloned();
+                match snippet {
+                    Some(snippet) => {
+                        let found = crate::matcher::Match { snippet: snippet.id, chars: abbreviation.chars().count(), separator: Some(' '), case: crate::matcher::Case::AsIs, captures: Vec::new() };
+                        let pending = Pending { found, held: Some((' ', 0x20)), window: 0 };
+                        let fill = Fill { window: None, pending, name: snippet.abbreviation.clone(), text: self.shared.library.full_text(&snippet), formatted: snippet.formatted, values: None };
+                        self.open_form(el, fill, Some(rect));
+                    }
+                    None => {
+                        eprintln!("no snippet {abbreviation:?}");
+                        el.exit();
+                    }
+                }
+            }
         }
         self.after(el);
     }
@@ -630,5 +1050,24 @@ impl ApplicationHandler<TypeEvent> for App {
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         self.after(el);
+    }
+}
+
+/// A window handle for a file dialog's owner.
+struct Parent(isize);
+
+impl winit::raw_window_handle::HasWindowHandle for Parent {
+    fn window_handle(&self) -> Result<winit::raw_window_handle::WindowHandle<'_>, winit::raw_window_handle::HandleError> {
+        use winit::raw_window_handle::{HandleError, RawWindowHandle, Win32WindowHandle, WindowHandle};
+        let hwnd = std::num::NonZeroIsize::new(self.0).ok_or(HandleError::Unavailable)?;
+        // SAFETY: nothing is borrowed: rfd copies the raw HWND out at once (`set_parent`), and
+        // a window that has since closed only makes Windows show the dialog without an owner.
+        Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::Win32(Win32WindowHandle::new(hwnd))) })
+    }
+}
+
+impl winit::raw_window_handle::HasDisplayHandle for Parent {
+    fn display_handle(&self) -> Result<winit::raw_window_handle::DisplayHandle<'_>, winit::raw_window_handle::HandleError> {
+        Ok(winit::raw_window_handle::DisplayHandle::windows())
     }
 }

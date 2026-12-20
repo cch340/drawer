@@ -149,7 +149,7 @@ cargo run -p drawer --example make_icon     # redraw drawer/assets/drawer.ico an
 `Drawer.exe --debug-…` is the harness for everything:
 - `--debug-settings 0-6 [--grab-to out.png] [--theme dark] [--accent teal] [--lose-gpu-after S]`: the Settings window over sample tools.
 - `--debug-popup`, `--debug-read`: Clipmark's.
-- `--debug-snippets`, `--debug-expand "typed text"`: Typemark's (neither watches the keyboard or types).
+- `--debug-snippets`, `--debug-expand "typed text"`, `--debug-form ;reply`, `--debug-search`: Typemark's (none watches the keyboard or types).
 - Every other flag is Cropmark's (see `windows/README.md`).
 
 Harness rules:

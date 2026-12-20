@@ -1,12 +1,18 @@
 //! The debug harness, for checking Typemark without a person at the keyboard. It never watches
 //! the keyboard, types into another app, or touches the real snippets or settings.
 //!
-//! - `--debug-snippets [--select ;thanks] [--grab-to file.png] [--quit-after S]`: the Snippets
+//! - `--debug-snippets [--select ;thanks | suggestions]` (`suggestions`: sample suggestions) [--grab-to file.png] [--quit-after S]`: the Snippets
 //!   window over the example snippets, at 120,120. Prints `WINDOW x,y,w,h "Typemark Snippets" …
 //!   HWND n`; `--grab-to` saves an image of it and prints `GRABBED`.
 //! - `--debug-expand "typed text" [--immediately]`: feeds the text to the matcher one character
 //!   at a time, as the keyboard watcher would, over the example snippets, and prints each
 //!   expansion (`EXPAND ;date -> 20/12/2026`) and the text as it would read afterwards.
+//!   Blanks (`{ask:…}`) take their defaults, and the line says which it would ask for.
+//! - `--debug-search [--grab-to file.png]`: the search popup over the example snippets. Prints
+//!   `PICKED ;abbreviation` or `PICKED nothing` when it's answered; nothing is typed.
+//! - `--debug-form ;reply [--grab-to file.png] [--quit-after S]`: the fill-in form for that
+//!   example snippet, at 120,120. Prints `WINDOW …`, and `FORM ;reply {values}` or
+//!   `FORM ;reply cancelled` when it's answered; nothing is typed.
 
 use crate::app::App;
 use crate::engine::{KeyState, Rules};
@@ -29,9 +35,15 @@ pub fn run(args: &[String]) -> i32 {
         println!("{}", expand_text(&text, &Library::starter(), expand, &Formats::from_windows()));
         return 0;
     }
+    let quit_after = value("--quit-after").and_then(|s| s.parse::<f32>().ok()).unwrap_or(5.0);
     if args.iter().any(|a| a == "--debug-snippets") {
-        let quit_after = value("--quit-after").and_then(|s| s.parse::<f32>().ok()).unwrap_or(5.0);
-        return snippets(quit_after, value("--select"), value("--grab-to").map(PathBuf::from));
+        return snippets(quit_after, Start::Snippets(value("--select")), value("--grab-to").map(PathBuf::from));
+    }
+    if args.iter().any(|a| a == "--debug-search") {
+        return snippets(quit_after, Start::Search, value("--grab-to").map(PathBuf::from));
+    }
+    if let Some(abbreviation) = value("--debug-form") {
+        return snippets(quit_after, Start::Form(abbreviation), value("--grab-to").map(PathBuf::from));
     }
     eprintln!("unknown debug flag; see typemark/src/debug.rs");
     2
@@ -40,7 +52,7 @@ pub fn run(args: &[String]) -> i32 {
 /// What typing `text` would do: each expansion, then the text as it would read.
 pub fn expand_text(text: &str, library: &Library, expand: Expand, formats: &Formats) -> String {
     let settings = Settings { expand, ..Settings::default() };
-    let rules = Rules { entries: entries(library, &settings), excluded: Vec::new(), own_app: String::new() };
+    let rules = Rules { entries: entries(library, &settings), excluded: Vec::new(), own_app: String::new(), suggest: false };
     let mut state = KeyState::new();
     let mut result = String::new();
     let mut report = String::new();
@@ -56,7 +68,9 @@ pub fn expand_text(text: &str, library: &Library, expand: Expand, formats: &Form
             continue;
         };
         let snippet = library.snippet(pending.found.snippet).expect("found in the library");
-        let rendered = render(&snippet.text, &drawer_win::files::LocalTime::now(), formats, &mut || Some("(clipboard)".into()));
+        let text = library.full_text(snippet);
+        let rendered = render(&text, &drawer_win::files::LocalTime::now(), formats, &mut || Some("(clipboard)".into()), &pending.found.capture_values());
+        let asks: Vec<String> = crate::render::fields(&text).into_iter().map(|f| f.name).collect();
         let out = apply_case(&rendered.text, pending.found.case);
         // The abbreviation typed so far (without the held key) goes; the text comes.
         let delete = pending.found.chars - usize::from(pending.found.separator.is_none());
@@ -67,12 +81,23 @@ pub fn expand_text(text: &str, library: &Library, expand: Expand, formats: &Form
         if let Some(sep) = pending.found.separator {
             result.push(sep);
         }
-        report.push_str(&format!("EXPAND {} -> {:?} (cursor back {})\n", snippet.abbreviation, out, rendered.cursor_back));
+        let asks = if asks.is_empty() { String::new() } else { format!(", asks for {}", asks.join(", ")) };
+        report.push_str(&format!("EXPAND {} -> {:?} (cursor back {}{asks})\n", snippet.abbreviation, out, rendered.cursor_back));
     }
     format!("{report}RESULT {result:?}")
 }
 
-fn snippets(quit_after: f32, select: Option<String>, grab_to: Option<PathBuf>) -> i32 {
+/// What the harness opens.
+enum Start {
+    /// The Snippets window, with this snippet chosen.
+    Snippets(Option<String>),
+    /// The fill-in form for this snippet.
+    Form(String),
+    /// The search popup.
+    Search,
+}
+
+fn snippets(quit_after: f32, start: Start, grab_to: Option<PathBuf>) -> i32 {
     let event_loop = match EventLoop::<TypeEvent>::with_user_event().build() {
         Ok(el) => el,
         Err(e) => {
@@ -83,10 +108,21 @@ fn snippets(quit_after: f32, select: Option<String>, grab_to: Option<PathBuf>) -
     let dir = std::env::temp_dir().join("typemark-harness");
     let _ = std::fs::remove_dir_all(&dir);
     let proxy = drawer_shell::Proxy::new(event_loop.create_proxy());
+    let start_select = if let Start::Snippets(s) = &start { s.clone() } else { None };
     let mut app = App::new(proxy, Default::default(), dir.join("settings.json"), dir.join("snippets.json"), false);
     let (_, scale) = drawer_win::input::work_area_at(120, 120);
-    let (w, h) = crate::manager::SIZE;
-    app.open_at_start = Some((PixelRect { x: 120, y: 120, w: (w * scale).round() as u32, h: (h * scale).round() as u32 }, select));
+    let rect = |(w, h): (f32, f32)| PixelRect { x: 120, y: 120, w: (w * scale).round() as u32, h: (h * scale).round() as u32 };
+    match start {
+        Start::Snippets(select) => app.open_at_start = Some((rect(crate::manager::SIZE), select)),
+        Start::Form(abbreviation) => {
+            let n = app.library().all().find(|(_, s)| s.abbreviation == abbreviation).map_or(0, |(_, s)| crate::render::fields(&s.text).len());
+            app.form_at_start = Some((rect((crate::form::WIDTH, crate::form::estimated_height(n))), abbreviation));
+        }
+        Start::Search => app.search_at_start = Some(rect(crate::search::SIZE)),
+    }
+    if matches!(&start_select, Some(s) if s == "suggestions") {
+        app.sample_suggestions();
+    }
     app.report_window = true;
     app.grab_to = grab_to;
     app.quit_at = Some(Instant::now() + Duration::from_secs_f32(quit_after));

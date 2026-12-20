@@ -41,11 +41,16 @@ pub struct Settings {
     pub excluded_apps: Vec<String>,
     /// Pauses or resumes Typemark; none until one is set.
     pub pause_shortcut: Option<Shortcut>,
+    /// Opens the snippet search popup; none until one is set.
+    pub search_shortcut: Option<Shortcut>,
+    /// Notice sentences typed again and again, and offer to make them snippets. What's
+    /// noticed is kept in memory only, never written down; off by default.
+    pub suggest: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { paused: false, expand: Expand::AfterSeparator, excluded_apps: default_excluded_apps(), pause_shortcut: None }
+        Settings { paused: false, expand: Expand::AfterSeparator, excluded_apps: default_excluded_apps(), pause_shortcut: None, search_shortcut: None, suggest: false }
     }
 }
 

@@ -17,7 +17,7 @@ From `windows\`: `cargo test -p clipmark` for its tests, and `cargo run -p drawe
 
 ## Using it
 
-Press **Ctrl+Alt+V** in any app. The history opens in the middle of the screen the mouse pointer is on, with the search box ready. It has two panes: the list on the left (search box, filters, a row of chips for collections, the clips), and the selected clip on the right, large, with where it came from, when it was copied and pasted, and buttons: Paste, Plain text, Edit, Pin and Delete.
+Press **Ctrl+Alt+V** in any app. The history opens in the middle of the screen the mouse pointer is on, with the search box ready. It has two panes: the list on the left (search box, filters, a row of chips for collections, the clips), and the selected clip on the right, large, with where it came from, when it was copied and pasted, and buttons: Paste, Plain text, Edit, Save as snippet (text clips, while Typemark is on: it becomes a Typemark snippet, opened in the Snippets window to give it an abbreviation), Pin and Delete.
 
 | Key | Does |
 |---|---|
