@@ -2,7 +2,7 @@ import AppKit
 
 @main
 @MainActor
-enum CropmarkMain {
+enum DrawerMain {
     static func main() {
         if DebugHarness.runIfRequested() { return }
         let app = NSApplication.shared

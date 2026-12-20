@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the Swift package and wraps it into macos/build/Cropmark.app.
+# Builds the Swift package and wraps it into macos/build/Drawer.app.
 # Usage: macos/scripts/build.sh [run]   (works from any folder)
 #   CONFIG=debug      faster-compiling debug build
 #   OUT_DIR=<folder>  put the app somewhere other than build/
@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-APP_NAME="Cropmark"
+APP_NAME="Drawer"
 CONFIG="${CONFIG:-release}"
 
 swift build -c "$CONFIG"
@@ -34,5 +34,6 @@ echo "Built $APP (signed with: $SIGN_IDENTITY)"
 
 if [[ "${1:-}" == "run" ]]; then
     pkill -x "$APP_NAME" || true
+    pkill -x Cropmark || true   # the app's name before it became Drawer
     open "$APP"
 fi

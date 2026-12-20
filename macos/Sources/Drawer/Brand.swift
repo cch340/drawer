@@ -19,20 +19,31 @@ enum Brand {
     ]
     static let paletteNames = ["Red", "Orange", "Yellow", "Green", "Blue", "Magenta", "Black", "White"]
 
-    /// Menu bar icon: crop marks around a small print. A template image, so macOS tints it.
+    /// Menu bar icon: a chest of two drawers (the same drawing as Drawer's tray icon on
+    /// Windows). A template image, so macOS tints it.
     static func menuBarImage() -> NSImage {
-        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
-            let print = NSRect(x: 5.5, y: 5.5, width: 7, height: 7)
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: print, xRadius: 1.2, yRadius: 1.2).fill()
-            let marks = CropMarks.path(around: print, length: 3.5, gap: 1.5)
-            marks.lineWidth = 1.4
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
             NSColor.black.setStroke()
-            marks.stroke()
+            let chest = NSBezierPath(roundedRect: NSRect(x: 2.5, y: 2.5, width: 13, height: 13), xRadius: 1.6, yRadius: 1.6)
+            chest.lineWidth = 1.4
+            chest.stroke()
+            let divider = NSBezierPath()
+            divider.move(to: NSPoint(x: 2.5, y: 9))
+            divider.line(to: NSPoint(x: 15.5, y: 9))
+            divider.lineWidth = 1.4
+            divider.stroke()
+            let handles = NSBezierPath()
+            for y in [5.75, 12.25] {
+                handles.move(to: NSPoint(x: 7.25, y: y))
+                handles.line(to: NSPoint(x: 10.75, y: y))
+            }
+            handles.lineWidth = 1.8
+            handles.lineCapStyle = .round
+            handles.stroke()
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "Cropmark"
+        image.accessibilityDescription = "Drawer"
         return image
     }
 }

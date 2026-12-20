@@ -42,6 +42,13 @@ final class PixelBuffer {
         return RGB(r: data[i], g: data[i + 1], b: data[i + 2])
     }
 
+    /// The pixel as 0xRRGGBBAA (premultiplied), for counting colors.
+    func rgba(x: Int, y: Int) -> UInt32 {
+        let cx = min(max(x, 0), width - 1), cy = min(max(y, 0), height - 1)
+        let i = (cy * width + cx) * 4
+        return UInt32(data[i]) << 24 | UInt32(data[i + 1]) << 16 | UInt32(data[i + 2]) << 8 | UInt32(data[i + 3])
+    }
+
     /// From (x, y), how far the same color continues in each direction.
     /// Returns inclusive pixel bounds — the ruler's "distance to the nearest edge".
     func span(x: Int, y: Int, tolerance: Int = 12) -> (left: Int, right: Int, top: Int, bottom: Int) {

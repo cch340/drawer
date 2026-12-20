@@ -1,31 +1,62 @@
-<img src="macos/Resources/AppIcon-preview.png" width="112" alt="Cropmark icon">
+<img src="macos/Resources/DrawerIcon-preview.png" width="112" alt="Drawer icon">
 
-# Cropmark
+# Drawer
 
-A menu bar app for macOS that captures your screen, then lets you mark up, measure and read what you captured.
+A set of small utility apps for macOS and Windows, in one menu bar (or tray) app:
+
+- **Cropmark** captures your screen, then lets you mark up, measure and read what you captured.
+- **Clipmark** keeps what you copy and pastes it back from a searchable list.
+
+Each can be switched off in Settings › General.
 
 ![The Cropmark editor with arrows, a box, an oval, a highlight, numbered steps, text and a blurred area](docs/images/editor.png)
 
-## What it does
+## Cropmark
 
 - **Capture** an area (drag, or click a window), the full screen, the same area as last time, a long page while you scroll, or a whole page that Cropmark scrolls for you. Captures can wait 3 or 10 seconds first.
 - **Mark up** with arrows, lines, boxes, ovals, a pen, a highlighter, text, numbered steps and blur. Pick any color and one of four sizes; select, move, recolor and resize what you've drawn; crop; undo.
 - **Measure and read.** While selecting, a magnifier shows the pixel color under the pointer. In the editor, a ruler measures the distance to the nearest edges. Copy Text reads the text or QR code in any area, on your Mac, using Apple's Vision framework.
 - **Share** by copying, saving a PNG, dragging the image into another app, or pinning it above all your windows.
 
+## Clipmark
+
+Press **⌃⌥V** in any app. The clipboard history opens in the middle of the screen the pointer is on, with the search box ready.
+
+| Key | Does |
+|---|---|
+| Type | Search. Words match anywhere; letters in order match too (`gcm` finds "git commit -m") |
+| ↑, ↓, Page Up, Page Down | Move the selection |
+| Tab, ⇧Tab | The next or previous filter: All, Text, Images, Files, Links, Pinned (or click one) |
+| ↩ | Paste into the app you were in, with its formatting (bold, links, tables) if it was copied with some |
+| ⇧↩ | Paste as plain text: no formatting, and files paste as their paths |
+| ⌘1 to ⌘9 | Paste that row |
+| ⌘P | Pin or unpin. Pinned clips stay at the top and are never deleted |
+| ⌘⌫ | Delete the clip |
+| Esc | Close |
+
+Double-clicking a row pastes it, and clicking elsewhere closes the history. While nothing is typed, clips are grouped under Pinned, Today, Yesterday and Earlier; a search lists them by how well they match. You can also type filters: `is:pinned`, `type:text`, `type:image`, `type:file`, `type:link`, `type:email`, `type:color`, `type:path`, and `app:<name>` (`app:safari`).
+
+Pasting types ⌘V for you, which macOS allows only with **Accessibility** permission (the same one full page capture uses). Without it, the clip is put on the clipboard and Drawer tells you to press ⌘V yourself.
+
+**What it keeps:** text (with its formatting, when the app offered it), images (up to 20 MB) and file lists. Copying the same thing again moves it to the top. The 500 most recent unpinned clips are kept (change it in Settings); pinned clips are always kept.
+
+**What it never keeps:** anything an app marks as private or temporary (password managers do), copies from the ignored apps (1Password, Bitwarden, KeePassXC, Dashlane, LastPass, Passwords and Keychain Access by default), anything copied while paused or while Clipmark is off, and Clipmark's own pastes.
+
+**Privacy.** The history is in `~/Library/Application Support/Drawer/Clipmark/history.db`, encrypted with a key kept in your login Keychain, so the file on its own shows nothing you copied. The history window stays out of screenshots and screen sharing unless you turn that off in Settings › Clipmark.
+
 ## Install
 
 Needs macOS 14 Sonoma or later. The glass look appears on macOS 26 and later.
 
-1. Download `Cropmark-<version>.zip` from [Releases](../../releases), unzip it, and move **Cropmark.app** to Applications.
-2. Open Cropmark. It isn't notarized by Apple, so macOS blocks it the first time. Go to **System Settings → Privacy & Security**, scroll to the message about Cropmark, and click **Open Anyway**.
-3. Press **⌃⇧2**. macOS asks for Screen Recording permission: turn on Cropmark in **System Settings → Privacy & Security → Screen & System Audio Recording**, then quit Cropmark (menu bar icon → Quit Cropmark) and open it again.
+1. Download `Drawer-macOS-<version>.zip` from [Releases](../../releases), unzip it, and move **Drawer.app** to Applications. (Up to version 1.1.0 the Mac download was `Cropmark-<version>.zip` with Cropmark.app. Drawer keeps its settings and permissions; delete Cropmark.app once Drawer runs.)
+2. Open Drawer. It isn't notarized by Apple, so macOS blocks it the first time. Go to **System Settings → Privacy & Security**, scroll to the message about Drawer, and click **Open Anyway**.
+3. Press **⌃⇧2**. macOS asks for Screen Recording permission: turn on Drawer in **System Settings → Privacy & Security → Screen & System Audio Recording**, then quit Drawer (menu bar icon → Quit Drawer) and open it again.
 
-Cropmark lives in the menu bar. While an editor or Settings window is open it also shows in the Dock and in ⌘Tab.
+Drawer lives in the menu bar. While an editor or Settings window is open it also shows in the Dock and in ⌘Tab.
 
-Full page capture (⌃⇧6) scrolls the page for you, which macOS allows only with **Accessibility** permission. The first time, macOS asks: turn on Cropmark in **System Settings → Privacy & Security → Accessibility**, then press ⌃⇧6 again.
+Full page capture (⌃⇧6) and Clipmark's paste need **Accessibility** permission. The first time, macOS asks: turn on Drawer in **System Settings → Privacy & Security → Accessibility**, then try again.
 
-**On Windows 11:** Cropmark comes inside **Drawer**, one tray app that also has Clipmark, a clipboard history. Download `Drawer-Windows-<version>.zip` from [Releases](../../releases), unzip it, and run `Drawer.exe`. (Up to version 1.1.0 the download was `Cropmark-Windows-<version>.zip` with `Cropmark.exe`; Drawer takes over its settings.) Keep it somewhere permanent, for example `%LOCALAPPDATA%\Programs\Drawer\`. It isn't signed, so SmartScreen may warn the first time: click **More info → Run anyway**. Drawer lives in the notification area (tray). See [windows/README.md](windows/README.md).
+**On Windows 11:** download `Drawer-Windows-<version>.zip` from [Releases](../../releases), unzip it, and run `Drawer.exe`. (Up to version 1.1.0 the download was `Cropmark-Windows-<version>.zip` with `Cropmark.exe`; Drawer takes over its settings.) Keep it somewhere permanent, for example `%LOCALAPPDATA%\Programs\Drawer\`. It isn't signed, so SmartScreen may warn the first time: click **More info → Run anyway**. Drawer lives in the notification area (tray). See [windows/README.md](windows/README.md).
 
 ## Shortcuts
 
@@ -39,6 +70,7 @@ Change these in **Settings → Shortcuts**.
 | ⌃⇧4 | Scrolling capture |
 | ⌃⇧5 | Capture the last area again |
 | ⌃⇧6 | Full page capture (Cropmark scrolls for you) |
+| ⌃⌥V | Clipboard history |
 
 **While selecting:** drag to select, click a window to take just that window, press **C** to copy the color under the pointer, and press **Esc** or right-click to cancel.
 
@@ -58,16 +90,19 @@ Change these in **Settings → Shortcuts**.
 
 ## Settings
 
-<img src="docs/images/settings.png" width="360" alt="Cropmark's Capture settings">
+<img src="docs/images/settings.png" width="360" alt="Drawer's Settings">
 
-- **General:** open at login, shutter sound.
-- **Appearance:** light, dark, or the macOS setting (the default), and one accent color for Cropmark's own controls and marks: magenta (the default), the macOS accent color, or nine others. Open windows change at once. Annotation colors don't change.
-- **Capture:** what happens after a capture (open the editor, copy, save, copy and save, or pin), whether Copy closes the editor, and the save folder.
-- **Shortcuts:** record your own. Cropmark warns you if macOS or another app already uses one.
+- **General:** open at login, and which tools are on. A tool that's off has no shortcuts or menu items; Clipmark off doesn't watch the clipboard (its history is kept).
+- **Appearance:** light, dark, or the macOS setting (the default), and one accent color for Drawer's own controls and marks: magenta (the default), the macOS accent color, or nine others. Open windows change at once. Annotation colors don't change.
+- **Cropmark:** what happens after a capture (open the editor, copy, save, copy and save, or pin), whether Copy closes the editor, the save folder, and the shutter sound.
+- **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing, clips to keep (100 to 5000), Clear History (keeps pins), and the apps whose copies are never kept.
+- **Shortcuts:** record your own, grouped by tool. Drawer warns you if macOS or another app already uses one.
+
+The menu bar icon also has Show, Pause and Clear Clipboard History.
 
 ## Start captures from other apps
 
-Cropmark answers these links, so anything that can open a link can start a capture: Terminal (`open cropmark://area`), the Shortcuts app ("Open URLs"), Raycast, or a Logitech mouse button.
+Drawer answers these links, so anything that can open a link can start a capture: Terminal (`open cropmark://area`), the Shortcuts app ("Open URLs"), Raycast, or a Logitech mouse button.
 
 | Link | Does |
 |---|---|
@@ -103,7 +138,7 @@ cd drawer
 macos/scripts/build.sh run
 ```
 
-`macos/scripts/build.sh` builds `macos/build/Cropmark.app` and signs it with your first Apple Development certificate, so macOS keeps the Screen Recording permission from one build to the next. Without a certificate it signs ad hoc, and you may need to grant the permission again after each build. Set `SIGN_IDENTITY` to choose a certificate.
+`macos/scripts/build.sh` builds `macos/build/Drawer.app` and signs it with your first Apple Development certificate, so macOS keeps the Screen Recording and Accessibility permissions from one build to the next. Without a certificate it signs ad hoc, and you may need to grant them again after each build. Set `SIGN_IDENTITY` to choose a certificate.
 
 Other scripts:
 
@@ -116,18 +151,20 @@ Other scripts:
 
 ### Where things are
 
-How each part works is written up in [docs/modules](docs/modules/README.md). The main files:
+How each part works is written up in [docs/modules](docs/modules/README.md). The Mac app is one Swift target, `macos/Sources/Drawer`: the shell at its top level, each tool in a folder.
 
 | Path | What's in it |
 |---|---|
-| `macos/Sources/Cropmark/CaptureController.swift` | Capture flow: permission, grabbing screens, what happens after |
-| `macos/Sources/Cropmark/SelectionOverlay.swift` | The frozen-screen selection with magnifier and window picking |
-| `macos/Sources/Cropmark/EditorWindowController.swift`, `EditorCanvasView.swift` | The editor: toolbar, tool palette, drawing, zoom, undo |
-| `macos/Sources/Cropmark/Annotations.swift` | Annotation types and how they're drawn and exported |
-| `macos/Sources/Cropmark/ScrollStitcher.swift`, `ScrollingCapture.swift` | Scrolling capture |
-| `macos/Sources/Cropmark/TextRecognizer.swift` | Text and QR code reading |
-| `macos/Sources/Cropmark/Preferences.swift`, `SettingsWindow.swift` | Settings and shortcuts |
-| `macos/Sources/Cropmark/DebugHarness.swift` | Opens single parts of the app for testing (see the comment at the top) |
+| `macos/Sources/Drawer/AppDelegate.swift` | The shell: menu bar menu, shortcuts, links, which tools are on |
+| `macos/Sources/Drawer/Preferences.swift`, `SettingsWindow.swift` | Settings and shortcuts |
+| `macos/Sources/Drawer/DebugHarness.swift` | Opens single parts of the app for testing (see the comment at the top) |
+| `macos/Sources/Drawer/Cropmark/CaptureController.swift` | Capture flow: permission, grabbing screens, what happens after |
+| `macos/Sources/Drawer/Cropmark/SelectionOverlay.swift` | The frozen-screen selection with magnifier and window picking |
+| `macos/Sources/Drawer/Cropmark/EditorWindowController.swift`, `EditorCanvasView.swift` | The editor: toolbar, tool palette, drawing, zoom, undo |
+| `macos/Sources/Drawer/Cropmark/Annotations.swift` | Annotation types and how they're drawn and exported |
+| `macos/Sources/Drawer/Cropmark/ScrollStitcher.swift`, `ScrollingCapture.swift`, `FullPageCapture.swift` | Scrolling and full page capture |
+| `macos/Sources/Drawer/Cropmark/TextRecognizer.swift` | Text and QR code reading |
+| `macos/Sources/Drawer/Clipmark/` | The clipboard history: watching, the encrypted store, search, the popup |
 | `integrations/CropmarkPlugin/` | The Logi Options+ plugin (C#, Logi Actions SDK) |
 
 ## Known limitations
@@ -135,20 +172,21 @@ How each part works is written up in [docs/modules](docs/modules/README.md). The
 - Scrolling capture works scrolling down only. Fixed footers and lists of identical rows can confuse it.
 - **Full page capture** selects an area the same way, then scrolls it for you: to the top first, then down to the end (the pointer moves over the area while it runs, so leave the mouse alone; Done stops early and keeps what it has). It works in any app that scrolls, not only browsers, but it sees the page as it's shown, so a header that stays at the top of the page can repeat in the picture.
 - A selection can't span two displays.
-- Cropmark leaves its own windows out of captures, so pinned screenshots never appear in new ones.
+- Drawer leaves its own windows out of captures, so pinned screenshots never appear in new ones.
+- Splitting a table screenshot into rows (and pasting them in order from Clipmark) is on Windows only so far.
 - Release builds aren't notarized, so macOS asks you to allow the app the first time (see [Install](#install)).
 
 ## Windows
 
-There's also a Windows 11 version, written in Rust, in [windows/](windows/README.md). It has the same shortcuts, tools and `cropmark://` links, and runs inside **Drawer**, a tray app that also has Clipmark, a clipboard history. Only Windows can split a table screenshot into rows (it sends them to Clipmark). To build and install it, run `windows\scripts\build.ps1 -Run` from PowerShell; see [windows/README.md](windows/README.md) for the rest.
+The Windows 11 version is written in Rust, in [windows/](windows/README.md). It has the same shortcuts, tools and `cropmark://` links (Clipmark's shortcut is Ctrl+Alt+V there). To build and install it, run `windows\scripts\build.ps1 -Run` from PowerShell; see [windows/README.md](windows/README.md) for the rest.
 
 ## Releasing
 
 One tag releases both apps. GitHub Actions (`.github/workflows/release.yml`) builds the Mac app on a Mac and the Windows app on Windows, then creates the GitHub Release.
 
 1. Set the same version in `macos/Resources/Info.plist` (`CFBundleShortVersionString`, and bump `CFBundleVersion`), `windows/Cargo.toml` (`[workspace.package] version`), `windows/drawer/assets/drawer.rc` (`FILEVERSION`, `PRODUCTVERSION` and the two version strings) and `integrations/CropmarkPlugin/src/package/metadata/LoupedeckPackage.yaml`.
-2. Commit, then `git tag -a vX.Y.Z -m "Cropmark X.Y.Z"` and `git push --follow-tags`.
-3. The workflow refuses to build if a version doesn't match the tag. When it finishes, the release has the Mac zip (`Cropmark-<version>.zip`), the Windows zip (`Drawer-Windows-<version>.zip`) and `SHA256SUMS.txt`.
+2. Commit, then `git tag -a vX.Y.Z -m "Drawer X.Y.Z"` and `git push --follow-tags`.
+3. The workflow refuses to build if a version doesn't match the tag. When it finishes, the release has the Mac zip (`Drawer-macOS-<version>.zip`), the Windows zip (`Drawer-Windows-<version>.zip`) and `SHA256SUMS.txt`.
 4. The Logi plugin can't be built on GitHub's machines. Build it on a Mac with `macos/scripts/release.sh` and attach the `.lplug4` to the release by hand.
 
 To try the builds without releasing, run the workflow from the **Actions** tab (**Release → Run workflow**). The builds are kept as downloadable files, and no release is made.

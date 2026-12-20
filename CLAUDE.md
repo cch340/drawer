@@ -4,52 +4,53 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-This repo is **Drawer** (`github.com/cch340/drawer`, formerly `cropmark`): a suite of small utility apps for macOS and Windows. It holds Cropmark (both platforms; the Mac app lacks only Split Rows, which needs Clipmark) and Clipmark, a clipboard history (Windows only so far, first version: see `windows/tools/clipmark/README.md`). On Windows both run inside one tray app, `Drawer.exe`. Layout:
+This repo is **Drawer** (`github.com/cch340/drawer`, formerly `cropmark`): a suite of small utility apps for macOS and Windows. It holds Cropmark, a screenshot and markup tool, and Clipmark, a clipboard history (see `windows/tools/clipmark/README.md` and `docs/modules/clipmark.md`). On both platforms they run inside one app called Drawer: `Drawer.exe` in the tray on Windows, `Drawer.app` in the menu bar on the Mac. The Mac app doesn't have Split Rows or collections yet. Layout:
 
-- `macos/`: the Mac app. Swift package (`macos/Package.swift`, `macos/Sources/`, `macos/Resources/`, `macos/scripts/`).
+- `macos/`: the Mac app, Drawer. Swift package (`macos/Package.swift`, `macos/Sources/Drawer/`, `macos/Resources/`, `macos/scripts/`). The shell (app delegate, settings, shortcuts, harness, shared UI) is at the top of `Sources/Drawer/`; the tools are in `Sources/Drawer/Cropmark/` and `Sources/Drawer/Clipmark/`.
 - `windows/`: the Windows app, Drawer (Cropmark and Clipmark). Rust (see "Windows port" below).
 - `integrations/CropmarkPlugin/`: Logi Options+ plugin in C#, shared by both.
 - `docs/`: module write-ups and design notes. Release files from both platforms go to the repo-root `dist/`.
 
-Cropmark: a native macOS (14+) menu bar screenshot and markup app. Swift 6 package, AppKit with some SwiftUI, no Xcode project. User-facing docs are in README.md.
+The Mac app is a native macOS (14+) menu bar app. Swift 6 package, AppKit with some SwiftUI, no Xcode project. User-facing docs are in README.md.
 
 ## Commands
 
 Run the Mac commands from `macos/` (the scripts themselves work from any folder):
 
 ```sh
-scripts/build.sh run            # release build → build/Cropmark.app, signed, then relaunch it
+scripts/build.sh run            # release build → build/Drawer.app, signed, then relaunch it
 CONFIG=debug scripts/build.sh   # faster compile
-swift build                     # compile check only (debug), output in .build/debug/Cropmark
-scripts/release.sh              # ../dist/Cropmark-<version>.zip + Logi plugin .lplug4 + SHA256SUMS.txt
+swift build                     # compile check only (debug), output in .build/debug/Drawer
+scripts/release.sh              # ../dist/Drawer-macOS-<version>.zip + Logi plugin .lplug4 + SHA256SUMS.txt
 swift scripts/make-icon.swift   # redraw Resources/AppIcon.icns (+ AppIcon-preview.png)
 ../integrations/CropmarkPlugin/install.sh   # build + install the Logi plugin (.NET 10+ SDK, LogiPluginTool)
 ```
 
 The version lives in `macos/Resources/Info.plist` (`CFBundleShortVersionString`). Release file names come from it.
 
-There's no test suite and no linter. Check changes with `DebugHarness` (`macos/Sources/Cropmark/DebugHarness.swift`): run `swift build` in `macos/`, then `.build/debug/Cropmark <flag>`:
+There's no test suite and no linter. Check changes with `DebugHarness` (`macos/Sources/Drawer/DebugHarness.swift`): run `swift build` in `macos/`, then `.build/debug/Drawer <flag>`:
 
 - `--debug-render img.png --out out.png`: draws every annotation type and checks the ruler's edge finding. Read `out.png` to verify.
 - `--debug-stitch tall.png --frame-height N --steps 40,120,…`: simulates scrolling and stitching. It prints whether the result is "identical to the original".
 - `--debug-fullpage tall.png [--per-point 2] [--start Y] [--inverted] [--instant] [--lazy N]`: full page capture on a simulated page. It prints whether the result is "identical to the original".
 - `--debug-ocr img.png`, `--debug-zeros` (OCR's O-for-0 rule), `--debug-keys` (shortcut names and macOS clash detection).
-- `--debug-editor img.png [--scale 1] [--zoom 200]`, `--debug-pin`, `--debug-overlay`, `--debug-settings 0-4`, `--debug-toast`, `--debug-capture area|fullscreen|text|scrolling|fullpage`. Add `--theme light|dark` and `--accent teal` to see a window in another appearance. These open real UI and print `WINDOW x,y,w,h` (top-left global points) and `MOUSE x,y`. Add `--quit-after N`, then `screencapture -x -R"x,y,w,h" file.png` to look at just that window.
+- Clipmark: `--debug-clipmark-checks` (store, search, model and clipboard rules; prints PASS/FAIL per check), `--debug-read` (what Clipmark would keep from the clipboard as it is; reads only, prints no content), `--debug-popup [--query text] [--filter images] [--show-in-captures]` (the history over sample clips in an in-memory store).
+- `--debug-editor img.png [--scale 1] [--zoom 200]`, `--debug-pin`, `--debug-overlay`, `--debug-settings 0-5`, `--debug-toast`, `--debug-capture area|fullscreen|text|scrolling|fullpage`. Add `--theme light|dark` and `--accent teal` to see a window in another appearance. These open real UI and print `WINDOW x,y,w,h` (top-left global points) and `MOUSE x,y`. Add `--quit-after N`, then `screencapture -x -R"x,y,w,h" file.png` to look at just that window.
 
 Things to know about the harness:
-- It runs unbundled. It uses the terminal's Screen Recording permission and the UserDefaults domain `Cropmark`, not the app's `local.cropmark`, so test data there doesn't touch the real settings.
+- It runs unbundled. It uses the terminal's Screen Recording permission and the UserDefaults domain `Drawer`, not the app's `local.cropmark`, so test data there doesn't touch the real settings.
 - You can't send key presses or clicks to test interactions. An Esc sent to VS Code would interrupt the session. For the same reason, don't run `--debug-capture fullpage` unattended: it moves the pointer and scrolls whatever is under it.
 - `ScrollStitcher` matching takes about 1 s per frame in debug builds and about 20 ms in release. Time it with `swift build -c release`.
 
 ## Architecture
 
-Each area has a deeper write-up in `docs/modules/` (index: `docs/modules/README.md`): app shell, capture, selection overlay, editor, annotations, scrolling capture, settings and shortcuts, shared UI, the Logi plugin, and tooling. Read the relevant one before changing that area, and update it when you change how the area works.
+Each area has a deeper write-up in `docs/modules/` (index: `docs/modules/README.md`): app shell, capture, selection overlay, editor, annotations, scrolling capture, Clipmark, settings and shortcuts, shared UI, the Logi plugin, and tooling. Read the relevant one before changing that area, and update it when you change how the area works.
 
 **Entry and lifetime.**
 - `App.swift` runs `DebugHarness` when a `--debug-*` flag is given; otherwise it starts `AppDelegate`.
 - The app is `LSUIElement` (menu bar only). `DockPresence` switches the activation policy to `.regular` while an editor or Settings window is open, which puts the app in the Dock and ⌘Tab and shows the `MainMenu` bar. It switches back when they close.
 
-**Every trigger ends in `CaptureController.start(_:)`.**
+**Every capture trigger ends in `CaptureController.start(_:)`.**
 - Global hot keys: Carbon `RegisterEventHotKey` in `HotKeyCenter`, registered from `Preferences.shortcuts`.
 - The status-bar menu.
 - `cropmark://<action>` links, handled by `AppDelegate.application(_:open:)`.
@@ -84,6 +85,11 @@ Each area has a deeper write-up in `docs/modules/` (index: `docs/modules/README.
   - Blur shows a clipped piece of a pixelated copy of the whole image.
   - Step numbers are computed at draw time.
 
+**Drawer shell and Clipmark.**
+- `AppDelegate` is the shell: the menu bar menu, hot keys (registered only for tools that are on, `DrawerTool` / `Preferences.isEnabled`), links, and at launch it quits a running old `Cropmark` executable (same bundle ID).
+- `ClipmarkController` polls `NSPasteboard.changeCount` every 0.4 s, decides what to keep (`ClipboardIO.decide`: files, then text, then image), and stores it in `ClipStore` (SQLite, same schema as Windows; text, app, images and formatting sealed with AES-GCM, key in the Keychain, dedup by HMAC). The popup is a non-activating `NSPanel` with SwiftUI inside (`ClipmarkPopup.swift`); paste writes the clip with Clipmark's own marker type and posts ⌘V (Accessibility).
+- Details in `docs/modules/clipmark.md`.
+
 **Look and feel.** `Brand.swift` has:
 - the accent, `Brand.accentColor` / `Brand.accent`: the color chosen in Settings → Appearance (`Preferences.accent`, magenta `#E0218A` by default). Use it for chrome; annotations are content and keep `Brand.magenta` as just one palette color. `NSApp.appearance` follows `Preferences.appearance`.
 - `CropMarks`: the corner-mark motif used for selections, crop and the scrolling border
@@ -103,7 +109,7 @@ Keep the accent for the one primary or selected thing in each place.
 - **`@Published` emits before the value changes.** Sinks must use the emitted value, not read the property (see `AppDelegate`).
 - **Signing and permission.**
   - `build.sh` signs with the first "Apple Development" certificate so macOS keeps the Screen Recording permission across rebuilds.
-  - Changing the bundle ID (`local.cropmark`) or ad-hoc signing `macos/build/Cropmark.app` resets that permission.
+  - Changing the bundle ID (`local.cropmark`) or ad-hoc signing `macos/build/Drawer.app` resets that permission. The bundle ID stayed `local.cropmark` when the app became Drawer, on purpose, so permissions and settings carried over.
   - `release.sh` signs ad hoc into `dist/stage` on purpose. Downloads then don't embed the certificate's email, and the everyday `macos/build/` app keeps its signature.
 - **Shortcuts store only the key code and Carbon modifiers.** Key names come from the keyboard layout (`KeyboardLayout`, via `UCKeyTranslate`). Don't use `charactersIgnoringModifiers`: it applies Shift, which turns ⌘⇧4 into "⌘⇧$".
 - **Logi plugin.**

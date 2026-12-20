@@ -1,31 +1,31 @@
 # Tooling
 
-**Files:** `macos/scripts/build.sh`, `macos/scripts/release.sh`, `macos/scripts/make-icon.swift`, `macos/Sources/Cropmark/DebugHarness.swift`. Paths below are relative to `macos/` unless they say otherwise.
+**Files:** `macos/scripts/build.sh`, `macos/scripts/release.sh`, `macos/scripts/make-icon.swift`, `macos/Sources/Drawer/DebugHarness.swift`, `macos/Sources/Drawer/Clipmark/ClipmarkChecks.swift`. Paths below are relative to `macos/` unless they say otherwise.
 
-How Cropmark is built, signed, released and checked.
+How the Mac app, Drawer, is built, signed, released and checked.
 
 ## Building (`scripts/build.sh`)
 
-`swift build`, then the binary is wrapped into `<OUT_DIR>/Cropmark.app`:
+`swift build`, then the binary is wrapped into `<OUT_DIR>/Drawer.app`:
 - `Info.plist` and `AppIcon.icns` are copied from `Resources/`.
 - The app is code-signed.
 
 | Variable / argument | Default | Effect |
 |---|---|---|
-| `run` | – | Quits any running Cropmark and opens the new one |
+| `run` | – | Quits any running Drawer (and the old `Cropmark` executable) and opens the new one. It then watches the clipboard: don't use `run` in an unattended session |
 | `CONFIG` | `release` | `debug` compiles faster but makes scrolling-capture matching about 50 × slower |
 | `OUT_DIR` | `build` | Where the `.app` goes |
 | `SIGN_IDENTITY` | First valid "Apple Development" certificate, else `-` | Code-signing identity; `-` means ad hoc |
 
-**Why signing matters.** macOS ties the Screen Recording permission to the app's code signature.
+**Why signing matters.** macOS ties the Screen Recording and Accessibility permissions to the app's code signature.
 - With an Apple Development certificate, the signature's requirement is "this bundle ID, signed by this certificate". It stays the same across rebuilds, so the permission sticks.
 - An ad-hoc signature changes with every build, so the permission is lost each time.
-- Changing the bundle ID (`local.cropmark`) also resets the permission.
+- Changing the bundle ID (`local.cropmark`) also resets the permission. That's why Drawer kept Cropmark's bundle ID.
 
 ## Releasing (`scripts/release.sh`)
 
 Writes these into `dist/` at the repo root (ignored by git), next to the Windows release files:
-- `Cropmark-<version>.zip`: made with `ditto --keepParent`.
+- `Drawer-macOS-<version>.zip`: `Drawer.app`, made with `ditto --keepParent`. (Up to 1.1.0 it was `Cropmark-<version>.zip`.)
 - `Cropmark-Logi-Plugin-<version>.lplug4`: only if the .NET SDK and LogiPluginTool are installed.
 - `SHA256SUMS.txt`.
 
@@ -34,22 +34,22 @@ The version is `CFBundleShortVersionString` in `Resources/Info.plist`.
 The release app is built into `dist/stage` and **signed ad hoc on purpose**:
 - A personal Apple Development certificate isn't trusted on other Macs anyway.
 - It would embed the certificate's name, an email address, in the app.
-- Building into `dist/stage` leaves the everyday `build/Cropmark.app` and its permission alone.
+- Building into `dist/stage` leaves the everyday `build/Drawer.app` and its permission alone.
 
 The app isn't notarized, so first-time users need System Settings → Privacy & Security → Open Anyway (the README explains this).
 
 **Steps for a release:**
 1. Set the version in `Info.plist` (`CFBundleShortVersionString`, and bump `CFBundleVersion`). Also set it in `integrations/CropmarkPlugin/src/package/metadata/LoupedeckPackage.yaml`.
 2. Run `macos/scripts/release.sh`.
-3. Commit, then `git tag -a vX.Y.Z -m "Cropmark X.Y.Z"` and push the commit and the tag.
+3. Commit, then `git tag -a vX.Y.Z -m "Drawer X.Y.Z"` and push the commit and the tag.
 4. Create the GitHub release from the tag and attach the three files from `dist/`.
 
 ## App icon (`scripts/make-icon.swift`)
 
 `swift scripts/make-icon.swift` (run from `macos/`):
-- Draws the icon at every size: a superellipse paper sheet, a magenta print, and crop marks that get thicker at small sizes.
-- Builds `Resources/AppIcon.icns` with `iconutil`.
-- Writes `Resources/AppIcon-preview.png` (1024 px). The README uses it, and the Windows icon is made from it (`windows/tools/cropmark/examples/make_icon.rs`).
+- Draws Drawer's icon at every size (`drawDrawerIcon`): a dark chest with two drawers, a magenta handle for Cropmark and a blue one for Clipmark.
+- Builds `Resources/AppIcon.icns` with `iconutil`, and writes `Resources/DrawerIcon-preview.png` (1024 px), which the README uses.
+- Also writes `Resources/AppIcon-preview.png` (1024 px), Cropmark's own design (a paper sheet, a magenta print, crop marks). The Windows Cropmark icon is made from it (`windows/tools/cropmark/examples/make_icon.rs`).
 
 ## Checking changes without key presses (`DebugHarness`)
 
@@ -57,7 +57,7 @@ There's no test suite. `DebugHarness` opens one part of the app on demand, so a 
 
 ```sh
 swift build
-.build/debug/Cropmark <flag> [options]
+.build/debug/Drawer <flag> [options]
 ```
 
 | Flag | Shows or checks |
@@ -70,14 +70,17 @@ swift build
 | `--debug-keys` | Shortcut names, menu keys and macOS clash detection |
 | `--debug-editor img.png [--scale 1] [--zoom 200]` | The editor |
 | `--debug-pin img.png`, `--debug-overlay img.png` | A pin; the selection overlay over an image |
-| `--debug-settings 0-4`, `--debug-toast` | A Settings tab; a sample toast |
+| `--debug-settings 0-5`, `--debug-toast` | A Settings tab; a sample toast |
+| `--debug-clipmark-checks` | Clipmark's checks (store, search, model, clipboard rules), ported from the Windows tests; prints PASS/FAIL per check and a total |
+| `--debug-read` | What Clipmark would keep from the clipboard as it is now. Reads only, and prints types and decisions, never content |
+| `--debug-popup [--query text] [--filter images] [--show-in-captures]` | Clipmark's history over sample clips in an in-memory store (never the real history). It's hidden from captures unless `--show-in-captures` is given |
 | `--debug-capture area\|fullscreen\|text\|scrolling\|fullpage` | The real capture flow on the real screens. `scrolling` skips the overlay and uses a 600 × 400 pt area around the pointer. `fullpage` scrolls other apps for real, so don't use it in an unattended session. |
 | `--theme light\|dark`, `--accent teal` | With any window flag: the appearance and accent to show it in |
 
 Window-opening flags print `WINDOW x,y,w,h <class> "<title>"` (global top-left points), `POLICY` (Dock or menu-bar only) and `MOUSE x,y`. Add `--quit-after N` so it closes by itself, and capture just that window:
 
 ```sh
-.build/debug/Cropmark --debug-editor sample.png --scale 1 --quit-after 5 > log.txt &
+.build/debug/Drawer --debug-editor sample.png --scale 1 --quit-after 5 > log.txt &
 sleep 2.5; screencapture -x -R"$(grep -m1 NSWindow log.txt | awk '{print $2}')" editor.png; wait
 ```
 
@@ -85,5 +88,6 @@ sleep 2.5; screencapture -x -R"$(grep -m1 NSWindow log.txt | awk '{print $2}')" 
 
 The harness runs unbundled:
 - It uses the terminal's Screen Recording permission.
-- It uses the UserDefaults domain `Cropmark`, separate from the real app's `local.cropmark`.
+- It uses the UserDefaults domain `Drawer`, separate from the real app's `local.cropmark`.
+- It has no bundle ID, so it skips the single-copy check.
 - Its windows can switch the harness process into the Dock while open.

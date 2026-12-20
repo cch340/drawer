@@ -13,7 +13,7 @@ The rule: **one accent, macOS glass for panels, crop marks wherever something is
 | `Brand.accentColor` (`NSColor`), `Brand.accent` (SwiftUI) | The single accent, from Settings → Appearance (magenta by default): the selected tool, Done and Copy, toast icons, selection outlines, ruler lines, crop marks around a capture area. Keep it to the one primary or selected thing in each place. Main-actor only, because it reads `Preferences`. |
 | `Brand.magenta` (`#E0218A`) | Cropmark's brand color: the default accent and one of the annotation colors. Annotations are content, so they never use the accent. |
 | `Brand.palette`, `paletteNames` | The eight annotation colors in the editor palette |
-| `Brand.menuBarImage()` | The menu bar icon: crop marks around a small print. A template image, so macOS tints it. |
+| `Brand.menuBarImage()` | The menu bar icon: a small chest of two drawers. A template image, so macOS tints it. |
 | `CropMarks.path` / `.draw` | Printer's crop marks: short lines just outside each corner, continuing the edges. `draw` adds a dark halo so they read on any background. Used by the overlay, the crop tool and the scrolling border. |
 | `HUDLabel.draw` | A dark capsule with white tabular-digit text. For views that redraw on every mouse move, where SwiftUI would be too slow. |
 | `View.glass(in:)` | Liquid Glass (`glassEffect`) on macOS 26 and later; a translucent material with a hairline before that |
@@ -48,7 +48,7 @@ Interaction (`PinView`):
 | Double-click, Esc, hover ✕ button | Closes |
 | Right-click | Copy, Opacity (100/75/50/25%), Actual Size, Close |
 
-`CaptureController` keeps the pins alive and closes them all from the menu. Pins don't put Cropmark in the Dock.
+`CaptureController` keeps the pins alive and closes them all from the menu. Pins don't put Drawer in the Dock.
 
 ## Output (`ImageExport`)
 

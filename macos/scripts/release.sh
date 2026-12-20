@@ -1,6 +1,6 @@
 #!/bin/bash
 # Makes the files for a GitHub release in dist/ at the repo root:
-#   Cropmark-<version>.zip                  the app
+#   Drawer-macOS-<version>.zip              the app (Cropmark and Clipmark)
 #   Cropmark-Logi-Plugin-<version>.lplug4   the Logi Options+ plugin (if the .NET SDK and LogiPluginTool are installed)
 #   SHA256SUMS.txt                          checksums for both
 # The version comes from macos/Resources/Info.plist (CFBundleShortVersionString).
@@ -17,9 +17,9 @@ mkdir -p "$STAGE"
 
 # Ad-hoc signature for downloads. A personal Apple Development certificate isn't trusted
 # on other Macs anyway, and it would put the certificate's name (an email address) inside the app.
-# Built into dist/ so the macos/build/Cropmark.app you use day to day keeps its signature and permissions.
+# Built into dist/ so the macos/build/Drawer.app you use day to day keeps its signature and permissions.
 OUT_DIR="$STAGE" SIGN_IDENTITY=- CONFIG=release scripts/build.sh
-ditto -c -k --sequesterRsrc --keepParent "$STAGE/Cropmark.app" "$DIST/Cropmark-$VERSION.zip"
+ditto -c -k --sequesterRsrc --keepParent "$STAGE/Drawer.app" "$DIST/Drawer-macOS-$VERSION.zip"
 
 TOOLS="$HOME/.dotnet/tools"
 export DOTNET_ROLL_FORWARD=Major  # LogiPluginTool targets .NET 10; let it run on a newer .NET
@@ -36,7 +36,7 @@ else
 fi
 
 rm -rf "$STAGE"
-(cd "$DIST" && shasum -a 256 Cropmark-* > SHA256SUMS.txt)
+(cd "$DIST" && shasum -a 256 Drawer-* Cropmark-* > SHA256SUMS.txt)
 echo
 echo "Release files for v$VERSION:"
 ls -lh "$DIST"

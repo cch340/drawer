@@ -245,9 +245,9 @@ final class CaptureController {
         let alert = NSAlert()
         alert.messageText = "Screen Recording permission needed"
         alert.informativeText = """
-            Turn on Cropmark in System Settings → Privacy & Security → Screen & System Audio Recording.
+            Turn on Drawer in System Settings → Privacy & Security → Screen & System Audio Recording.
 
-            Then quit and reopen Cropmark.
+            Then quit and reopen Drawer.
             """
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Cancel")

@@ -2,25 +2,36 @@
 
 **Files:** `App.swift`, `AppDelegate.swift`, `HotKeys.swift`, `DockPresence.swift`
 
-Starts the app, owns the menu bar icon and its menu, registers the global shortcuts, answers `cropmark://` links, and decides when Cropmark shows in the Dock.
+Drawer's shell: starts the app, makes sure only one copy runs, owns the menu bar icon and its menu, switches tools on and off, registers the global shortcuts, answers `cropmark://` links, and decides when Drawer shows in the Dock. The tools hang off it: Cropmark through `CaptureController`, Clipmark through `ClipmarkController` (see [Clipmark](clipmark.md)).
 
 ## Start-up
 
-`CropmarkMain.main()` (`App.swift`) first asks `DebugHarness.runIfRequested()`. If a `--debug-*` flag is present, the harness takes over and the normal app never starts (see [Tooling](tooling.md)). Otherwise it creates `AppDelegate` with activation policy `.accessory`. `Info.plist` also sets `LSUIElement`, so there's no Dock icon at launch.
+`DrawerMain.main()` (`App.swift`) first asks `DebugHarness.runIfRequested()`. If a `--debug-*` flag is present, the harness takes over and the normal app never starts (see [Tooling](tooling.md)). Otherwise it creates `AppDelegate` with activation policy `.accessory`. `Info.plist` also sets `LSUIElement`, so there's no Dock icon at launch.
 
 `AppDelegate.applicationDidFinishLaunching`:
 
+0. `takeOverAsOnlyCopy()`. Another process with the same bundle ID (`local.cropmark`) is either the app from before the rename (executable `Cropmark`), which is asked to quit (Drawer waits up to 3 s so it lets go of its shortcuts), or another Drawer, which is brought forward while this one quits. The unbundled harness has no bundle ID and skips this.
 1. Installs `MainMenu.make()` as `NSApp.mainMenu`.
    - The menu is invisible while the app is menu-bar only, but its key equivalents still route ⌘C, ⌘S, ⌘Z, zoom and the rest to editor windows.
    - It becomes the visible menu bar while the app is `.regular` (see below).
-2. Creates the status item with `Brand.menuBarImage()` and the menu from `makeMenu()`.
-3. Registers shortcuts from `Preferences.shared.shortcuts`, then subscribes to:
+2. Opens Clipmark (`ClipmarkController.open()`). If the history can't open (no Keychain key, the database won't open), Drawer still runs: the error is kept in `clipmarkProblem`, the shortcut shows it as a toast, and Settings › Clipmark shows a warning.
+3. Creates the status item with `Brand.menuBarImage()` (a drawer-chest template image) and builds the menu and shortcuts with `rebuildMenu()`, then subscribes to:
    - `$shortcuts`: re-registers when the user changes one.
    - `$isRecordingShortcut`: unregisters everything while the Settings window is listening for keys, so the combination being recorded isn't swallowed by the old shortcut.
+   - `$cropmarkEnabled`, `$clipmarkEnabled`: rebuilds the menu and shortcuts (a tool that's off has neither), and switches Clipmark's watching on or off.
+   - `ClipmarkSettings.objectWillChange`: `ClipmarkController.applySettings()` (a smaller limit prunes at once; hide-from-captures applies to an open popup).
+
+## Tools
+
+`DrawerTool` (`Preferences.swift`) lists the tools: `cropmark` and `clipmark`, with a title and summary for Settings › General. `Preferences.cropmarkEnabled`/`clipmarkEnabled` say which are on, and every `CommandID` has a `tool`. The menu is built from what's on:
+
+- Cropmark: the six captures, Delayed Capture, Close All Pins.
+- Clipmark: Show Clipboard History, Pause Clipboard History (checked while paused), Clear Clipboard History… (asks first; keeps pins).
+- Always: Settings…, About Drawer, Quit Drawer.
 
 ## Commands
 
-The six capture actions are `CommandID` cases (defined in `Preferences.swift`). Every way of starting one ends in `AppDelegate.run(_:fromMenu:)` → `CaptureController.start(_:delay:countdown:)`.
+The six capture actions and Clipmark's `clipboardHistory` are `CommandID` cases (defined in `Preferences.swift`; `CommandID.captures` is the six). `clipboardHistory` toggles the popup. Every way of starting a capture ends in `AppDelegate.run(_:fromMenu:)` → `CaptureController.start(_:delay:countdown:)`.
 
 | Trigger | Where |
 |---|---|
@@ -30,11 +41,11 @@ The six capture actions are `CommandID` cases (defined in `Preferences.swift`). 
 | `cropmark://…` link | `application(_:open:)` |
 | Logi Options+ plugin | opens a `cropmark://` link (see [Logi plugin](logi-plugin.md)) |
 
-**Links.** The host is lowercased and hyphens are removed, then matched against `CommandID.rawValue.lowercased()`. So `cropmark://lastarea` and `cropmark://last-area` both work. `settings` opens Settings. Anything else shows an "Unknown Cropmark link" toast. The scheme is declared under `CFBundleURLTypes` in `macos/Resources/Info.plist`. macOS learns about it when the app is first opened, or via `lsregister -f macos/build/Cropmark.app`.
+**Links.** The host is lowercased and hyphens are removed, then matched against `CommandID.rawValue.lowercased()`. So `cropmark://lastarea` and `cropmark://last-area` both work. Only captures have links. `settings` opens Settings on the Cropmark tab. A capture link while Cropmark is off shows a "Cropmark is switched off" toast; anything else shows "Unknown Cropmark link". The scheme is declared under `CFBundleURLTypes` in `macos/Resources/Info.plist`. macOS learns about it when the app is first opened, or via `lsregister -f macos/build/Drawer.app`.
 
 **Adding a command:**
-1. Add a `CommandID` case with a `title` and `defaultShortcut`.
-2. Handle it in `AppDelegate.run`.
+1. Add a `CommandID` case with a `title`, `defaultShortcut` and `tool`.
+2. Handle it in `AppDelegate.run`, and add it to `makeMenu`. (Add it to `CommandID.captures` if it's a capture with a link.)
 
 The menu, shortcut recording and link support then come for free. Add a matching Logi action if wanted.
 
@@ -46,14 +57,14 @@ The menu, shortcut recording and link support then come for free. Add a matching
 - `register` returns `false` when another app already owns the combination. `registerShortcuts` collects those into `Preferences.unavailableShortcuts`, and the Settings window shows a warning for them.
 - `unregisterAll()` runs before every re-registration.
 
-Status menu items show the shortcut as their key equivalent, built from `Shortcut.key` and `menuModifiers`, but only when registration succeeded.
+A tool that's off gets no hot keys. Status menu items show the shortcut as their key equivalent, built from `Shortcut.key` and `menuModifiers`, but only when registration succeeded.
 
 ## Dock and ⌘Tab (`DockPresence`)
 
-Cropmark is menu-bar only, except while an editor or the Settings window is open:
+Drawer is menu-bar only, except while an editor or the Settings window is open:
 
 - `DockPresence.track(window)` switches to `.regular`, which gives a Dock icon, a place in ⌘Tab and the visible menu bar. It watches that window's `willCloseNotification`.
 - When the last tracked window closes, it waits 150 ms (so the window finishes closing), then switches back to `.accessory`.
-- Pins, toasts and overlays are deliberately not tracked.
+- Pins, toasts, overlays and Clipmark's popup are deliberately not tracked.
 
 Callers: `EditorWindowController.present()` and `SettingsWindowController.show(_:)`. `applicationShouldHandleReopen` returns `true`, so clicking the Dock icon brings open windows forward.
