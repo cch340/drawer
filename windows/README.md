@@ -4,7 +4,7 @@ One tray app for Windows 11 that runs Drawer's tools:
 
 - **Cropmark** captures your screen, then lets you mark up, measure and read what you captured. It's a Rust port of the Mac app, with the same shortcuts, tools and links. Ctrl takes the place of the Mac's ⌘.
 - **Clipmark** keeps what you copy (text, images, files), and a shortcut opens a searchable list that pastes back into the app you were using. See [tools/clipmark/README.md](tools/clipmark/README.md).
-- **Typemark** replaces abbreviations as you type: `;addr` becomes your address in any app, with the date, the clipboard, blanks to fill in, other snippets or the cursor's place filled in. Patterns, formatted text and pictures, a search popup, import from Beeftext, Espanso or CSV, and suggestions from what you type often. Windows only (macOS has text replacement built in). See [tools/typemark/README.md](tools/typemark/README.md).
+- **Typemark** replaces abbreviations as you type: `;addr` becomes your address in any app, with the date, the clipboard, blanks to fill in, other snippets or the cursor's place filled in. Patterns, formatted text and pictures, a search popup, import from Beeftext, Espanso or CSV, and suggestions from what you type often. The Mac app has it too, without pictures and suggestions. See [tools/typemark/README.md](tools/typemark/README.md).
 
 There's one tray icon, one Settings window and one sign-in entry for all of them, and any tool can be switched off.
 

@@ -4,14 +4,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-This repo is **Drawer** (`github.com/cch340/drawer`, formerly `cropmark`): a suite of small utility apps for macOS and Windows. It holds Cropmark, a screenshot and markup tool, Clipmark, a clipboard history (see `windows/tools/clipmark/README.md` and `docs/modules/clipmark.md`), and Typemark, text replacement (see `windows/tools/typemark/README.md` and `docs/modules/typemark.md`). On both platforms they run inside one app called Drawer: `Drawer.exe` in the tray on Windows, `Drawer.app` in the menu bar on the Mac. Layout:
+This repo is **Drawer** (`github.com/cch340/drawer`, formerly `cropmark`): a suite of small utility apps for macOS and Windows. It holds Cropmark, a screenshot and markup tool, Clipmark, a clipboard history (see `windows/tools/clipmark/README.md` and `docs/modules/clipmark.md`), Typemark, text replacement (see `windows/tools/typemark/README.md` and `docs/modules/typemark.md`), and Tilemark, window layouts, on the Mac only (see `docs/modules/tilemark.md`). On both platforms they run inside one app called Drawer: `Drawer.exe` in the tray on Windows, `Drawer.app` in the menu bar on the Mac. Layout:
 
-- `macos/`: the Mac app, Drawer. Swift package (`macos/Package.swift`, `macos/Sources/Drawer/`, `macos/Resources/`, `macos/scripts/`). The shell (app delegate, settings, shortcuts, harness, shared UI) is at the top of `Sources/Drawer/`; the tools are in `Sources/Drawer/Cropmark/`, `Sources/Drawer/Clipmark/` and `Sources/Drawer/Typemark/`.
-- `windows/`: the Windows app, Drawer (Cropmark and Clipmark). Rust (see "Windows port" below).
+- `macos/`: the Mac app, Drawer. Swift package (`macos/Package.swift`, `macos/Sources/Drawer/`, `macos/Resources/`, `macos/scripts/`). The shell (app delegate, settings, shortcuts, harness, shared UI) is at the top of `Sources/Drawer/`; the tools are in `Sources/Drawer/Cropmark/`, `Sources/Drawer/Clipmark/`, `Sources/Drawer/Typemark/` and `Sources/Drawer/Tilemark/`.
+- `windows/`: the Windows app, Drawer (Cropmark, Clipmark and Typemark). Rust (see "Windows port" below).
 - `integrations/CropmarkPlugin/`: Logi Options+ plugin in C#, shared by both.
-- `docs/`: module write-ups and design notes. Release files from both platforms go to the repo-root `dist/`.
+- `docs/`: module write-ups, design notes, and `platforms.md` (what the Mac and Windows apps each have). Release files from both platforms go to the repo-root `dist/`.
 
 The Mac app is a native macOS (14+) menu bar app. Swift 6 package, AppKit with some SwiftUI, no Xcode project. User-facing docs are in README.md.
+
+## Mac and Windows: keep `docs/platforms.md` true
+
+The two apps share behaviour, not code. `docs/platforms.md` says what each has, what's still to do on one of them, and logs every feature and fix. **After adding, changing or fixing something in either app, update it in the same change**, before saying the work is done:
+- its row under Features, and a line at the top of the Log
+- when the other app needs it too, a line under Still to do. For a fix, look in the other app's code for the same bug first; don't assume.
+
+A Stop hook (`.claude/hooks/platform-doc.sh`, from `.claude/settings.json`) asks for this once per state of the code when Swift, Rust or plugin code changed and the page didn't. A refactor with nothing new for the user needs no entry.
 
 ## Commands
 
@@ -36,9 +44,10 @@ There's no test suite and no linter. Check changes with `DebugHarness` (`macos/S
 - `--debug-ocr img.png`, `--debug-zeros` (OCR's O-for-0 rule), `--debug-keys` (shortcut names and macOS clash detection).
 - Clipmark: `--debug-clipmark-checks` (store, search, model and clipboard rules; prints PASS/FAIL per check), `--debug-read` (what Clipmark would keep from the clipboard as it is; reads only, prints no content), `--debug-popup [--query text] [--filter images] [--edit] [--show-in-captures]` (the history over sample clips in an in-memory store; `--filter invoices` opens the sample collection, `--edit` starts with the selected clip being edited). The popup takes the keyboard, so what the person is typing lands in it: open it only when needed, one at a time.
 - Typemark: `--debug-typemark-checks`, `--debug-expand "Today ;date, ok"`, `--debug-snippets [--select ";reply"]`, `--debug-form ";reply"`, `--debug-search`. None watches the keyboard or types; the real app does both, so don't run it unattended with Typemark on.
+- Tilemark: `--debug-tilemark-checks` (pure), `--debug-tilemark-live` (moves two windows of its own through Accessibility, no others).
 - Split Rows: `--debug-split-checks` (finding rows, row text, the real OCR on a drawn table), `--debug-split-rows [img.png] [--out dir]` (the cuts, columns and each row's text; no UI), `--debug-split [img.png] [--into]` (the editor in Split Rows over a sample Clipmark; the sample table when no image), `--debug-queue` (the paste-in-order panel).
 - Window flags print ` ID n` at the end of each `WINDOW` line: `screencapture -x -o -l<n> file.png` grabs that window even when it's behind others (the harness can't come to the front over VS Code).
-- `--debug-editor img.png [--scale 1] [--zoom 200] [--for-clip] [--width 500]` (`--for-clip`: clip mode, with Update Clip; `--width`: made too narrow, to check that it widens), `--debug-pin`, `--debug-overlay`, `--debug-settings 0-6 [--missing-permissions]`, `--debug-toast`, `--debug-capture area|fullscreen|text|scrolling|fullpage`. Add `--theme light|dark` and `--accent teal` to see a window in another appearance. These open real UI and print `WINDOW x,y,w,h` (top-left global points) and `MOUSE x,y`. Add `--quit-after N`, then `screencapture -x -o -l<ID> file.png` (the ID ends the `WINDOW` line) to look at just that window, even behind VS Code.
+- `--debug-editor img.png [--scale 1] [--zoom 200] [--for-clip] [--width 500]` (`--for-clip`: clip mode, with Update Clip; `--width`: made too narrow, to check that it widens), `--debug-pin`, `--debug-overlay`, `--debug-settings 0-7 [--missing-permissions]`, `--debug-toast`, `--debug-capture area|fullscreen|text|scrolling|fullpage`. Add `--theme light|dark` and `--accent teal` to see a window in another appearance. These open real UI and print `WINDOW x,y,w,h` (top-left global points) and `MOUSE x,y`. Add `--quit-after N`, then `screencapture -x -o -l<ID> file.png` (the ID ends the `WINDOW` line) to look at just that window, even behind VS Code.
 
 Things to know about the harness:
 - It runs unbundled. It uses the terminal's Screen Recording permission and the UserDefaults domain `Drawer`, not the app's `local.cropmark`, so test data there doesn't touch the real settings.
@@ -93,8 +102,9 @@ Each area has a deeper write-up in `docs/modules/` (index: `docs/modules/README.
 - `ClipmarkController` polls `NSPasteboard.changeCount` every 0.4 s, decides what to keep (`ClipboardIO.decide`: files, then text, then image), and stores it in `ClipStore` (SQLite, same schema as Windows; text, app, images and formatting sealed with AES-GCM, key in the Keychain, dedup by HMAC). The popup is a non-activating `NSPanel` with SwiftUI inside (`ClipmarkPopup.swift`); paste writes the clip with Clipmark's own marker type and posts ⌘V (Accessibility).
 - Split Rows crosses both tools: the editor's `SplitModel`/`SplitBar` (`Cropmark/SplitRows.swift`, cuts by `RowSplitter`, row text by `TextRecognizer.words`) hand a `RowBatch` to `SplitRowsBridge.deliver`, which `AppDelegate` points at Clipmark's `addCollection`/`appendToCollection`; `SplitRowsBridge.collections` offers Clipmark's collections (nil when Clipmark is off). Paste in order (⌘↩ on a collection row) watches ⌘V/Esc with a global `NSEvent` monitor and ignores Clipmark's own ⌘V by its `eventSourceUserData` mark.
 - `TypemarkController` expands snippets. `KeyWatcher`'s active event tap runs on its own thread (never make it wait for the main one) and holds back the key that finishes an abbreviation; every event Drawer posts carries `ClipmarkController.ownEventMark` so it isn't taken for typing. `snippets.json` and the variables are the same as on Windows: change both. Off by default.
+- `TilemarkController` moves the window in front: `TileLayout.plan` (pure) decides where, `TargetWindow` does it through Accessibility. Each `TileAction` is a `CommandID` with the same raw value. Mac only, off by default.
 - Editing a clip: text is edited in the popup (`ClipmarkPopupModel.editing`, `ClipStore.updateText`). An image goes the other way across the tools: `ClipmarkController.onEditImage`, which `AppDelegate.editClip` points at Cropmark's editor in clip mode (`EditorWindowController.ClipEdit`), and Update Clip comes back through `replaceImage`.
-- Details in `docs/modules/clipmark.md`, `docs/modules/typemark.md` and `docs/modules/editor.md`.
+- Details in `docs/modules/clipmark.md`, `docs/modules/typemark.md`, `docs/modules/tilemark.md` and `docs/modules/editor.md`.
 
 **Look and feel.** `Brand.swift` has:
 - the accent, `Brand.accentColor` / `Brand.accent`: the color chosen in Settings → Appearance (`Preferences.accent`, magenta `#E0218A` by default). Use it for chrome; annotations are content and keep `Brand.magenta` as just one palette color. `NSApp.appearance` follows `Preferences.appearance`.
