@@ -91,7 +91,7 @@ Moves and resizes the window in front, on the Mac (Windows has Snap for this). T
 | ⌃⌥D, F, G | Thirds: first, center, last |
 | ⌃⌥E, T | The first or last two thirds |
 
-**Almost Maximize** has no shortcut until you set one. Change them all in Settings › Tilemark, or choose a layout from **Move Window** in the menu bar menu. If another window manager (Raycast, Rectangle, Magnet) has the same shortcuts, turn them off there, or both may move the window.
+**Almost Maximize** has no shortcut until you set one. Change them all in Settings › Tilemark, or choose a layout from **Tilemark** in the menu bar menu. If another window manager (Raycast, Rectangle, Magnet) has the same shortcuts, turn them off there, or both may move the window.
 
 ## Install
 
@@ -149,7 +149,7 @@ Change these in **Settings → Shortcuts**.
 - **Tilemark:** its shortcuts, and whether pressing a half again changes its size.
 - **Shortcuts:** record your own, grouped by tool. Drawer warns you if macOS or another app already uses one.
 
-The menu bar icon also has Show, Pause and Clear Clipboard History, Search, Edit and Pause Snippets, and Move Window.
+The menu bar icon's menu has a submenu for each tool that's on, with everything it does and the shortcuts, then Settings, About and Quit.
 
 ## Start captures from other apps
 

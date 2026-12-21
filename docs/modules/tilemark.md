@@ -17,7 +17,7 @@ macOS 15 and later tile windows themselves. Tilemark is for what they don't do: 
 | `TileIcon.swift` | The small pictures in the menu and Settings |
 | `TilemarkChecks.swift` | The checks, and the live check |
 
-Each `TileAction` is also a `CommandID` with the same raw value (`CommandID.tile`), so shortcuts, clashes and the menu work as for every other command. A check fails if one lacks the other. The menu shows them under **Move Window**; Settings › Tilemark has their shortcuts.
+Each `TileAction` is also a `CommandID` with the same raw value (`CommandID.tile`), so shortcuts, clashes and the menu work as for every other command. A check fails if one lacks the other. The menu shows them under **Tilemark**; Settings › Tilemark has their shortcuts.
 
 ## Rules
 

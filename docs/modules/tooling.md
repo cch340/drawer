@@ -77,6 +77,7 @@ swift build
 | `--debug-typemark-checks` | Typemark's checks (matching, variables, formatting, import, the file), mostly ported from the Windows tests |
 | `--debug-expand "text" [--immediately]` | The text as it would read over the example snippets. Types nothing |
 | `--debug-snippets [--select ";reply"]`, `--debug-form ";reply"`, `--debug-search` | Typemark's windows over the example snippets. None watches the keyboard, types or saves |
+| `--debug-menu [cropmark,tilemark]` | The menu bar menu as text, with those tools on (all when none are named). Opens nothing |
 | `--debug-tilemark-checks` | Tilemark's checks (layouts, sizes, displays, restore) on made-up displays. Moves nothing |
 | `--debug-tilemark-live` | Moves two windows of its own, opened by a second harness process, through Accessibility. Touches no other window |
 | `--debug-queue` | The paste-in-order panel over the sample collection (never pastes or watches keys) |

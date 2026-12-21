@@ -25,13 +25,14 @@ Drawer's shell: starts the app, makes sure only one copy runs, owns the menu bar
 
 ## Tools
 
-`DrawerTool` (`Preferences.swift`) lists the tools: `cropmark`, `clipmark`, `typemark` and `tilemark`, with a title and summary for Settings › General. `Preferences.cropmarkEnabled`/`clipmarkEnabled`/`typemarkEnabled`/`tilemarkEnabled` say which are on, and every `CommandID` has a `tool`. The menu starts with **Permissions Needed…** (opens Settings › General) while a permission that a tool in use needs is missing (`Permission.anyMissing`, read each time the menu opens). The rest is built from what's on:
+`DrawerTool` (`Preferences.swift`) lists the tools: `cropmark`, `clipmark`, `typemark` and `tilemark`, with a title and summary for Settings › General. `Preferences.cropmarkEnabled`/`clipmarkEnabled`/`typemarkEnabled`/`tilemarkEnabled` say which are on, and every `CommandID` has a `tool`. The menu starts with **Permissions Needed…** (opens Settings › General) while a permission that a tool in use needs is missing (`Permission.anyMissing`, read each time the menu opens). Then comes a submenu for each tool that's on, with its name and icon (`DrawerTool.symbol`, also its Settings tab's; `makeMenu(for:)`), so the menu stays short:
 
 - Cropmark: the six captures, Delayed Capture, Close All Pins.
 - Clipmark: Show Clipboard History, Pause Clipboard History (checked while paused), Clear Clipboard History… (asks first; keeps pins).
 - Typemark: Search Snippets…, Edit Snippets…, Pause Snippets (checked while paused).
-- Tilemark: a Move Window submenu with every layout.
-- Always: Settings…, About Drawer, Quit Drawer.
+- Tilemark: every layout, with a small picture of each.
+
+Below them, always: Settings…, About Drawer, Quit Drawer. `--debug-menu` prints the menu.
 
 ## Commands
 
@@ -49,7 +50,7 @@ The six capture actions, Clipmark's `clipboardHistory`, Typemark's `searchSnippe
 
 **Adding a command:**
 1. Add a `CommandID` case with a `title`, `defaultShortcut` (nil for none) and `tool`.
-2. Handle it in `AppDelegate.run`, and add it to `makeMenu`. (Add it to `CommandID.captures` if it's a capture with a link.)
+2. Handle it in `AppDelegate.run`, and add it to its tool's items in `makeMenu(for:)`. (Add it to `CommandID.captures` if it's a capture with a link.)
 
 The menu, shortcut recording and link support then come for free. Add a matching Logi action if wanted.
 

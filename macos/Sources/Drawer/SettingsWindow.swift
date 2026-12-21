@@ -22,12 +22,12 @@ final class SettingsWindowController: NSWindowController {
 
         add(GeneralSettings(), title: "General", symbol: "gearshape")
         add(AppearanceSettings(), title: "Appearance", symbol: "paintpalette")
-        add(CropmarkSettingsView(), title: "Cropmark", symbol: "camera.viewfinder")
-        add(ClipmarkSettingsView(), title: "Clipmark", symbol: "list.clipboard")
+        add(CropmarkSettingsView(), title: "Cropmark", symbol: DrawerTool.cropmark.symbol)
+        add(ClipmarkSettingsView(), title: "Clipmark", symbol: DrawerTool.clipmark.symbol)
         if let typemark = Self.typemark {
-            add(TypemarkSettingsView(controller: typemark, model: typemark.model), title: "Typemark", symbol: "text.cursor")
+            add(TypemarkSettingsView(controller: typemark, model: typemark.model), title: "Typemark", symbol: DrawerTool.typemark.symbol)
         }
-        add(TilemarkSettingsView(), title: "Tilemark", symbol: "rectangle.split.2x1")
+        add(TilemarkSettingsView(), title: "Tilemark", symbol: DrawerTool.tilemark.symbol)
         add(ShortcutSettings(), title: "Shortcuts", symbol: "command")
         add(AboutSettings(), title: "About", symbol: "info.circle")
 
