@@ -1,5 +1,6 @@
-# Builds Drawer (Cropmark and Clipmark in one tray app) in release mode and installs it to
-# %LOCALAPPDATA%\Programs\Drawer.
+# Builds Drawer in release mode and installs it to C:\Program Files\Drawer, the way Settings ›
+# General › Permissions › Turn On… does: marked as an accessibility app (uiAccess), signed with
+# a certificate made on this PC, and in the Start menu. Windows asks for approval once.
 #   -Run  starts the installed copy afterwards.
 # Stops a running Drawer first, and any standalone Cropmark.exe or Clipmark.exe from before
 # Drawer (Drawer runs both tools now; their settings and history carry over).
@@ -18,18 +19,23 @@ try {
     Pop-Location
 }
 
-# Stop running copies, and wait until they have exited so the file can be replaced.
-$names = 'Drawer', 'Cropmark', 'Clipmark'
-Stop-Process -Name $names -ErrorAction SilentlyContinue
-$deadline = (Get-Date).AddSeconds(10)
-while ((Get-Process -Name $names -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
-    Start-Sleep -Milliseconds 200
-}
+# As administrator: stop running copies (one with uiAccess can't be stopped from here), then
+# let the new build install itself.
+$built = Join-Path $workspace 'target\release\Drawer.exe'
+$elevated = @"
+`$names = 'Drawer', 'Cropmark', 'Clipmark'
+Stop-Process -Name `$names -Force -ErrorAction SilentlyContinue
+`$deadline = (Get-Date).AddSeconds(10)
+while ((Get-Process -Name `$names -ErrorAction SilentlyContinue) -and (Get-Date) -lt `$deadline) { Start-Sleep -Milliseconds 200 }
+`$p = Start-Process -FilePath '$($built -replace "'", "''")' -ArgumentList '--set-up-access' -Wait -PassThru
+exit `$p.ExitCode
+"@
+$encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($elevated))
+$install = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden `
+    -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded
+if ($install.ExitCode -ne 0) { throw "installing failed (exit $($install.ExitCode)); run '$built --set-up-access' in an administrator terminal to see why" }
 
-$dest = Join-Path $env:LOCALAPPDATA 'Programs\Drawer'
-New-Item -ItemType Directory -Force -Path $dest | Out-Null
-$exe = Join-Path $dest 'Drawer.exe'
-Copy-Item -Force (Join-Path $workspace 'target\release\Drawer.exe') $exe
+$exe = Join-Path $env:ProgramFiles 'Drawer\Drawer.exe'
 Write-Host "Installed $exe"
 
 foreach ($old in 'Cropmark', 'Clipmark') {
@@ -40,5 +46,6 @@ foreach ($old in 'Cropmark', 'Clipmark') {
 }
 
 if ($Run) {
+    # Through the shell: Windows starts an accessibility app only that way.
     Start-Process $exe
 }

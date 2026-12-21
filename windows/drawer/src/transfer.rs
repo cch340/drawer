@@ -311,7 +311,7 @@ fn open(data: &[u8], password: &str) -> Result<Vec<u8>, Failure> {
 }
 
 /// Bytes as base64 in JSON, as Swift's `JSONEncoder` writes `Data`.
-mod base64 {
+pub(crate) mod base64 {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
     pub fn encode(bytes: &[u8]) -> String {

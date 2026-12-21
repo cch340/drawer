@@ -2,6 +2,7 @@
 //! or UI framework: names a tool owns (its single-instance mutex, its link scheme, its
 //! sign-in value) are passed in.
 
+pub mod access;
 pub mod clipboard;
 pub mod console;
 pub mod crypto;

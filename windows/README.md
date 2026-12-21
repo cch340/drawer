@@ -8,20 +8,28 @@ One tray app for Windows 11 that runs Drawer's tools:
 
 There's one tray icon, one Settings window and one sign-in entry for all of them, and any tool can be switched off.
 
-It's built for use at this PC, not for distribution: there's no installer and no signing.
+It's built for use at this PC, not for distribution: the release zip is unsigned, and the install below signs Drawer with a certificate made on that PC.
 
 ## Build and install
 
 Needs Rust (`~/.cargo/bin/cargo`) and the Windows SDK (for `rc.exe`, which embeds the icon and version info; without it the app still builds but Explorer shows no icon).
 
 ```powershell
-windows\scripts\build.ps1        # release build, then copy to %LOCALAPPDATA%\Programs\Drawer
+windows\scripts\build.ps1        # release build, then install to C:\Program Files\Drawer (Windows asks once)
 windows\scripts\build.ps1 -Run   # the same, then start the installed copy
 ```
 
-The script stops a running Drawer before replacing the exe, and any standalone `Cropmark.exe` or `Clipmark.exe` from before Drawer. Drawer writes the `cropmark://` link registration on every start, so links point at the installed copy after the first run.
+The script stops a running Drawer before replacing the exe, and any standalone `Cropmark.exe` or `Clipmark.exe` from before Drawer, then installs the build the way Settings › General › Permissions › Turn On… does (below). Drawer writes the `cropmark://` link registration on every start, so links point at the installed copy after the first run.
 
 **Coming from the standalone Cropmark (or the first Clipmark):** settings and history stay where they were and carry over. On its first start Drawer replaces their start-at-sign-in entries with its own (only if one was on), and takes over `cropmark://` links. If an old copy is still running, Drawer asks you to quit it first. An old `Cropmark.exe` started later just hands over to Drawer. The old program folders aren't deleted; `build.ps1` says where they are.
+
+**Working over administrator apps** (Settings › General › Permissions). Windows keeps an ordinary app from coming to the front over an app running as administrator (Task Manager always does), typing into it or watching its keys. Without the permission, Print Screen does nothing while Task Manager is in front, and Typemark and Clipmark can't type into it. Screen readers get past this with `uiAccess` in their manifest, which Windows honors only for a signed exe in a folder only administrators can change. **Turn On…** (`drawer/src/install.rs`) starts `Drawer.exe --set-up-access` as administrator (Windows asks once), which:
+
+1. copies the exe to `C:\Program Files\Drawer\Drawer.new.exe` and sets `uiAccess="true"` in its manifest (`drawer_win::access::set_manifest`);
+2. makes a code-signing certificate, `CN=Drawer (signed on this PC)`, adds it to the PC's trusted roots and trusted publishers (removing older ones), signs the copy, and deletes the certificate's private key, so nothing else can be signed with it;
+3. puts the copy in place as `Drawer.exe` (one still running there is renamed aside and deleted when Windows restarts), and adds `Drawer.lnk` to the Start menu for everyone.
+
+The Drawer that asked then starts the installed copy with `--after <its pid>` and quits; the new one waits for it, moves Open at login to itself and deletes the old `%LOCALAPPDATA%\Programs\Drawer\Drawer.exe`. Settings, history and snippets are in `%APPDATA%` and `%LOCALAPPDATA%\Clipmark`, so they don't move. An exe marked `uiAccess` must be started through the shell (`drawer_win::access::start`), not `CreateProcess`. It runs a step above ordinary apps, so Drawer lets their messages it relies on through (`allow_messages_from_ordinary_apps`: links from a second launch, theme changes, "the taskbar is back"). To install a new version, run the new `Drawer.exe` and use Turn On… again (or `build.ps1`).
 
 Other commands, from `windows\` (a Cargo workspace; builds land in `windows\target\`):
 
@@ -146,12 +154,13 @@ The window-opening flags print `WINDOW x,y,w,h "title"` lines.
 - **Full page capture** selects an area the same way, then scrolls it for you with the mouse wheel: to the top first, then down to the end (the pointer moves over the area while it runs, so leave the mouse alone; Done or Esc stops early). It works in any app that scrolls with the wheel, not only browsers, but unlike Edge's own full-page screenshot it sees the page as it's shown, so a header that stays at the top of the page can repeat in the picture.
 - Scrolling capture works scrolling down only. Fixed footers and lists of identical rows can confuse it.
 - Only QR codes are read, not other barcodes.
-- No installer, no auto-update, not signed.
+- No installer, no auto-update. The release zip isn't signed; the copy installed from Settings › Permissions is signed only for that PC.
 
 ## First-run checklist
 
 Not yet checked on the installed copy, because it needs a person at the keyboard. Run `windows\scripts\build.ps1 -Run`, then:
 
+- [ ] Settings › General › Permissions › Turn On…: Windows asks once, Drawer restarts from `C:\Program Files\Drawer`, the row says Allowed, Drawer is in Start search, and Open at login (if on) points at the new copy. Then with Task Manager in front: Print Screen captures, a Typemark abbreviation expands in its search box, and Clipmark pastes there. Dragging a capture out of the editor into Explorer and a chat app still works.
 - [ ] One drawer icon appears in the tray (the old Cropmark icon is gone) and suits the taskbar theme (flip Windows light or dark mode to see it redraw).
 - [ ] Your Cropmark settings carried over (Settings › Cropmark and Shortcuts show what you had).
 - [ ] If Cropmark started at sign-in before, Settings › General › Open at login is on, and `HKCU\...\Run` has `Drawer` and no `Cropmark`.

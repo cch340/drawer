@@ -29,6 +29,10 @@ use winit::window::WindowId;
 /// Runs Drawer: one instance, in the tray, until Quit.
 pub fn run(args: &[String]) -> i32 {
     let link = args.iter().skip(1).find(|a| a.to_ascii_lowercase().starts_with("cropmark:")).cloned();
+    if let Some(pid) = crate::install::after_pid(args) {
+        // Started by the copy that just installed this one: let it quit first.
+        drawer_win::access::wait_for_exit(pid, 15_000);
+    }
     let _guard = match instance::acquire(MUTEX) {
         Instance::Primary(guard) => guard,
         Instance::Secondary => {
@@ -45,7 +49,11 @@ pub fn run(args: &[String]) -> i32 {
             return 1;
         }
     };
+    drawer_win::access::allow_messages_from_ordinary_apps();
     if let Ok(exe) = std::env::current_exe() {
+        if crate::install::is_installed_copy(&exe) {
+            crate::install::settle_in(&exe);
+        }
         let _ = cropmark::app::registry::register_link_protocol(&exe);
         if let Err(e) = migrate::move_sign_in(SOFTWARE, &exe) {
             eprintln!("couldn't move the sign-in entries to Drawer: {e}");
@@ -314,6 +322,27 @@ impl Drawer {
                 {
                     win.transfer.written(result);
                     self.host.request_repaint(window);
+                }
+            }
+            ShellEvent::SetUpAccess => {
+                let proxy = self.shell_proxy.clone();
+                std::thread::spawn(move || {
+                    let _ = proxy.send_event(ShellEvent::AccessSetUp(crate::install::set_up_as_administrator()));
+                });
+            }
+            ShellEvent::AccessSetUp(result) => {
+                // Installed: hand over to the copy in Program Files, which waits for this one.
+                let result = result.and_then(|()| crate::install::start_installed().map_err(Some));
+                match result {
+                    Ok(()) => el.exit(),
+                    Err(why) => {
+                        if let Some(id) = self.settings_window
+                            && let Some(win) = self.host.content_mut::<SettingsWindow>(id)
+                        {
+                            win.access_failed(why);
+                            self.host.request_repaint(id);
+                        }
+                    }
                 }
             }
             ShellEvent::RestartExplorer => {

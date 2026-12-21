@@ -7,6 +7,7 @@ pub mod debug;
 pub mod events;
 pub mod host;
 pub mod icon;
+pub mod install;
 pub mod menu_icons;
 pub mod migrate;
 pub mod settings;
@@ -21,6 +22,9 @@ pub fn run(args: Vec<String>) -> i32 {
     if args.iter().any(|a| a == "--version") {
         println!("Drawer {}", env!("CARGO_PKG_VERSION"));
         return 0;
+    }
+    if args.iter().any(|a| a == install::SET_UP_FLAG) {
+        return install::set_up(&args);
     }
     if args.iter().any(|a| a.starts_with("--debug-")) {
         return debug::run(&args);
