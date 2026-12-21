@@ -9,7 +9,7 @@ This is the first version: capture, history, search and paste work, with setting
 Clipmark is part of `Drawer.exe`; it isn't a program of its own any more. From PowerShell, in the repo:
 
 ```powershell
-windows\scripts\build.ps1        # release build, then copy to %LOCALAPPDATA%\Programs\Drawer
+windows\scripts\build.ps1        # release build, then install to C:\Program Files\Drawer (Windows asks once)
 windows\scripts\build.ps1 -Run   # the same, then start it
 ```
 

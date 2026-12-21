@@ -157,7 +157,7 @@ Run these from `windows/` (cargo is at `~/.cargo/bin/cargo`):
 cargo test --workspace --lib                            # unit tests
 cargo clippy --workspace --all-targets -- -D warnings   # lint
 cargo build --release -p drawer                         # target/release/Drawer.exe
-scripts/build.ps1 [-Run]                    # release build, install to %LOCALAPPDATA%\Programs\Drawer
+scripts/build.ps1 [-Run]                    # release build, install to C:\Program Files\Drawer as an accessibility app (uiAccess; Windows asks once)
 scripts/release.ps1                         # ..\dist\Drawer-Windows-<version>.zip + SHA256SUMS-Windows.txt
 cargo run -p drawer --example make_icon     # redraw drawer/assets/drawer.ico and app-icon-256.png (drawn in drawer/src/icon.rs)
 ```

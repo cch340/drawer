@@ -338,6 +338,7 @@ pub mod glyph {
     pub const CHECK: char = '\u{E73E}';
     pub const ADD: char = '\u{E710}';
     pub const FONT: char = '\u{E8D2}';
+    pub const SHIELD: char = '\u{EA18}';
 }
 
 #[cfg(test)]

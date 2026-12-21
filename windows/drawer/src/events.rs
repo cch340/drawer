@@ -46,6 +46,10 @@ pub enum ShellEvent {
     TransferOpened { window: WindowId, result: Box<Result<crate::transfer::TransferFile, crate::transfer::Failure>> },
     /// Settings' Export…: what was written, or why not (empty: cancelled).
     TransferWritten { window: WindowId, result: Result<String, String> },
+    /// Settings › Permissions: install with the permission to work over administrator apps.
+    SetUpAccess,
+    /// That install finished: `Err(None)` when the person said no to Windows.
+    AccessSetUp(Result<(), Option<String>>),
 }
 
 impl From<HostSignal> for ShellEvent {

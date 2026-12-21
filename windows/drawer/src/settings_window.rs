@@ -144,6 +144,10 @@ pub struct SettingsWindow {
     problem: Option<String>,
     /// Settings › General › Move to another device.
     pub(crate) transfer: crate::transfer_ui::TransferUi,
+    /// Whether Drawer has the permission to work over administrator apps.
+    ui_access: bool,
+    /// Its install is under way (Windows is asking, or it's copying).
+    access_busy: bool,
 }
 
 impl SettingsWindow {
@@ -162,6 +166,49 @@ impl SettingsWindow {
             win_v_turned_off: false,
             problem: None,
             transfer: Default::default(),
+            ui_access: drawer_win::access::has_ui_access(),
+            access_busy: false,
+        }
+    }
+
+    /// The install for the permission didn't happen: `None` when the person said no.
+    pub fn access_failed(&mut self, why: Option<String>) {
+        self.access_busy = false;
+        self.problem = why.map(|w| format!("Couldn't turn on working over administrator apps: {w}"));
+    }
+
+    /// Settings › General › Permissions, as on the Mac: what Drawer may do that Windows has to
+    /// allow. One here: working over apps that run as administrator.
+    fn permissions(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
+        section(ui, "Permissions");
+        card(ui, |ui| {
+            let (allowed, busy) = (self.ui_access, self.access_busy);
+            let mut turn_on = false;
+            setting_row(
+                ui,
+                Some(glyph::SHIELD),
+                "Work over administrator apps",
+                Some("Capture, paste and expand snippets while an app running as administrator, such as Task Manager, is in front"),
+                |ui| {
+                    if allowed {
+                        let p = palette(ui);
+                        ui.label(RichText::new("Allowed").size(14.0).color(p.text_secondary));
+                        ui.label(RichText::new(glyph::CHECK.to_string()).font(drawer_shell::widgets::icon_font(14.0)).color(accent()));
+                    } else if busy {
+                        ui.label(RichText::new("Waiting for Windows…").size(14.0).color(palette(ui).text_secondary));
+                    } else {
+                        turn_on = button(ui, None, "Turn On…").clicked();
+                    }
+                },
+            );
+            if turn_on {
+                self.access_busy = true;
+                self.problem = None;
+                app.events.push(ShellEvent::SetUpAccess);
+            }
+        });
+        if !self.ui_access {
+            note(ui, "Windows asks once for an administrator's approval. Drawer then moves to C:\\Program Files\\Drawer, adds itself to Start and restarts.");
         }
     }
 
@@ -260,6 +307,8 @@ impl SettingsWindow {
 
     fn general(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
         page_title(ui, "General");
+        self.permissions(ui, app);
+        section(ui, "Startup");
         card(ui, |ui| {
             let mut login = app.tools.login.get();
             let clicked = setting_row(ui, Some(glyph::POWER), "Open at login", Some("Start Drawer when you sign in to Windows"), |ui| switch(ui, &mut login, accent()));

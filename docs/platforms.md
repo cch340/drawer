@@ -32,7 +32,9 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | Open at login | Yes | Yes | Same |
 | Shortcuts you can record, with clash warnings | Yes | Yes | Tilemark's are in its own tab on the Mac |
 | Export and import settings, snippets and clips (`.drawer` file) | Yes | Yes | Same file, either way between them. Shortcuts, app lists and the save folder stay on their own system |
-| Permissions list in Settings, "Permissions Needed…" in the menu | Yes | No | By design: Windows needs none |
+| Permissions list in Settings | Yes | Yes | Mac: Screen Recording and Accessibility, each turned on in System Settings. Windows: one, "Work over administrator apps" (Task Manager and other apps run as administrator), which installs Drawer in Program Files as an accessibility app (`uiAccess`) |
+| "Permissions Needed…" in the menu | Yes | No | By design: nothing on Windows stops working without the permission |
+| In the Start menu | Yes (Applications) | Yes | Windows: once installed from Settings › Permissions or with `build.ps1` |
 | `cropmark://` links | Yes | Yes | Same |
 | Logi Options+ plugin | Yes | Not checked | One plugin for both, built and released from the Mac |
 
@@ -84,6 +86,7 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
+| 2026-12-21 | Windows | Settings › General › Permissions: "Work over administrator apps". Turn On… asks Windows once, installs Drawer in C:\Program Files\Drawer as an accessibility app (`uiAccess`, signed with a certificate made on that PC), adds it to Start and restarts it. Print Screen, Typemark and Clipmark then work while Task Manager or another administrator app is in front. Dragging a capture out works into Telegram but not WhatsApp (copy and paste still works there). `build.ps1` installs the same way | Mac: nothing to do (macOS has no such block) |
 | 2026-12-21 | Windows | Clipmark: collection rows a search from All finds are ranked with the history's matches, without a heading | **To do on the Mac** |
 | 2026-12-21 | Windows | Export and Import in Settings › General, the Mac's `.drawer` file both ways | The Mac had it first |
 | 2026-12-21 | Windows | The tray menu has a submenu with an icon for each tool | The Mac had it first |
