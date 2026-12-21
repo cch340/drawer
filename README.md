@@ -7,8 +7,9 @@ A set of small utility apps for macOS and Windows, in one menu bar (or tray) app
 - **Cropmark** captures your screen, then lets you mark up, measure and read what you captured.
 - **Clipmark** keeps what you copy and pastes it back from a searchable list.
 - **Typemark** turns abbreviations into text as you type, in any app.
+- **Tilemark** (Mac only) moves and resizes windows with shortcuts.
 
-Each can be switched off in Settings › General.
+Each can be switched off in Settings › General. What the Mac and Windows apps each have is in [docs/platforms.md](docs/platforms.md).
 
 ![The Cropmark editor with arrows, a box, an oval, a highlight, numbered steps, text and a blurred area](docs/images/editor.png)
 
@@ -75,6 +76,23 @@ An abbreviation expands after a space, Return or punctuation, or right away if y
 
 **Privacy.** Typemark keeps the last 64 characters typed in memory, to find abbreviations, and never writes them anywhere. macOS shows it nothing typed in password fields, and it ignores password managers and any app you list. Snippets are plain text in `~/Library/Application Support/Drawer/Typemark/snippets.json`, so don't keep passwords in them. It doesn't expand while an input method such as Pinyin is on.
 
+## Tilemark
+
+Moves and resizes the window in front, on the Mac (Windows has Snap for this). Turn it on in Settings › General (it's off at first) and allow **Accessibility** when macOS asks.
+
+| Shortcut | Does |
+|---|---|
+| ⌃⌥← → ↑ ↓ | Left, right, top or bottom half. Press it again for two thirds, then one third |
+| ⌃⌥↩ | Maximize: fill the screen, but not full screen mode |
+| ⌃⌥⌘→, ⌃⌥⌘← | The next or previous display, in the same layout |
+| ⌃⌥⌫ | Back to the size and place it had |
+| ⌃⌥C | Center |
+| ⌃⌥U, I, J, K | Quarters: top left, top right, bottom left, bottom right |
+| ⌃⌥D, F, G | Thirds: first, center, last |
+| ⌃⌥E, T | The first or last two thirds |
+
+**Almost Maximize** has no shortcut until you set one. Change them all in Settings › Tilemark, or choose a layout from **Move Window** in the menu bar menu. If another window manager (Raycast, Rectangle, Magnet) has the same shortcuts, turn them off there, or both may move the window.
+
 ## Install
 
 Needs macOS 14 Sonoma or later. The glass look appears on macOS 26 and later.
@@ -85,7 +103,7 @@ Needs macOS 14 Sonoma or later. The glass look appears on macOS 26 and later.
 
 Drawer lives in the menu bar. While an editor or Settings window is open it also shows in the Dock and in ⌘Tab.
 
-Full page capture (⌃⇧6), Clipmark's paste and Typemark need **Accessibility** permission. **Settings › General › Permissions** shows what's allowed and opens the right page of System Settings (the menu bar menu says **Permissions Needed…** while something is missing): turn on Drawer in **System Settings → Privacy & Security → Accessibility**, then try again.
+Full page capture (⌃⇧6), Clipmark's paste, Typemark and Tilemark need **Accessibility** permission. **Settings › General › Permissions** shows what's allowed and opens the right page of System Settings (the menu bar menu says **Permissions Needed…** while something is missing): turn on Drawer in **System Settings → Privacy & Security → Accessibility**, then try again.
 
 **On Windows 11:** download `Drawer-Windows-<version>.zip` from [Releases](../../releases), unzip it, and run `Drawer.exe`. (Up to version 1.1.0 the download was `Cropmark-Windows-<version>.zip` with `Cropmark.exe`; Drawer takes over its settings.) Keep it somewhere permanent, for example `%LOCALAPPDATA%\Programs\Drawer\`. It isn't signed, so SmartScreen may warn the first time: click **More info → Run anyway**. Drawer lives in the notification area (tray). See [windows/README.md](windows/README.md).
 
@@ -128,9 +146,10 @@ Change these in **Settings → Shortcuts**.
 - **Cropmark:** what happens after a capture (open the editor, copy, save, copy and save, or pin), whether Copy closes the editor, the tool the editor starts with (Box by default), whether Split Rows keeps a table's rows together as a collection, the save folder, and the shutter sound.
 - **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing, fuzzy search (off by default), clips to keep (100 to 5000), Clear History (keeps pins), what pasting a table row puts on the clipboard, the collections (to delete one), and the apps whose copies are never kept.
 - **Typemark:** expand snippets (off pauses it), Edit Snippets…, when abbreviations expand, and the apps where they never do.
+- **Tilemark:** its shortcuts, and whether pressing a half again changes its size.
 - **Shortcuts:** record your own, grouped by tool. Drawer warns you if macOS or another app already uses one.
 
-The menu bar icon also has Show, Pause and Clear Clipboard History, and Search, Edit and Pause Snippets.
+The menu bar icon also has Show, Pause and Clear Clipboard History, Search, Edit and Pause Snippets, and Move Window.
 
 ## Start captures from other apps
 

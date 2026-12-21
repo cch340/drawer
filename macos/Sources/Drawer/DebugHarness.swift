@@ -12,7 +12,7 @@ import ImageIO
 ///   Drawer --debug-overlay image.png [--quit-after 6]
 ///   Drawer --debug-ocr     image.png          (prints the text and exits)
 ///   Drawer --debug-render  image.png --out result.png   (draws every annotation type)
-///   Drawer --debug-settings 0-6 [--quit-after 6]   (General, Appearance, Cropmark, Clipmark, Typemark, Shortcuts, About)
+///   Drawer --debug-settings 0-7 [--quit-after 6]   (General, Appearance, Cropmark, Clipmark, Typemark, Tilemark, Shortcuts, About)
 ///   Any window flag also takes --theme system|light|dark and --accent magenta|teal|… (see AccentChoice).
 ///   Drawer --debug-toast [--quit-after 4]
 ///   Drawer --debug-capture area|fullscreen|text|scrolling|fullpage [--quit-after 6]   (the real capture flow)
@@ -31,6 +31,8 @@ import ImageIO
 ///   Drawer --debug-snippets [--select ";reply"] [--quit-after 6]   (the Snippets window over the example snippets)
 ///   Drawer --debug-form ";reply" [--quit-after 6]   (the fill-in form)
 ///   Drawer --debug-search [--quit-after 6]   (the snippet search)
+///   Drawer --debug-tilemark-checks         (Tilemark's logic: layouts, cycling, displays, restore; moves nothing)
+///   Drawer --debug-tilemark-live           (moves a window of its own, in a second process, through Accessibility)
 ///
 /// Prints each visible window's frame (top-left origin, points) so a screenshot can be cropped to it.
 /// Debug runs use the defaults domain "Drawer" (the executable's name), not the app's `local.cropmark`.
@@ -71,6 +73,13 @@ enum DebugHarness {
 
         if flag == "--debug-typemark-checks" {
             exit(TypemarkChecks.run() ? 0 : 1)
+        }
+        if flag == "--debug-tilemark-checks" {
+            exit(TilemarkChecks.run() ? 0 : 1)
+        }
+        if flag == "--debug-tilemark-live" || flag == "--debug-tilemark-target" {
+            flag == "--debug-tilemark-live" ? TilemarkLiveCheck.run() : TilemarkLiveCheck.showTarget(fixedSize: args.contains("--fixed"))
+            return true
         }
         if flag == "--debug-expand" {
             let result = TypemarkController.simulate(argument(flag) ?? "", library: .starter(), expand: args.contains("--immediately") ? .immediately : .afterSeparator) {

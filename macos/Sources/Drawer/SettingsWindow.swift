@@ -6,7 +6,7 @@ import SwiftUI
 final class SettingsWindowController: NSWindowController {
     static let shared = SettingsWindowController()
 
-    enum Tab: Int { case general, appearance, cropmark, clipmark, typemark, shortcuts, about }
+    enum Tab: Int { case general, appearance, cropmark, clipmark, typemark, tilemark, shortcuts, about }
 
     /// For the Clipmark tab's Clear History (nil when the history couldn't be opened).
     static var clipmark: ClipmarkController?
@@ -27,6 +27,7 @@ final class SettingsWindowController: NSWindowController {
         if let typemark = Self.typemark {
             add(TypemarkSettingsView(controller: typemark, model: typemark.model), title: "Typemark", symbol: "text.cursor")
         }
+        add(TilemarkSettingsView(), title: "Tilemark", symbol: "rectangle.split.2x1")
         add(ShortcutSettings(), title: "Shortcuts", symbol: "command")
         add(AboutSettings(), title: "About", symbol: "info.circle")
 
@@ -58,7 +59,7 @@ final class SettingsWindowController: NSWindowController {
 
 // MARK: - Tabs
 
-private let formWidth: CGFloat = 480
+private let formWidth: CGFloat = 540
 
 /// Each permission, what it's for, and whether Drawer has it. Read again whenever Drawer or the
 /// window comes to the front, such as on the way back from System Settings.
@@ -127,6 +128,7 @@ private struct GeneralSettings: View {
                             case .cropmark: prefs.cropmarkEnabled = on
                             case .clipmark: prefs.clipmarkEnabled = on
                             case .typemark: prefs.typemarkEnabled = on
+                            case .tilemark: prefs.tilemarkEnabled = on
                             }
                         })) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -478,33 +480,67 @@ private struct TypemarkSettingsView: View {
     }
 }
 
+private struct TilemarkSettingsView: View {
+    @ObservedObject private var prefs = Preferences.shared
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle(isOn: $prefs.tilemarkCycles) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Press a half again to change its size")
+                        Text("Half, then two thirds, then one third.").font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                .tint(Brand.accent)
+            }
+            Section {
+                ForEach(TileAction.groups, id: \.self) { group in
+                    ForEach(group, id: \.self) { tile in
+                        if let id = CommandID(rawValue: tile.rawValue) {
+                            LabeledContent {
+                                ShortcutRecorder(id: id)
+                            } label: {
+                                Label { ShortcutLabel(id: id) } icon: { Image(nsImage: TileIcon.image(tile)).foregroundStyle(.secondary) }
+                            }
+                        }
+                    }
+                }
+            } header: {
+                Text("Shortcuts")
+            } footer: {
+                Text(prefs.tilemarkEnabled
+                     ? "If another window manager, such as Raycast, Rectangle or Magnet, has the same shortcuts, turn them off there. Otherwise both may move the window."
+                     : "Tilemark is off, so these do nothing. Turn it on in General.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: formWidth, height: 600) // the list scrolls
+    }
+}
+
 private struct ShortcutSettings: View {
     @ObservedObject private var prefs = Preferences.shared
 
     var body: some View {
         Form {
-            ForEach(DrawerTool.allCases, id: \.self) { tool in
+            // Tilemark's are in its own tab: there are nineteen.
+            ForEach(DrawerTool.allCases.filter { $0 != .tilemark }, id: \.self) { tool in
                 Section(tool.title) {
                 ForEach(CommandID.allCases.filter { $0.tool == tool }, id: \.self) { id in
                     LabeledContent {
                         ShortcutRecorder(id: id)
                     } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(id.title)
-                            if let problem = problem(for: id) {
-                                Text(problem)
-                                    .font(.caption)
-                                    .foregroundStyle(.orange)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
+                        ShortcutLabel(id: id)
                     }
                 }
                 }
             }
             Section {
             } footer: {
-                Text("Click a shortcut, then press the new keys. Delete removes it, Esc keeps the old one. A combination given to one row is taken from any other.")
+                Text("Click a shortcut, then press the new keys. Delete removes it, Esc keeps the old one. A combination given to one command is taken from any other. Tilemark's are in its own tab.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -522,16 +558,33 @@ private struct ShortcutSettings: View {
                 }
             }
             Section {
-                Button("Restore Default Shortcuts") { prefs.restoreDefaultShortcuts() }
+                Button("Restore Default Shortcuts for Every Tool") { prefs.restoreDefaultShortcuts() }
             }
         }
         .formStyle(.grouped)
         .frame(width: formWidth)
         .fixedSize(horizontal: false, vertical: true)
     }
+}
 
-    /// Why a shortcut won't reach Drawer, if it won't.
-    private func problem(for id: CommandID) -> String? {
+/// A command's name, and why its shortcut won't reach Drawer, if it won't.
+private struct ShortcutLabel: View {
+    let id: CommandID
+    @ObservedObject private var prefs = Preferences.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(id.title)
+            if let problem {
+                Text(problem)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var problem: String? {
         guard let shortcut = prefs.shortcuts[id] else { return nil }
         if let system = shortcut.clashingSystemScreenshotShortcut {
             return "macOS uses \(shortcut.display) for “\(system)”, so it won't reach Drawer until you turn that off."

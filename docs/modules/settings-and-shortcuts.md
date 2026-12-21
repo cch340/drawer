@@ -2,7 +2,7 @@
 
 **Files:** `Preferences.swift`, `SettingsWindow.swift`
 
-Stored settings, the shortcut model, and Drawer's Settings window (one for every tool). Clipmark's own settings are in [Clipmark](clipmark.md), Typemark's in [Typemark](typemark.md).
+Stored settings, the shortcut model, and Drawer's Settings window (one for every tool). Clipmark's own settings are in [Clipmark](clipmark.md), Typemark's in [Typemark](typemark.md), Tilemark's in [Tilemark](tilemark.md).
 
 ## `Preferences` (stored settings)
 
@@ -16,9 +16,11 @@ Stored settings, the shortcut model, and Drawer's Settings window (one for every
 | `defaultTool` | `defaultTool` (the tool's name, `Tool.storedName`) | `.box` (one of `Tool.starting`: all but Crop and Ruler) |
 | `rowsIntoCollection` | `rowsIntoCollection` | `true` (off, Split Rows sends rows to the clipboard history) |
 | `saveFolderPath` | `saveFolder` | Desktop |
-| `shortcuts` | `shortcuts` (JSON `[String: Shortcut]`), plus `shortcutCommands` (the commands that existed when it was saved) | `CommandID.defaultShortcut` (⌃⇧1…6, ⌃⌥V for the clipboard history, none for Typemark's two) |
+| `shortcuts` | `shortcuts` (JSON `[String: Shortcut]`), plus `shortcutCommands` (the commands that existed when it was saved) | `CommandID.defaultShortcut` (⌃⇧1…6, ⌃⌥V for the clipboard history, none for Typemark's two, Rectangle's for Tilemark's) |
 | `cropmarkEnabled`, `clipmarkEnabled` | the same | `true` (which `DrawerTool`s are on; `isEnabled(_:)`) |
 | `typemarkEnabled` | the same | `false`: it watches the keyboard, and macOS has text replacement of its own |
+| `tilemarkEnabled` | the same | `false`: macOS tiles windows too, and another window manager may have the same shortcuts |
+| `tilemarkCycles` | `tilemark.cycles` | `true` (a half pressed again changes size) |
 | `appearance` | `appearance` | `.system` (`AppearanceChoice`: system, light, dark) |
 | `accent` | `accent` | `.magenta` (`AccentChoice`: the macOS accent color, magenta and nine others, the same choices as Drawer on Windows) |
 | `launchAtLogin` | none (computed) | `SMAppService.mainApp` status |
@@ -44,6 +46,7 @@ The app's defaults domain is its bundle ID, `local.cropmark` (kept when the app 
 Stores only `keyCode` (a physical key) and `carbonModifiers` (`cmdKey | shiftKey | …`), which is exactly what `RegisterEventHotKey` takes.
 
 - **`key`** (the menu key equivalent) and **`display`** (such as "⇧⌘4") are computed from the current keyboard layout by `KeyboardLayout.character(for:)`. It uses `UCKeyTranslate` with no modifiers and falls back to the ASCII-capable layout. **Don't use `NSEvent.charactersIgnoringModifiers`**: it still applies Shift, so ⌘⇧4 would read as "⌘⇧$".
+- `key` for an arrow, Return, Tab, Space or Delete is the character menus use for it; F-keys have none.
 - F-keys, Space, Return, Tab, Delete and the arrows have fixed names (`specialKeyNames`).
 - **`init?(event:)`** rejects combinations without ⌃, ⌥ or ⌘ (except F-keys), so a shortcut can't steal ordinary typing.
 - **`clashingSystemScreenshotShortcut`** reports when the shortcut is one of macOS's own screenshot shortcuts *and* that one is still switched on. It reads `com.apple.symbolichotkeys` → `AppleSymbolicHotKeys` IDs 28, 29, 30, 31 and 184. An ID that's missing there counts as on. macOS gets those keys before any app does.
@@ -63,8 +66,9 @@ Stores only `keyCode` (a physical key) and `carbonModifiers` (`cmdKey | shiftKey
 | 2 Cropmark | After capturing (radio group), close the editor after copying, default tool, Split Rows (keep rows together as a collection), save folder (`NSOpenPanel`), shutter sound |
 | 3 Clipmark | `ClipmarkSettingsView`: keep clipboard history (`!paused`), hide from screenshots, clips to keep, Clear History… (asks first), ignored apps (a `TextEditor`, one per line); an orange note when the history couldn't open |
 | 4 Typemark | `TypemarkSettingsView`: expand snippets (`!paused`), the status (with Turn On… when the permission is missing), Edit Snippets…, when to expand, excluded apps |
-| 5 Shortcuts | A `ShortcutRecorder` per command, grouped by tool, warnings, a button to System Settings' Keyboard pane, restore defaults |
-| 6 About | Icon, name, version from `Info.plist` |
+| 5 Tilemark | `TilemarkSettingsView`: change a half's size when pressed again, and a `ShortcutRecorder` per layout (nineteen, so the tab scrolls) |
+| 6 Shortcuts | A `ShortcutRecorder` per command of the other tools, grouped by tool, warnings, a button to System Settings' Keyboard pane, restore defaults |
+| 7 About | Icon, name, version from `Info.plist` |
 
 `SettingsWindowController.Tab` has the same order. `SettingsWindowController.clipmark` is set by `AppDelegate` so the Clipmark tab can clear and count the history, and `SettingsWindowController.typemark` for the Typemark tab (set it before the window is first shown).
 
@@ -90,4 +94,4 @@ Each row shows an orange note when its shortcut won't reach Drawer: either `clas
 ## Checking changes
 
 - `--debug-keys` prints the display name, menu key and macOS clash result for a few sample shortcuts.
-- `--debug-settings 0-6` opens a tab (General, Appearance, Cropmark, Clipmark, Typemark, Shortcuts, About); `--missing-permissions` shows General as if nothing was allowed; `--theme dark --accent teal` work with it and every other window flag. Test data can go in the debug-only domain: `defaults write Drawer shortcuts -data <hex>`.
+- `--debug-settings 0-7` opens a tab (General, Appearance, Cropmark, Clipmark, Typemark, Tilemark, Shortcuts, About); `--missing-permissions` shows General as if nothing was allowed; `--theme dark --accent teal` work with it and every other window flag. Test data can go in the debug-only domain: `defaults write Drawer shortcuts -data <hex>`.

@@ -1,6 +1,6 @@
 # Windows to-do: catch up with the Mac (December 2026)
 
-This shipped on the Mac in pull request #13 and still needs to be built in the Windows app. Run this in a Claude Code session on a Windows PC, from the repo root, on a fresh branch off `main`. Read `CLAUDE.md` first, then `docs/modules/clipmark.md`.
+These shipped on the Mac (pull requests #13 and #15) and still need to be built in the Windows app. Run this in a Claude Code session on a Windows PC, from the repo root, on a fresh branch off `main`. Read `CLAUDE.md` first, then `docs/modules/clipmark.md`.
 
 ## 1. A search from All finds rows in collections
 
@@ -30,7 +30,22 @@ This shipped on the Mac in pull request #13 and still needs to be built in the W
 
 **Docs:** update `windows/tools/clipmark/README.md` ("collections never mix with the history"), and remove the note in `docs/modules/clipmark.md` that Windows doesn't do this yet.
 
+## 2. Typemark doesn't put a private copy back on the clipboard
+
+**Why:** a snippet that's pasted takes the clipboard for 0.6 s, then what was there is put back. If that was a password from a password manager, it comes back without the manager's private mark, so other clipboard managers may keep it. And the manager may not clear it any more: most clear only what they put there, by checking that the clipboard hasn't changed.
+
+**What it should do:** when the clipboard held a copy marked private, don't put it back. Leave the clipboard empty. Everything else is put back as now.
+
+**Where:** `paste` and `restore_clipboard` in `windows/tools/typemark/src/app.rs`. The marks are `PRIVATE_FORMATS` in `windows/crates/win/src/clipboard.rs`, plus `CanIncludeInClipboardHistory` = 0, as Clipmark's `decide` treats them (`windows/tools/clipmark/src/capture.rs`). "Leave it empty" means clearing the snippet too, not skipping the restore.
+
+**Tests:** a snapshot with each mark gives nothing to put back; an ordinary one gives its text.
+
+**Mac reference:** `copyToPutBack` in `macos/Sources/Drawer/Typemark/TypemarkController.swift`, and `puttingBack` in `TypemarkChecks.swift`.
+
 ## Not needed on Windows
+
+Tilemark (window layouts) is for the Mac only: Windows has Snap.
+
 
 Settings › General › Permissions is for the Mac only. Windows needs no permission to paste into another app or to capture the screen.
 
@@ -46,4 +61,4 @@ cargo run -p drawer -- --debug-popup --show-in-captures   # sample clips and a c
 
 Don't run the real app or send key presses in an unattended session (see "Harness rules" in `CLAUDE.md`). Ask the user to try it in the real app: search from All for a value that's in a collection, then Enter and Ctrl+Enter on the row it finds.
 
-Then commit on the branch, push, and open a pull request against `main` (merge only if the user says so). Delete this file in that pull request.
+Then commit on the branch, push, and open a pull request against `main` (merge only if the user says so). In that pull request, update `docs/platforms.md` (the rows, Still to do, and the Log) and delete this file.

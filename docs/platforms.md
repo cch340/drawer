@@ -1,0 +1,93 @@
+# Mac and Windows: what each has
+
+The two apps share behaviour, not code, so a feature or fix reaches one of them first. This page says where each stands. It covers what the person using Drawer sees; how things work is in [modules](modules/README.md) (Mac) and [windows/README.md](../windows/README.md).
+
+**Keep it true.** Whenever something is added, changed or fixed in either app, in the same change:
+
+1. Update its row under [Features](#features).
+2. Add a line at the top of the [Log](#log).
+3. If the other app needs it too, add it to [Still to do](#still-to-do). For a fix, look in the other app's code for the same bug first.
+
+A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code changed and this page didn't.
+
+## Still to do
+
+| What | Missing on | Details |
+|---|---|---|
+| Typemark puts a copied password back on the clipboard after pasting a snippet, without its "private" mark, so the password manager may not clear it and other clipboard managers may keep it | Windows | [windows-todo.md](windows-todo.md), 2 |
+| Clipmark: a search from All finds rows in collections | Windows | [windows-todo.md](windows-todo.md), 1 |
+
+Ideas for new tools are in [backlog.md](backlog.md).
+
+## Features
+
+**Same** means it behaves alike, apart from Ctrl for ⌘ and each system's own look. **By design** means the difference is meant to stay.
+
+### Drawer
+
+| Feature | Mac | Windows | Notes |
+|---|---|---|---|
+| One app, one icon, one Settings window, tools switched on and off | Yes | Yes | Same |
+| Appearance: light, dark, accent color | Yes | Yes | Same |
+| Open at login | Yes | Yes | Same |
+| Shortcuts you can record, with clash warnings | Yes | Yes | Tilemark's are in its own tab on the Mac |
+| Permissions list in Settings, "Permissions Needed…" in the menu | Yes | No | By design: Windows needs none |
+| `cropmark://` links | Yes | Yes | Same |
+| Logi Options+ plugin | Yes | Not checked | One plugin for both, built and released from the Mac |
+
+### Cropmark (screenshots)
+
+| Feature | Mac | Windows | Notes |
+|---|---|---|---|
+| Area, window, full screen, last area, delayed captures | Yes | Yes | Same |
+| Scrolling and full page capture | Yes | Yes | Same |
+| Editor: tools, crop, ruler, zoom, undo, default tool | Yes | Yes | Same |
+| Copy, save, drag out, pin | Yes | Yes | Same |
+| Copy Text | Yes | Yes | Mac: detects the language. Windows: English and Simplified Chinese |
+| Reading codes | QR and barcodes | QR only | Each system's own reader |
+| Split Rows, into a collection or the history | Yes | Yes | Same |
+| Pins and toasts hidden from other apps' screen captures | No | Yes | Cropmark's own captures leave them out on both |
+
+### Clipmark (clipboard history)
+
+| Feature | Mac | Windows | Notes |
+|---|---|---|---|
+| Encrypted history of text, images and files; ignored apps; pause; clear | Yes | Yes | Same. Key in the Keychain on the Mac, DPAPI on Windows |
+| Two-pane popup, filters, fuzzy search, pins, editing clips | Yes | Yes | Same |
+| Collections, table rows, paste in order | Yes | Yes | Same |
+| A search from All finds rows in collections | Yes | **No** | To do |
+| Save a clip as a snippet | Yes | Yes | Same |
+| Also opens with Win+V | No | Yes | By design: there's no such key on a Mac |
+
+### Typemark (snippets)
+
+| Feature | Mac | Windows | Notes |
+|---|---|---|---|
+| On at first | No | Yes | By design: macOS has text replacement of its own, and Typemark needs a permission there |
+| Expanding, variables, blanks, `{if}`, formatted text, patterns, groups, search | Yes | Yes | Same, and `snippets.json` is the same file |
+| A private copy isn't put back on the clipboard after a paste | Yes | **No** | To do |
+| Pictures (`{image:…}`) | No | Yes | By design: Clipmark's pinned clips do it |
+| Suggestions from what you type often | No | Yes | By design: the Mac app promises to keep nothing typed |
+| Import | macOS replacements, `snippets.json`, CSV | Beeftext, Espanso, CSV | By design: what's found on each system |
+| Export as CSV | Yes | Yes | Same |
+
+### Tilemark (window layouts)
+
+| Feature | Mac | Windows | Notes |
+|---|---|---|---|
+| Halves, quarters, thirds, maximize, center, next display, restore | Yes | No | By design: Windows has Snap |
+
+## Log
+
+Newest first. One line per feature or fix: what changed for the person using it, and what that means for the other app.
+
+| Date | App | What | The other app |
+|---|---|---|---|
+| 2026-12-21 | Mac | Tilemark: move and resize windows with shortcuts | Not needed: Windows has Snap |
+| 2026-12-21 | Mac | Typemark, without suggestions and pictures (PR #15) | Windows had it first |
+| 2026-12-21 | Mac | Typemark leaves the clipboard empty rather than putting back a private copy (PR #15) | **To do on Windows** |
+| 2026-12-21 | Mac | Permissions in Settings (PR #13) | Not needed |
+| 2026-12-21 | Mac | Clipmark: a search from All finds rows in collections (PR #13) | **To do on Windows** |
+| 2026-12-21 | Mac | Clipmark's two-pane popup and editing clips, the editor's new toolbar (PR #13) | Windows had them first |
+
+Older changes are in the git history.
