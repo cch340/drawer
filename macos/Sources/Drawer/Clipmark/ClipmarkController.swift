@@ -27,6 +27,10 @@ final class ClipmarkController {
         settings.hideFromCapture && !Self.showInCaptures ? .none : .readOnly
     }
 
+    /// Opens an image clip in Cropmark's editor (`AppDelegate` sets it): the clip, its picture and
+    /// its pixels per point. The edited picture comes back through `replaceImage`.
+    var onEditImage: (Int64, CGImage, CGFloat) -> Void = { _, _, _ in }
+
     /// How many clips the popup lists, at most (the history is pruned to the setting anyway).
     private let listLimit = 5000
     /// How often the clipboard is checked.
@@ -37,6 +41,7 @@ final class ClipmarkController {
         var ids: [Int64]
         var index: Int
         var name: String
+        var collection: Int64
     }
     private var queue: Queue?
     /// Goes up with each paste in order, so a step scheduled for an earlier one does nothing.
@@ -53,6 +58,8 @@ final class ClipmarkController {
         self.store = store
         self.live = live
         model.thumbLoader = { [weak store] id in store?.thumbPNG(id) }
+        model.imageLoader = { [weak store] id in store?.imagePNG(id) }
+        model.onEditingEnded = { [weak self] in self?.focusSearchSoon() }
         model.onAction = { [weak self] action in self?.handle(action) }
     }
 
@@ -135,8 +142,9 @@ final class ClipmarkController {
     /// the harness).
     func showPopup(at: CGPoint? = nil) {
         guard enabled, panel == nil else { return }
-        model.reset()
+        // In this order: the selection starts on the newest clip of the list as it is now.
         reload()
+        model.reset()
         let host = NSHostingView(rootView: ClipmarkPopupView(model: model))
         host.frame = NSRect(origin: .zero, size: clipmarkPopupSize)
         host.autoresizingMask = [.width, .height]
@@ -179,17 +187,27 @@ final class ClipmarkController {
         // isn't key yet, so the field is made first responder here, once the panel is, and
         // again a moment later: SwiftUI only makes the field's view during its first layout.
         focusSearch(in: panel)
-        Task { [weak self, weak panel] in
-            try? await Task.sleep(for: .milliseconds(50))
-            if let panel, panel === self?.panel { self?.focusSearch(in: panel) }
-        }
+        focusSearchSoon()
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let handled = MainActor.assumeIsolated {
                 guard let self, event.window === self.panel else { return false }
+                // Keys that belong to an input method (Return and Esc while writing Chinese, say).
+                if (self.panel?.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
                 return self.model.key(event)
             }
             return handled ? nil : event
+        }
+    }
+
+    /// The search box takes the typing again in a moment, once SwiftUI has laid the popup out
+    /// (unless a clip is being edited by then).
+    private func focusSearchSoon() {
+        guard let panel else { return }
+        Task { [weak self, weak panel] in
+            try? await Task.sleep(for: .milliseconds(50))
+            guard let self, let panel, panel === self.panel, self.model.editing == nil else { return }
+            self.focusSearch(in: panel)
         }
     }
 
@@ -230,7 +248,33 @@ final class ClipmarkController {
             }
         case .pasteInOrder(let from):
             startQueue(from: from)
+        case .editText(let id, let text):
+            do {
+                try store.updateText(id, text)
+            } catch {
+                Toast.show("Couldn't change the clip", detail: error.localizedDescription, symbol: "exclamationmark.triangle.fill", duration: 3)
+            }
+            reload()
+        case .editImage(let id):
+            guard let png = store.imagePNG(id), let (image, scale) = ClipboardIO.picture(png: png) else {
+                Toast.show("Couldn't open that image", symbol: "exclamationmark.triangle.fill")
+                return
+            }
+            hidePopup()
+            onEditImage(id, image, scale)
+        case .deleteCollection(let id):
+            deleteCollection(id)
         }
+    }
+
+    /// Puts a picture edited in Cropmark back in clip `id`, at `scale` pixels per point.
+    func replaceImage(_ id: Int64, with image: CGImage, scale: CGFloat) throws {
+        guard let clip = ClipboardIO.imageClip(image, png: scale == 1 ? nil : ImageExport.pngData(image, scale: scale), source: "") else {
+            throw ClipStoreError.message("The picture couldn't be saved.")
+        }
+        try store.updateImage(id, clip)
+        model.forgetImage(id)
+        if panel != nil { reload() }
     }
 
     /// Puts the clip on the clipboard, closes the popup, and types ⌘V into the app in front.
@@ -312,7 +356,7 @@ final class ClipmarkController {
     }
 
     func deleteCollection(_ id: Int64) {
-        if let queue, store.get(queue.ids[queue.index])?.collection == id { stopQueue() }
+        if queue?.collection == id { stopQueue() }
         store.deleteCollection(id)
         if panel != nil { reload() }
     }
@@ -346,7 +390,7 @@ final class ClipmarkController {
         stopQueue()
         queueGeneration += 1
         let name = store.collections().first { $0.id == collection }?.name ?? "Rows"
-        queue = Queue(ids: ids, index: start, name: name)
+        queue = Queue(ids: ids, index: start, name: name, collection: collection)
         updateQueueStatus()
         showQueuePanel()
         // The harness stops here: it never touches the clipboard or watches keys.
@@ -441,14 +485,15 @@ final class ClipmarkController {
 
     // MARK: - For the debug harness
 
-    /// The popup over this store, with a search and a filter already chosen.
     /// The paste-in-order panel over sample rows, without pasting or watching keys.
     func showQueueForTesting(from id: Int64) {
         setEnabled(true)
         startQueue(from: id)
     }
 
-    func showPopupForTesting(at: CGPoint, query: String?, filter: String?) {
+    /// The popup over this store, with a search and a filter already chosen, and the selected
+    /// clip being edited if asked.
+    func showPopupForTesting(at: CGPoint, query: String?, filter: String?, edit: Bool = false) {
         setEnabled(true)
         showPopup(at: at)
         if let query { model.query = query }
@@ -457,6 +502,7 @@ final class ClipmarkController {
         } else if let filter, let c = store.collections().first(where: { $0.name.lowercased().hasPrefix(filter.lowercased()) }) {
             model.filter = .collection(c.id) // --filter invoices: a collection, by the start of its name
         }
+        if edit { model.startEdit() }
     }
 }
 

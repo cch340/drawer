@@ -1,14 +1,14 @@
 # Editor
 
-**Files:** `EditorWindowController.swift`, `EditorCanvasView.swift`, and for Split Rows `RowSplitter.swift`, `SplitRows.swift` (drawing rules are in [Annotations](annotations.md))
+**Files:** `EditorWindowController.swift`, `EditorToolbar.swift`, `EditorCanvasView.swift`, and for Split Rows `RowSplitter.swift`, `SplitRows.swift` (drawing rules are in [Annotations](annotations.md))
 
 The window that opens after a capture: actions in the toolbar, the screenshot in a scroll view, and a floating glass palette of tools at the bottom.
 
 ## Pieces
 
 ```
-EditorWindowController  (NSWindowController, NSToolbarDelegate)
-├─ NSToolbar            Undo · Zoom [−][100% ▾][+] · Copy Text · Pin · Drag · Save · Copy
+EditorWindowController  (NSWindowController)
+├─ EditorToolbar        Undo · Redo | Copy · Save · Drag · Pin · Copy Text · Split Rows    [−][100% ▾][+]
 ├─ NSScrollView
 │   └─ EditorCanvasView (documentView: the image, annotations, mouse and keys)
 └─ PaletteHostingView   (SwiftUI ToolPalette: tools, colors, custom color, size)
@@ -24,10 +24,21 @@ EditorWindowController  (NSWindowController, NSToolbarDelegate)
 - `size` is remembered in UserDefaults (`annotationSize`).
 - The custom color goes through `NSColorPanel`, with the model as its target.
 
-**The toolbar** is built in `toolbar(_:itemForItemIdentifier:…)` with `displayMode = .iconAndLabel`.
-- Copy uses `NSToolbarItem.style = .prominent` with the accent tint on macOS 26 and later, and a tinted `NSButton` before that.
+**The toolbar** (`EditorToolbar`) is a SwiftUI bar at the top of the window's content, right under the title, in the same order as on Windows. The content runs under the title bar (`.fullSizeContentView`), and `HeaderView` draws one background behind the title and the bar; dragging it moves the window. (A titlebar accessory can't do this: macOS made it only as high as the title bar.) It isn't an `NSToolbar`, which hides buttons in an overflow menu when the window is narrow.
+- The buttons use `FlatButtonStyle` (see [Shared UI](shared-ui.md)). Copy is the one accent button; "Copied" shows for a moment in a space already wide enough for it.
+- `EditorBarModel` holds what changes. Undo and Redo follow the `UndoManager`'s notifications, and are off in Split Rows. (Don't observe `NSUndoManagerCheckpoint` there: reading `canRedo` posts it.)
 - Zoom is a three-segment control: the middle segment pops up a menu of presets.
-- Drag is a `DragSourceView`. It renders the final image, writes it to a temporary PNG, and starts a drag of that file URL.
+- Drag is a `DragSourceView` over the label. It renders the final image, writes it to a temporary PNG, and starts a drag of that file URL. It refuses to move the window (`mouseDownCanMoveWindow`), which views in the title bar otherwise do.
+
+**The minimum width.** Every button always shows in full.
+- `neededWidth` is the wider of the bar's and the palette's fitting sizes (the palette plus 14 pt margins); about 785 pt. It's measured from the views, because labels change.
+- `updateMinWidth()` sets `window.minSize` and widens a window that's narrower, because `minSize` alone only applies at the next resize. It runs when the window opens and when the width of the bar's buttons changes (`onGeometryChange`).
+
+**Clip mode.** Clipmark's Edit on an image opens the editor with a `ClipEdit` (the clip's ID and what puts the picture back; see [Clipmark](clipmark.md#editing-a-clip)).
+- The title reads "Cropmark — editing a clip, W × H px". Update Clip is the accent button, Copy is an ordinary one, and Split Rows is gone.
+- Update Clip renders the image, hands it over and closes. If the clip can't take it (it was deleted meanwhile), a toast says so and the editor stays open with the markup.
+- *Close the editor after copying* doesn't apply, and closing with changes asks "Close without updating the clip?".
+- Editing a clip that's already open brings its window forward (`CaptureController.openEditor`).
 
 **The palette:**
 - Tool groups: select · draw · text and steps · blur, crop and ruler.
@@ -116,7 +127,7 @@ Each method's cuts are tidied (no row thinner than 8 px, none at the edges), and
 **In the editor:**
 - `startSplit()` needs Clipmark: `SplitRowsBridge.collections()` returns nil when it's off, and a toast says so. It renders the final image (annotations drawn; the row pictures are cut from it) and takes the plain image (rows and text are read from it). It makes a `SplitModel`, gives it to the canvas (`canvas.split`), zooms to fit, and swaps the tool palette for `SplitBar`.
 - While `canvas.split` is set, the canvas draws the cuts (accent lines with a grip right of the image), a number pill for each row, and a shade over the first row when it's repeated ("Header") or left out. Dragging a line moves it, clicking between lines adds one, right-clicking a line or dragging it off the image removes it. Return sends, Esc cancels. Undo is off (`windowWillReturnUndoManager` returns nil), since the rows are cut from the image as it was.
-- `SplitBar` (SwiftUI, in a `PaletteHostingView`): the row count, the first row (`SplitHeader`: keep as a row, repeat on each row, leave out), Into (a new collection or an existing one, for the next page of a table), the name (default "Rows, 20 Dec 14:05"), Cancel and Send. With collections off (`SplitModel.toCollection`, read when the bar opens) there's no Into or name. Its controls are small and unlabelled so it fits the 800 pt minimum window.
+- `SplitBar` (SwiftUI, in a `PaletteHostingView`): the row count, the first row (`SplitHeader`: keep as a row, repeat on each row, leave out), Into (a new collection or an existing one, for the next page of a table), the name (default "Rows, 20 Dec 14:05"), Cancel and Send. With collections off (`SplitModel.toCollection`, read when the bar opens) there's no Into or name. Its controls are small and unlabelled so it fits the narrowest window.
 - `sendSplit()` makes a `SplitJob` and runs it off the main thread: the rows (without a left-out or repeated header) are grouped into bands of at most 600 px (`SplitJob.bandHeight`; a taller row is a band of its own), and `TextRecognizer.words(in:)` reads each band of the plain image, in parallel (`DispatchQueue.concurrentPerform`). Each word goes to the row its middle is in, and `RowSplitter.rowText` joins a row's words into columns (by the vertical gridlines, else by gaps wider than 2% of the width, at least 16 px) separated by tabs. The `RowBatch` goes to `SplitRowsBridge.deliver`, which `AppDelegate` points at Clipmark (see [Clipmark](clipmark.md)); a toast says where the rows went.
 
 **OCR for rows.** `TextRecognizer.words` reads in English and in Simplified Chinese and keeps the Chinese reading only when more than 20% of it is ideographs, as on Windows. On macOS 27 Vision can read a short Latin word as Cyrillic look-alikes ("Acme" as "Асте") whatever language is asked for, so `latinLookalikes` maps a word whose Cyrillic letters all have Latin twins back to Latin. Language correction is off, because it "corrects" hashes and IDs toward words (Copy Text keeps it). Bands matter: Vision reads a big image at a reduced size, so one pass over an 80-row table of hashes misread a quarter of them (59–71 of 80 in `--debug-split-checks`), while bands read all 80, in about 3 s in a release build. The first read after a new build can take a minute while Vision prepares its models.

@@ -18,6 +18,7 @@ The rule: **one accent, macOS glass for panels, crop marks wherever something is
 | `HUDLabel.draw` | A dark capsule with white tabular-digit text. For views that redraw on every mouse move, where SwiftUI would be too slow. |
 | `View.glass(in:)` | Liquid Glass (`glassEffect`) on macOS 26 and later; a translucent material with a hairline before that |
 | `View.glassButtonStyle(prominent:)` | `.glass` / `.glassProminent` buttons on macOS 26 and later; bordered buttons before that |
+| `FlatButtonStyle(prominent:filled:)`, `ButtonLabel` | Buttons of the editor's toolbar and Clipmark's popup. They look the same whether or not Drawer is the active app; system buttons turn gray in the popup, which never activates it. `prominent` is the accent one. |
 | `Keycap` | A keyboard key label for hints |
 
 The app icon is drawn by `macos/scripts/make-icon.swift`, not in this file (see [Tooling](tooling.md)).

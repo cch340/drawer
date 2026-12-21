@@ -21,21 +21,22 @@ Each can be switched off in Settings › General.
 
 ## Clipmark
 
-Press **⌃⌥V** in any app. The clipboard history opens in the middle of the screen the pointer is on, with the search box ready.
+Press **⌃⌥V** in any app. The clipboard history opens in the middle of the screen the pointer is on, with the search box ready: your clips on the left, and the selected one in full on the right, with buttons for what you can do with it.
 
 | Key | Does |
 |---|---|
 | Type | Search. Words match anywhere in a clip, as typed. With **Fuzzy search** on (Settings › Clipmark; off by default), letters in order match too (`gcm` finds "git commit -m") |
 | ↑, ↓, Page Up, Page Down | Move the selection |
-| Tab, ⇧Tab | The next or previous filter: All, Text, Images, Files, Links, Pinned (or click one) |
+| Tab, ⇧Tab | The next or previous filter: All, Text, Images, Files, Links, Pinned, then each collection (or click one) |
 | ↩ | Paste into the app you were in, with its formatting (bold, links, tables) if it was copied with some |
 | ⇧↩ | Paste as plain text: no formatting, and files paste as their paths |
 | ⌘1 to ⌘9 | Paste that row |
+| ⌘E | **Edit** before pasting. Text is edited in place (⌘S saves, Esc cancels; its formatting goes). An image opens in Cropmark's editor, where **Update Clip** puts it back |
 | ⌘P | Pin or unpin. Pinned clips stay at the top and are never deleted |
 | ⌘⌫ | Delete the clip |
 | Esc | Close |
 
-**Table rows from Cropmark** arrive as a **collection**: a chip of their own after the filters, listed in table order, each row titled by its text. Collections are kept until you delete them (Settings › Clipmark). To have each row land in the history as an ordinary clip instead, turn off **Keep rows together as a collection** in Settings › Cropmark.
+**Table rows from Cropmark** arrive as a **collection**: a chip on a row of their own under the filters, listed in table order, each row titled by its text. Collections stay apart from the history, so a search finds their rows only while that collection is open. They're kept until you delete them (right-click the chip, or Settings › Clipmark). To have each row land in the history as an ordinary clip instead, turn off **Keep rows together as a collection** in Settings › Cropmark.
 
 | In a collection | Does |
 |---|---|
@@ -95,7 +96,7 @@ Change these in **Settings → Shortcuts**.
 | B, C, M | Blur, crop, ruler |
 | [ and ] | Smaller or larger |
 | ⌘+, ⌘−, ⌘0, ⌘9 | Zoom in, zoom out, actual size, fit to window (pinch and ⌘-scroll work too) |
-| ⌘C, ⌘S, ⌘Z | Copy, save as PNG, undo |
+| ⌘C, ⌘S, ⌘Z, ⇧⌘Z | Copy, save as PNG, undo, redo |
 | Esc | Close the editor (it asks first if you haven't copied or saved) |
 
 ## Settings
@@ -170,7 +171,7 @@ How each part works is written up in [docs/modules](docs/modules/README.md). The
 | `macos/Sources/Drawer/DebugHarness.swift` | Opens single parts of the app for testing (see the comment at the top) |
 | `macos/Sources/Drawer/Cropmark/CaptureController.swift` | Capture flow: permission, grabbing screens, what happens after |
 | `macos/Sources/Drawer/Cropmark/SelectionOverlay.swift` | The frozen-screen selection with magnifier and window picking |
-| `macos/Sources/Drawer/Cropmark/EditorWindowController.swift`, `EditorCanvasView.swift` | The editor: toolbar, tool palette, drawing, zoom, undo |
+| `macos/Sources/Drawer/Cropmark/EditorWindowController.swift`, `EditorToolbar.swift`, `EditorCanvasView.swift` | The editor: toolbar, tool palette, drawing, zoom, undo |
 | `macos/Sources/Drawer/Cropmark/Annotations.swift` | Annotation types and how they're drawn and exported |
 | `macos/Sources/Drawer/Cropmark/ScrollStitcher.swift`, `ScrollingCapture.swift`, `FullPageCapture.swift` | Scrolling and full page capture |
 | `macos/Sources/Drawer/Cropmark/TextRecognizer.swift` | Text and QR code reading |

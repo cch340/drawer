@@ -105,6 +105,22 @@ enum ClipboardIO {
         return NewClip(kind: .image, text: "", imagePNG: png, thumbPNG: thumb, width: image.width, height: image.height, source: source)
     }
 
+    /// The picture in `png`, and its pixels per point (2 for a Retina screenshot, which says 144 dpi).
+    static func picture(png: Data) -> (image: CGImage, scale: CGFloat)? {
+        guard let src = CGImageSourceCreateWithData(png as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        let properties = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+        let scale = ((properties?[kCGImagePropertyDPIWidth] as? Double ?? 72) / 72).rounded()
+        return (image, (1...4).contains(scale) ? scale : 1)
+    }
+
+    /// The picture in `png`, scaled down so its longest side is at most `side` pixels.
+    static func preview(png: Data, side: Int) -> CGImage? {
+        guard let src = CGImageSourceCreateWithData(png as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: side]
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary)
+    }
+
     static func pngData(_ image: CGImage) -> Data? {
         let data = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }

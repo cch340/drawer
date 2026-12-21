@@ -185,8 +185,11 @@ final class CaptureController {
         sound?.play()
     }
 
-    func openEditor(image: CGImage, scale: CGFloat) {
-        let editor = EditorWindowController(image: image, scale: scale)
+    /// `clip`: the image is Clipmark's, and Update Clip puts it back. A clip that's already open
+    /// comes to the front instead.
+    func openEditor(image: CGImage, scale: CGFloat, clip: EditorWindowController.ClipEdit? = nil) {
+        if let clip, let open = editors.first(where: { $0.clipID == clip.id }) { return open.present() }
+        let editor = EditorWindowController(image: image, scale: scale, clip: clip)
         editor.onClose = { [weak self] closed in
             self?.editors.removeAll { $0 === closed }
         }

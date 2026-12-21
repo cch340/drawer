@@ -47,6 +47,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return clipmark.collections()
         }
         SplitRowsBridge.deliver = { [weak self] batch in self?.handOverRows(batch) }
+        clipmark?.onEditImage = { [weak self] id, image, scale in
+            guard let self, let clipmark = self.clipmark else { return }
+            guard self.prefs.cropmarkEnabled else {
+                Toast.show("Cropmark is off", detail: "Turn it on in Drawer's Settings › General to edit images.", symbol: "info.circle.fill", duration: 3)
+                return
+            }
+            Self.editClip(id, image: image, scale: scale, from: clipmark, in: self.capture)
+        }
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = Brand.menuBarImage()
@@ -167,6 +175,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         } catch {
             Toast.show("Couldn't keep the rows", detail: error.localizedDescription, symbol: "exclamationmark.triangle.fill", duration: 4)
         }
+    }
+
+    /// Clipmark's Edit on an image opens it in Cropmark's editor, whose Update Clip puts the
+    /// finished picture back in the clip.
+    static func editClip(_ id: Int64, image: CGImage, scale: CGFloat, from clipmark: ClipmarkController, in capture: CaptureController) {
+        capture.openEditor(image: image, scale: scale, clip: .init(id: id) { [weak clipmark] edited in
+            guard let clipmark else { return false }
+            do {
+                try clipmark.replaceImage(id, with: edited, scale: scale)
+                Toast.show("Updated the clip", detail: "The edited picture is in Clipmark", duration: 3)
+                return true
+            } catch {
+                Toast.show("Couldn't update the clip", detail: error.localizedDescription, symbol: "exclamationmark.triangle.fill", duration: 4)
+                return false
+            }
+        })
     }
 
     private func showClipboardHistory() {

@@ -212,6 +212,58 @@ final class ClipStore {
         }
     }
 
+    // MARK: - Editing a clip
+
+    /// Replaces text clip `id`'s text. Its formatting goes (it's for the old text). If another
+    /// clip in the history already has this text, the two become one.
+    func updateText(_ id: Int64, _ text: String) throws {
+        guard let clip = get(id) else { throw ClipStoreError.message("That clip was deleted.") }
+        guard clip.kind == .text else { throw ClipStoreError.message("Only text can be edited here.") }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ClipStoreError.message("The text is empty.") }
+        let hash = hash(.text(text))
+        try db.transaction {
+            try mergeDuplicate(of: clip, hash: hash)
+            try db.run("UPDATE clips SET body = ?, html = NULL, rtf = NULL, hash = ? WHERE id = ?",
+                       [.blob(sealBody(source: clip.source, text: text)), .int(finalHash(clip, hash)), .int(id)])
+        }
+        bodies[id] = nil
+    }
+
+    /// Replaces image clip `id`'s picture and thumbnail with `new`'s. Its text (a table row's),
+    /// app and place in a collection stay.
+    func updateImage(_ id: Int64, _ new: NewClip) throws {
+        guard let clip = get(id) else { throw ClipStoreError.message("That clip was deleted.") }
+        guard clip.kind == .image, new.kind == .image, let png = new.imagePNG else {
+            throw ClipStoreError.message("That clip isn't an image.")
+        }
+        let hash = hash(new)
+        try db.transaction {
+            try mergeDuplicate(of: clip, hash: hash)
+            try db.run("UPDATE clips SET image = ?, thumb = ?, width = ?, height = ?, hash = ? WHERE id = ?",
+                       [.blob(seal(png)), .blob(new.thumbPNG.map(seal)), .int(Int64(new.width)), .int(Int64(new.height)),
+                        .int(finalHash(clip, hash)), .int(id)])
+        }
+    }
+
+    /// Before `clip` takes `hash`: another history clip with that hash is deleted and its pin
+    /// carried over (`hash` is unique). Collection rows keep their own keys, so they never clash.
+    private func mergeDuplicate(of clip: Clip, hash: Int64) throws {
+        guard clip.collection == nil,
+              let other = try db.query("SELECT id, pinned FROM clips WHERE hash = ? AND id != ?", [.int(hash), .int(clip.id)],
+                                       { (id: $0.int(0), pinned: $0.int(1) != 0) }).first else { return }
+        if other.pinned { try db.run("UPDATE clips SET pinned = 1 WHERE id = ?", [.int(clip.id)]) }
+        try db.run("DELETE FROM clips WHERE id = ?", [.int(other.id)])
+        bodies[other.id] = nil
+    }
+
+    /// What `clip`'s row stores as its hash once its content hashes to `hash`: a collection row
+    /// keeps the key of its place.
+    private func finalHash(_ clip: Clip, _ hash: Int64) -> Int64 {
+        clip.collection.map { Self.rowKey($0, clip.position) } ?? hash
+    }
+
+    // MARK: - Reading
+
     /// Up to `limit` clips of the history (pinned ones first, then most recently used first),
     /// then every collection's rows (by collection, in their order).
     func list(limit: Int) -> [Clip] {
