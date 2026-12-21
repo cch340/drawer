@@ -70,7 +70,8 @@ swift build
 | `--debug-keys` | Shortcut names, menu keys and macOS clash detection |
 | `--debug-editor img.png [--scale 1] [--zoom 200] [--for-clip] [--width 500]` | The editor. `--for-clip` opens it in clip mode, with Update Clip (which only prints `UPDATED CLIP`). `--width` makes the window too narrow and prints the width it needs and has after widening |
 | `--debug-pin img.png`, `--debug-overlay img.png` | A pin; the selection overlay over an image |
-| `--debug-settings 0-7`, `--debug-toast` | A Settings tab; a sample toast |
+| `--debug-settings 0-7`, `--debug-toast` | A Settings tab (General: `--transfer export\|import\|windows\|password` opens that sheet); a sample toast |
+| `--debug-transfer-checks` | Export and Import: the file, its password, merging; no UI |
 | `--debug-clipmark-checks` | Clipmark's checks (store, search, model, clipboard rules), ported from the Windows tests; prints PASS/FAIL per check and a total |
 | `--debug-read` | What Clipmark would keep from the clipboard as it is now. Reads only, and prints types and decisions, never content |
 | `--debug-popup [--query text] [--filter images] [--edit] [--show-in-captures]` | Clipmark's history over sample clips in an in-memory store (never the real history). `--filter` also takes the start of a collection's name; `--edit` starts with the selected clip being edited. It takes the keyboard while it's open, and closes when another window (or another harness popup) does. It's hidden from captures unless `--show-in-captures` is given |

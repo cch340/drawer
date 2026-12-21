@@ -145,6 +145,7 @@ private struct GeneralSettings: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
+            TransferSection()
         }
         .formStyle(.grouped)
         .frame(width: formWidth)
@@ -379,6 +380,9 @@ private struct ClipmarkSettingsView: View {
                     .font(.system(size: 12.5))
                     .frame(height: 96)
                     .onChange(of: ignored) { settings.ignoredAppsText = ignored }
+                    .onChange(of: settings.ignoredApps) { _, apps in // changed by an import
+                        if TypemarkSettings.apps(from: ignored) != apps { ignored = apps.joined(separator: "\n") }
+                    }
             } header: {
                 Text("Never keep copies from these apps")
             } footer: {
@@ -460,6 +464,9 @@ private struct TypemarkSettingsView: View {
                     .font(.system(size: 12.5))
                     .frame(height: 96)
                     .onChange(of: excluded) { settings.excludedApps = TypemarkSettings.apps(from: excluded) }
+                    .onChange(of: settings.excludedApps) { _, apps in // changed by an import
+                        if TypemarkSettings.apps(from: excluded) != apps { excluded = apps.joined(separator: "\n") }
+                    }
             } header: {
                 Text("Never expand in these apps")
             } footer: {

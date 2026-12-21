@@ -17,6 +17,7 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 | Typemark puts a copied password back on the clipboard after pasting a snippet, without its "private" mark, so the password manager may not clear it and other clipboard managers may keep it | Windows | [windows-todo.md](windows-todo.md), 2 |
 | Clipmark: a search from All finds rows in collections | Windows | [windows-todo.md](windows-todo.md), 1 |
 | The tray menu has a submenu with an icon for each tool | Windows | [windows-todo.md](windows-todo.md), 3 |
+| Export and import of settings, snippets and clips, to move to another device | Windows | [windows-todo.md](windows-todo.md), 4 |
 
 Ideas for new tools are in [backlog.md](backlog.md).
 
@@ -33,6 +34,7 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | Appearance: light, dark, accent color | Yes | Yes | Same |
 | Open at login | Yes | Yes | Same |
 | Shortcuts you can record, with clash warnings | Yes | Yes | Tilemark's are in its own tab on the Mac |
+| Export and import settings, snippets and clips (`.drawer` file) | Yes | **No** | To do. The file is made for both |
 | Permissions list in Settings, "Permissions Needed…" in the menu | Yes | No | By design: Windows needs none |
 | `cropmark://` links | Yes | Yes | Same |
 | Logi Options+ plugin | Yes | Not checked | One plugin for both, built and released from the Mac |
@@ -85,6 +87,7 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
+| 2026-12-21 | Mac | Export and Import in Settings › General: settings, snippets and clips in one file, with a password; Import first lists what will and won't come in | **To do on Windows** |
 | 2026-12-21 | Mac | The menu bar menu has a submenu with an icon for each tool, so it stays short | **To do on Windows** |
 | 2026-12-21 | Mac | Tilemark: move and resize windows with shortcuts | Not needed: Windows has Snap |
 | 2026-12-21 | Mac | Typemark, without suggestions and pictures (PR #15) | Windows had it first |

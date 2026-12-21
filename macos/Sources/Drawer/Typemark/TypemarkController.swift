@@ -245,6 +245,22 @@ final class TypemarkController {
         model.focusAbbreviation = true
     }
 
+    /// False when the snippets here couldn't be read: they can't be exported or added to.
+    var hasLibrary: Bool { loadProblem == nil }
+
+    /// What an import adds to: the snippets here, or none if they're only the untouched examples.
+    var libraryToImportInto: SnippetLibrary { model.library == .starter() ? SnippetLibrary() : model.library }
+
+    /// Adds another Drawer's snippets (Settings › General › Import). The examples a new Drawer
+    /// starts with make way for them, unless they've been changed.
+    func importLibrary(_ library: SnippetLibrary) -> (added: Int, skipped: Int)? {
+        guard hasLibrary else { return nil }
+        var merged = libraryToImportInto
+        let result = merged.add(SnippetImport.found(in: library), source: "Imported")
+        if result.added > 0 { model.library = merged }
+        return result
+    }
+
     // MARK: - Expanding
 
     private func found(_ pending: PendingExpansion) {

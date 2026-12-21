@@ -141,13 +141,23 @@ Change these in **Settings → Shortcuts**.
 
 <img src="docs/images/settings.png" width="360" alt="Drawer's Settings">
 
-- **General:** the permissions macOS has given Drawer, open at login, and which tools are on. A tool that's off has no shortcuts or menu items; Clipmark off doesn't watch the clipboard, and Typemark off (as it is at first) doesn't watch the keyboard. Their history and snippets are kept.
+- **General:** the permissions macOS has given Drawer, open at login, and which tools are on. A tool that's off has no shortcuts or menu items; Clipmark off doesn't watch the clipboard, and Typemark off (as it is at first) doesn't watch the keyboard. Their history and snippets are kept. **Export…** and **Import…** move Drawer to another device (below).
 - **Appearance:** light, dark, or the macOS setting (the default), and one accent color for Drawer's own controls and marks: magenta (the default), the macOS accent color, or nine others. Open windows change at once. Annotation colors don't change.
 - **Cropmark:** what happens after a capture (open the editor, copy, save, copy and save, or pin), whether Copy closes the editor, the tool the editor starts with (Box by default), whether Split Rows keeps a table's rows together as a collection, the save folder, and the shutter sound.
 - **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing, fuzzy search (off by default), clips to keep (100 to 5000), Clear History (keeps pins), what pasting a table row puts on the clipboard, the collections (to delete one), and the apps whose copies are never kept.
 - **Typemark:** expand snippets (off pauses it), Edit Snippets…, when abbreviations expand, and the apps where they never do.
 - **Tilemark:** its shortcuts, and whether pressing a half again changes its size.
 - **Shortcuts:** record your own, grouped by tool. Drawer warns you if macOS or another app already uses one.
+
+### Move to another device
+
+**Settings › General › Export…** saves what you choose in one `.drawer` file: settings, snippets, pinned clips and collections, and the rest of the clipboard history. Copy the file to the other Mac and choose **Import…** there.
+
+- Before anything changes, Import lists what will be imported and what won't, and why. You can leave parts out.
+- A file with clips needs a password, since clips can hold anything you copied. It can't be recovered if you forget it.
+- Importing replaces the settings, and adds the snippets and clips to what's there. Nothing is deleted; where an abbreviation is already used, the snippet there stays.
+- Copied files aren't included, and macOS asks for Drawer's permissions again on the other Mac.
+- Drawer on Windows can't open these files yet.
 
 The menu bar icon's menu has a submenu for each tool that's on, with everything it does and the shortcuts, then Settings, About and Quit.
 
