@@ -4,12 +4,13 @@ import ServiceManagement
 
 /// Drawer's tools. Each can be switched off in Settings › General.
 enum DrawerTool: String, CaseIterable {
-    case cropmark, clipmark
+    case cropmark, clipmark, typemark
 
     var title: String {
         switch self {
         case .cropmark: "Cropmark"
         case .clipmark: "Clipmark"
+        case .typemark: "Typemark"
         }
     }
 
@@ -17,16 +18,25 @@ enum DrawerTool: String, CaseIterable {
         switch self {
         case .cropmark: "Screenshots: capture, mark up, measure and read your screen"
         case .clipmark: "Clipboard history: keeps what you copy, pastes it back"
+        case .typemark: "Snippets: type an abbreviation in any app, get its text"
         }
     }
 }
 
-/// The commands that can have a global shortcut: Cropmark's captures and Clipmark's history.
+/// The commands that can have a global shortcut: Cropmark's captures, Clipmark's history and
+/// Typemark's search and pause.
 enum CommandID: String, CaseIterable, Codable {
     case area, fullScreen, text, scrolling, fullPage, lastArea
     case clipboardHistory
+    case searchSnippets, pauseSnippets
 
-    var tool: DrawerTool { self == .clipboardHistory ? .clipmark : .cropmark }
+    var tool: DrawerTool {
+        switch self {
+        case .area, .fullScreen, .text, .scrolling, .fullPage, .lastArea: .cropmark
+        case .clipboardHistory: .clipmark
+        case .searchSnippets, .pauseSnippets: .typemark
+        }
+    }
 
     /// Cropmark's captures: the menu's first items, `cropmark://` links and the Logi actions.
     static var captures: [CommandID] { allCases.filter { $0.tool == .cropmark } }
@@ -40,10 +50,13 @@ enum CommandID: String, CaseIterable, Codable {
         case .fullPage: "Capture Full Page"
         case .clipboardHistory: "Show Clipboard History"
         case .lastArea: "Capture Last Area"
+        case .searchSnippets: "Search Snippets"
+        case .pauseSnippets: "Pause Snippets"
         }
     }
 
-    var defaultShortcut: Shortcut {
+    /// nil: none until the person sets one.
+    var defaultShortcut: Shortcut? {
         let ctrlShift = controlKey | shiftKey
         return switch self {
         case .fullScreen: Shortcut(keyCode: kVK_ANSI_1, carbonModifiers: ctrlShift)
@@ -54,6 +67,7 @@ enum CommandID: String, CaseIterable, Codable {
         case .fullPage: Shortcut(keyCode: kVK_ANSI_6, carbonModifiers: ctrlShift)
         // ⌃⌥V, as Ctrl+Alt+V on Windows. ⇧⌘V and ⌥⌘V are left alone: apps use them for pasting.
         case .clipboardHistory: Shortcut(keyCode: kVK_ANSI_V, carbonModifiers: controlKey | optionKey)
+        case .searchSnippets, .pauseSnippets: nil
         }
     }
 }
@@ -256,10 +270,16 @@ final class Preferences: ObservableObject {
         didSet { defaults.set(clipmarkEnabled, forKey: "clipmarkEnabled") }
     }
 
+    /// Off until it's switched on: it watches the keyboard, and macOS has text replacement of its own.
+    @Published var typemarkEnabled: Bool {
+        didSet { defaults.set(typemarkEnabled, forKey: "typemarkEnabled") }
+    }
+
     func isEnabled(_ tool: DrawerTool) -> Bool {
         switch tool {
         case .cropmark: cropmarkEnabled
         case .clipmark: clipmarkEnabled
+        case .typemark: typemarkEnabled
         }
     }
     /// A command with no entry has no shortcut.
@@ -285,6 +305,7 @@ final class Preferences: ObservableObject {
         accent = AccentChoice(rawValue: defaults.string(forKey: "accent") ?? "") ?? .magenta
         cropmarkEnabled = defaults.object(forKey: "cropmarkEnabled") as? Bool ?? true
         clipmarkEnabled = defaults.object(forKey: "clipmarkEnabled") as? Bool ?? true
+        typemarkEnabled = defaults.bool(forKey: "typemarkEnabled")
 
         if let data = defaults.data(forKey: "shortcuts"),
            let stored = try? JSONDecoder().decode([String: Shortcut].self, from: data) {
@@ -294,8 +315,8 @@ final class Preferences: ObservableObject {
             // (Saves before this list existed knew the first five.)
             let known = Set(defaults.stringArray(forKey: "shortcutCommands")
                             ?? ["area", "fullScreen", "text", "scrolling", "lastArea"])
-            for id in CommandID.allCases where !known.contains(id.rawValue) && !map.values.contains(id.defaultShortcut) {
-                map[id] = id.defaultShortcut
+            for id in CommandID.allCases where !known.contains(id.rawValue) {
+                if let shortcut = id.defaultShortcut, !map.values.contains(shortcut) { map[id] = shortcut }
             }
             shortcuts = map
         } else {
@@ -304,7 +325,7 @@ final class Preferences: ObservableObject {
     }
 
     static var defaultShortcuts: [CommandID: Shortcut] {
-        Dictionary(uniqueKeysWithValues: CommandID.allCases.map { ($0, $0.defaultShortcut) })
+        Dictionary(uniqueKeysWithValues: CommandID.allCases.compactMap { id in id.defaultShortcut.map { (id, $0) } })
     }
 
     func restoreDefaultShortcuts() {

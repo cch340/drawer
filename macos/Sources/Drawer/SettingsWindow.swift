@@ -6,10 +6,12 @@ import SwiftUI
 final class SettingsWindowController: NSWindowController {
     static let shared = SettingsWindowController()
 
-    enum Tab: Int { case general, appearance, cropmark, clipmark, shortcuts, about }
+    enum Tab: Int { case general, appearance, cropmark, clipmark, typemark, shortcuts, about }
 
     /// For the Clipmark tab's Clear History (nil when the history couldn't be opened).
     static var clipmark: ClipmarkController?
+    /// For the Typemark tab: its status, and Edit Snippets.
+    static var typemark: TypemarkController?
 
     private let tabs = NSTabViewController()
 
@@ -22,6 +24,9 @@ final class SettingsWindowController: NSWindowController {
         add(AppearanceSettings(), title: "Appearance", symbol: "paintpalette")
         add(CropmarkSettingsView(), title: "Cropmark", symbol: "camera.viewfinder")
         add(ClipmarkSettingsView(), title: "Clipmark", symbol: "list.clipboard")
+        if let typemark = Self.typemark {
+            add(TypemarkSettingsView(controller: typemark, model: typemark.model), title: "Typemark", symbol: "text.cursor")
+        }
         add(ShortcutSettings(), title: "Shortcuts", symbol: "command")
         add(AboutSettings(), title: "About", symbol: "info.circle")
 
@@ -121,6 +126,7 @@ private struct GeneralSettings: View {
                             switch tool {
                             case .cropmark: prefs.cropmarkEnabled = on
                             case .clipmark: prefs.clipmarkEnabled = on
+                            case .typemark: prefs.typemarkEnabled = on
                             }
                         })) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -133,7 +139,7 @@ private struct GeneralSettings: View {
             } header: {
                 Text("Tools")
             } footer: {
-                Text("A tool that's off has no shortcuts or menu items, and Clipmark stops watching the clipboard. Settings and history are kept.")
+                Text("A tool that's off has no shortcuts or menu items, Clipmark stops watching the clipboard and Typemark the keyboard. Settings, history and snippets are kept.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -409,6 +415,65 @@ private struct ClipmarkSettingsView: View {
             }
         } message: {
             Text("Pinned clips and table rows from Cropmark are kept.")
+        }
+    }
+}
+
+private struct TypemarkSettingsView: View {
+    let controller: TypemarkController
+    @ObservedObject var model: TypemarkModel
+    @ObservedObject private var settings = TypemarkSettings.shared
+    @ObservedObject private var prefs = Preferences.shared
+    @State private var excluded = TypemarkSettings.shared.excludedApps.joined(separator: "\n")
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Expand snippets", isOn: Binding(get: { !settings.paused }, set: { settings.paused = !$0 }))
+                    .tint(Brand.accent)
+                LabeledContent {
+                    TypemarkStatusButton(status: model.status)
+                } label: {
+                    Text(model.status.message)
+                        .font(.callout)
+                        .foregroundStyle(model.status == .on || model.status == .off ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
+                }
+                LabeledContent {
+                    Button("Edit Snippets…") { controller.showSnippets() }.disabled(!prefs.typemarkEnabled)
+                } label: {
+                    Text("\(model.library.all.count) snippets")
+                }
+            }
+            Section {
+                Picker("Expand", selection: $settings.expand) {
+                    ForEach(ExpandWhen.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.radioGroup)
+                .tint(Brand.accent)
+            } footer: {
+                Text("A snippet can have its own choice.").font(.callout).foregroundStyle(.secondary)
+            }
+            Section {
+                TextEditor(text: $excluded)
+                    .font(.system(size: 12.5))
+                    .frame(height: 96)
+                    .onChange(of: excluded) { settings.excludedApps = TypemarkSettings.apps(from: excluded) }
+            } header: {
+                Text("Never expand in these apps")
+            } footer: {
+                Text("One app name per line, as it appears in the Dock (or its bundle ID). Nothing expands in password fields either: macOS keeps their keys from every app. What you type is never saved.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: formWidth)
+        .fixedSize(horizontal: false, vertical: true)
+        .task { // the permission can be given (or taken) while this is open
+            while !Task.isCancelled {
+                controller.refreshStatus()
+                try? await Task.sleep(for: .seconds(1))
+            }
         }
     }
 }

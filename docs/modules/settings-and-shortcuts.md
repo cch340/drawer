@@ -2,7 +2,7 @@
 
 **Files:** `Preferences.swift`, `SettingsWindow.swift`
 
-Stored settings, the shortcut model, and Drawer's Settings window (one for both tools). Clipmark's own settings are in [Clipmark](clipmark.md).
+Stored settings, the shortcut model, and Drawer's Settings window (one for every tool). Clipmark's own settings are in [Clipmark](clipmark.md), Typemark's in [Typemark](typemark.md).
 
 ## `Preferences` (stored settings)
 
@@ -16,8 +16,9 @@ Stored settings, the shortcut model, and Drawer's Settings window (one for both 
 | `defaultTool` | `defaultTool` (the tool's name, `Tool.storedName`) | `.box` (one of `Tool.starting`: all but Crop and Ruler) |
 | `rowsIntoCollection` | `rowsIntoCollection` | `true` (off, Split Rows sends rows to the clipboard history) |
 | `saveFolderPath` | `saveFolder` | Desktop |
-| `shortcuts` | `shortcuts` (JSON `[String: Shortcut]`), plus `shortcutCommands` (the commands that existed when it was saved) | `CommandID.defaultShortcut` (⌃⇧1…6, ⌃⌥V for the clipboard history) |
+| `shortcuts` | `shortcuts` (JSON `[String: Shortcut]`), plus `shortcutCommands` (the commands that existed when it was saved) | `CommandID.defaultShortcut` (⌃⇧1…6, ⌃⌥V for the clipboard history, none for Typemark's two) |
 | `cropmarkEnabled`, `clipmarkEnabled` | the same | `true` (which `DrawerTool`s are on; `isEnabled(_:)`) |
+| `typemarkEnabled` | the same | `false`: it watches the keyboard, and macOS has text replacement of its own |
 | `appearance` | `appearance` | `.system` (`AppearanceChoice`: system, light, dark) |
 | `accent` | `accent` | `.magenta` (`AccentChoice`: the macOS accent color, magenta and nine others, the same choices as Drawer on Windows) |
 | `launchAtLogin` | none (computed) | `SMAppService.mainApp` status |
@@ -61,10 +62,11 @@ Stores only `keyCode` (a physical key) and `carbonModifiers` (`cmdKey | shiftKey
 | 1 Appearance | Light, dark or the macOS setting (radio group); accent color (a row of `AccentSwatch` buttons) |
 | 2 Cropmark | After capturing (radio group), close the editor after copying, default tool, Split Rows (keep rows together as a collection), save folder (`NSOpenPanel`), shutter sound |
 | 3 Clipmark | `ClipmarkSettingsView`: keep clipboard history (`!paused`), hide from screenshots, clips to keep, Clear History… (asks first), ignored apps (a `TextEditor`, one per line); an orange note when the history couldn't open |
-| 4 Shortcuts | A `ShortcutRecorder` per command, grouped by tool, warnings, a button to System Settings' Keyboard pane, restore defaults |
-| 5 About | Icon, name, version from `Info.plist` |
+| 4 Typemark | `TypemarkSettingsView`: expand snippets (`!paused`), the status (with Turn On… when the permission is missing), Edit Snippets…, when to expand, excluded apps |
+| 5 Shortcuts | A `ShortcutRecorder` per command, grouped by tool, warnings, a button to System Settings' Keyboard pane, restore defaults |
+| 6 About | Icon, name, version from `Info.plist` |
 
-`SettingsWindowController.Tab` has the same order. `SettingsWindowController.clipmark` is set by `AppDelegate` so the Clipmark tab can clear and count the history.
+`SettingsWindowController.Tab` has the same order. `SettingsWindowController.clipmark` is set by `AppDelegate` so the Clipmark tab can clear and count the history, and `SettingsWindowController.typemark` for the Typemark tab (set it before the window is first shown).
 
 The accent tint is applied only to toggles and radio buttons; buttons stay neutral.
 
@@ -88,4 +90,4 @@ Each row shows an orange note when its shortcut won't reach Drawer: either `clas
 ## Checking changes
 
 - `--debug-keys` prints the display name, menu key and macOS clash result for a few sample shortcuts.
-- `--debug-settings 0-5` opens a tab (General, Appearance, Cropmark, Clipmark, Shortcuts, About); `--missing-permissions` shows General as if nothing was allowed; `--theme dark --accent teal` work with it and every other window flag. Test data can go in the debug-only domain: `defaults write Drawer shortcuts -data <hex>`.
+- `--debug-settings 0-6` opens a tab (General, Appearance, Cropmark, Clipmark, Typemark, Shortcuts, About); `--missing-permissions` shows General as if nothing was allowed; `--theme dark --accent teal` work with it and every other window flag. Test data can go in the debug-only domain: `defaults write Drawer shortcuts -data <hex>`.

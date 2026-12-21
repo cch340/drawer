@@ -2,7 +2,7 @@
 
 **Files:** `App.swift`, `AppDelegate.swift`, `HotKeys.swift`, `DockPresence.swift`
 
-Drawer's shell: starts the app, makes sure only one copy runs, owns the menu bar icon and its menu, switches tools on and off, registers the global shortcuts, answers `cropmark://` links, and decides when Drawer shows in the Dock. The tools hang off it: Cropmark through `CaptureController`, Clipmark through `ClipmarkController` (see [Clipmark](clipmark.md)).
+Drawer's shell: starts the app, makes sure only one copy runs, owns the menu bar icon and its menu, switches tools on and off, registers the global shortcuts, answers `cropmark://` links, and decides when Drawer shows in the Dock. The tools hang off it: Cropmark through `CaptureController`, Clipmark through `ClipmarkController` (see [Clipmark](clipmark.md)), Typemark through `TypemarkController` (see [Typemark](typemark.md)).
 
 ## Start-up
 
@@ -19,19 +19,21 @@ Drawer's shell: starts the app, makes sure only one copy runs, owns the menu bar
    - `$shortcuts`: re-registers when the user changes one.
    - `$isRecordingShortcut`: unregisters everything while the Settings window is listening for keys, so the combination being recorded isn't swallowed by the old shortcut.
    - `$cropmarkEnabled`, `$clipmarkEnabled`: rebuilds the menu and shortcuts (a tool that's off has neither), and switches Clipmark's watching on or off.
+   - `$typemarkEnabled`: the same for Typemark, asking for Accessibility when it's switched on, and offering Clipmark's Snippet button only while it's on.
    - `ClipmarkSettings.objectWillChange`: `ClipmarkController.applySettings()` (a smaller limit prunes at once; hide-from-captures applies to an open popup).
 
 ## Tools
 
-`DrawerTool` (`Preferences.swift`) lists the tools: `cropmark` and `clipmark`, with a title and summary for Settings › General. `Preferences.cropmarkEnabled`/`clipmarkEnabled` say which are on, and every `CommandID` has a `tool`. The menu starts with **Permissions Needed…** (opens Settings › General) while a permission that a tool in use needs is missing (`Permission.anyMissing`, read each time the menu opens). The rest is built from what's on:
+`DrawerTool` (`Preferences.swift`) lists the tools: `cropmark`, `clipmark` and `typemark`, with a title and summary for Settings › General. `Preferences.cropmarkEnabled`/`clipmarkEnabled`/`typemarkEnabled` say which are on, and every `CommandID` has a `tool`. The menu starts with **Permissions Needed…** (opens Settings › General) while a permission that a tool in use needs is missing (`Permission.anyMissing`, read each time the menu opens). The rest is built from what's on:
 
 - Cropmark: the six captures, Delayed Capture, Close All Pins.
 - Clipmark: Show Clipboard History, Pause Clipboard History (checked while paused), Clear Clipboard History… (asks first; keeps pins).
+- Typemark: Search Snippets…, Edit Snippets…, Pause Snippets (checked while paused).
 - Always: Settings…, About Drawer, Quit Drawer.
 
 ## Commands
 
-The six capture actions and Clipmark's `clipboardHistory` are `CommandID` cases (defined in `Preferences.swift`; `CommandID.captures` is the six). `clipboardHistory` toggles the popup. Every way of starting a capture ends in `AppDelegate.run(_:fromMenu:)` → `CaptureController.start(_:delay:countdown:)`.
+The six capture actions, Clipmark's `clipboardHistory` and Typemark's `searchSnippets` and `pauseSnippets` are `CommandID` cases (defined in `Preferences.swift`; `CommandID.captures` is the six). `clipboardHistory` toggles the popup. Every way of starting a capture ends in `AppDelegate.run(_:fromMenu:)` → `CaptureController.start(_:delay:countdown:)`.
 
 | Trigger | Where |
 |---|---|
@@ -44,7 +46,7 @@ The six capture actions and Clipmark's `clipboardHistory` are `CommandID` cases 
 **Links.** The host is lowercased and hyphens are removed, then matched against `CommandID.rawValue.lowercased()`. So `cropmark://lastarea` and `cropmark://last-area` both work. Only captures have links. `settings` opens Settings on the Cropmark tab. A capture link while Cropmark is off shows a "Cropmark is switched off" toast; anything else shows "Unknown Cropmark link". The scheme is declared under `CFBundleURLTypes` in `macos/Resources/Info.plist`. macOS learns about it when the app is first opened, or via `lsregister -f macos/build/Drawer.app`.
 
 **Adding a command:**
-1. Add a `CommandID` case with a `title`, `defaultShortcut` and `tool`.
+1. Add a `CommandID` case with a `title`, `defaultShortcut` (nil for none) and `tool`.
 2. Handle it in `AppDelegate.run`, and add it to `makeMenu`. (Add it to `CommandID.captures` if it's a capture with a link.)
 
 The menu, shortcut recording and link support then come for free. Add a matching Logi action if wanted.
@@ -61,10 +63,10 @@ A tool that's off gets no hot keys. Status menu items show the shortcut as their
 
 ## Dock and ⌘Tab (`DockPresence`)
 
-Drawer is menu-bar only, except while an editor or the Settings window is open:
+Drawer is menu-bar only, except while an editor, the Settings window or the Snippets window is open:
 
 - `DockPresence.track(window)` switches to `.regular`, which gives a Dock icon, a place in ⌘Tab and the visible menu bar. It watches that window's `willCloseNotification`.
 - When the last tracked window closes, it waits 150 ms (so the window finishes closing), then switches back to `.accessory`.
 - Pins, toasts, overlays and Clipmark's popup are deliberately not tracked.
 
-Callers: `EditorWindowController.present()` and `SettingsWindowController.show(_:)`. `applicationShouldHandleReopen` returns `true`, so clicking the Dock icon brings open windows forward.
+Callers: `EditorWindowController.present()`, `SettingsWindowController.show(_:)` and `TypemarkController.showSnippets(_:)`. `applicationShouldHandleReopen` returns `true`, so clicking the Dock icon brings open windows forward.

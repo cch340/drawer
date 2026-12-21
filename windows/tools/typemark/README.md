@@ -1,6 +1,6 @@
 # Typemark
 
-Text replacement for Windows, inside Drawer. Type an abbreviation in any app (`;addr`) and Typemark replaces it with its text (your address). It's Windows only: macOS has text replacement of its own (System Settings › Keyboard › Text Replacements).
+Text replacement for Windows, inside Drawer. Type an abbreviation in any app (`;addr`) and Typemark replaces it with its text (your address). The Mac app has a Typemark too, without suggestions and pictures (see [docs/modules/typemark.md](../../../docs/modules/typemark.md)); `snippets.json` is the same on both.
 
 ## Using it
 

@@ -6,6 +6,7 @@ A set of small utility apps for macOS and Windows, in one menu bar (or tray) app
 
 - **Cropmark** captures your screen, then lets you mark up, measure and read what you captured.
 - **Clipmark** keeps what you copy and pastes it back from a searchable list.
+- **Typemark** turns abbreviations into text as you type, in any app.
 
 Each can be switched off in Settings › General.
 
@@ -55,6 +56,25 @@ Pasting types ⌘V for you, and paste in order watches for your ⌘V and Esc. ma
 
 **Privacy.** The history is in `~/Library/Application Support/Drawer/Clipmark/history.db`, encrypted with a key kept in your login Keychain, so the file on its own shows nothing you copied. The history window stays out of screenshots and screen sharing unless you turn that off in Settings › Clipmark.
 
+## Typemark
+
+Type an abbreviation in any app and it becomes its text: `;date` types today's date, `;reply` asks for a name and writes the whole message. Turn it on in Settings › General (it's off at first), allow **Accessibility** when macOS asks, then choose **Edit Snippets…** from the menu bar icon.
+
+macOS has text replacement of its own (System Settings › Keyboard › Text Replacements). It does fixed text, and not every app takes it. Use Typemark for:
+
+- **Every app**, including web-based ones such as Slack and VS Code. A group of snippets can be limited to some apps.
+- **Variables:** `{date}`, `{time}`, or a format of your own (`{date:d MMMM yyyy}`), `{clipboard}`, `{cursor}` for where the cursor waits, and `{snippet:;sig}` for another snippet.
+- **Blanks to fill in:** `{ask:Name}`, or a choice, `{ask:Status=Open|Closed}`. A small form asks before the text goes in. `{if:Name}…{else}…{end}` includes a part only when a blank is filled.
+- **Formatted text**, written as Markdown: bold, italic, links, lists and headings.
+- **Patterns:** the abbreviation `#(\d+)` with the text `https://example.com/ticket/{match:1}` turns `#123` into a link.
+- **Search Snippets…** finds a snippet whose abbreviation you forgot, and puts it in. Give it a shortcut in Settings › Shortcuts.
+
+An abbreviation expands after a space, Return or punctuation, or right away if you prefer (Settings › Typemark, or per snippet). `;Addr` starts the text with a capital, `;ADDR` types it all in capitals.
+
+**Import** (the ⋯ button in the Snippets window) brings in your macOS text replacements, a `snippets.json` from Drawer on Windows, or a CSV. **Snippet** on a text clip in Clipmark makes a snippet of it.
+
+**Privacy.** Typemark keeps the last 64 characters typed in memory, to find abbreviations, and never writes them anywhere. macOS shows it nothing typed in password fields, and it ignores password managers and any app you list. Snippets are plain text in `~/Library/Application Support/Drawer/Typemark/snippets.json`, so don't keep passwords in them. It doesn't expand while an input method such as Pinyin is on.
+
 ## Install
 
 Needs macOS 14 Sonoma or later. The glass look appears on macOS 26 and later.
@@ -65,7 +85,7 @@ Needs macOS 14 Sonoma or later. The glass look appears on macOS 26 and later.
 
 Drawer lives in the menu bar. While an editor or Settings window is open it also shows in the Dock and in ⌘Tab.
 
-Full page capture (⌃⇧6) and Clipmark's paste need **Accessibility** permission. **Settings › General › Permissions** shows what's allowed and opens the right page of System Settings (the menu bar menu says **Permissions Needed…** while something is missing): turn on Drawer in **System Settings → Privacy & Security → Accessibility**, then try again.
+Full page capture (⌃⇧6), Clipmark's paste and Typemark need **Accessibility** permission. **Settings › General › Permissions** shows what's allowed and opens the right page of System Settings (the menu bar menu says **Permissions Needed…** while something is missing): turn on Drawer in **System Settings → Privacy & Security → Accessibility**, then try again.
 
 **On Windows 11:** download `Drawer-Windows-<version>.zip` from [Releases](../../releases), unzip it, and run `Drawer.exe`. (Up to version 1.1.0 the download was `Cropmark-Windows-<version>.zip` with `Cropmark.exe`; Drawer takes over its settings.) Keep it somewhere permanent, for example `%LOCALAPPDATA%\Programs\Drawer\`. It isn't signed, so SmartScreen may warn the first time: click **More info → Run anyway**. Drawer lives in the notification area (tray). See [windows/README.md](windows/README.md).
 
@@ -103,13 +123,14 @@ Change these in **Settings → Shortcuts**.
 
 <img src="docs/images/settings.png" width="360" alt="Drawer's Settings">
 
-- **General:** the permissions macOS has given Drawer, open at login, and which tools are on. A tool that's off has no shortcuts or menu items; Clipmark off doesn't watch the clipboard (its history is kept).
+- **General:** the permissions macOS has given Drawer, open at login, and which tools are on. A tool that's off has no shortcuts or menu items; Clipmark off doesn't watch the clipboard, and Typemark off (as it is at first) doesn't watch the keyboard. Their history and snippets are kept.
 - **Appearance:** light, dark, or the macOS setting (the default), and one accent color for Drawer's own controls and marks: magenta (the default), the macOS accent color, or nine others. Open windows change at once. Annotation colors don't change.
 - **Cropmark:** what happens after a capture (open the editor, copy, save, copy and save, or pin), whether Copy closes the editor, the tool the editor starts with (Box by default), whether Split Rows keeps a table's rows together as a collection, the save folder, and the shutter sound.
 - **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing, fuzzy search (off by default), clips to keep (100 to 5000), Clear History (keeps pins), what pasting a table row puts on the clipboard, the collections (to delete one), and the apps whose copies are never kept.
+- **Typemark:** expand snippets (off pauses it), Edit Snippets…, when abbreviations expand, and the apps where they never do.
 - **Shortcuts:** record your own, grouped by tool. Drawer warns you if macOS or another app already uses one.
 
-The menu bar icon also has Show, Pause and Clear Clipboard History.
+The menu bar icon also has Show, Pause and Clear Clipboard History, and Search, Edit and Pause Snippets.
 
 ## Start captures from other apps
 

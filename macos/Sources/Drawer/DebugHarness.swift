@@ -12,7 +12,7 @@ import ImageIO
 ///   Drawer --debug-overlay image.png [--quit-after 6]
 ///   Drawer --debug-ocr     image.png          (prints the text and exits)
 ///   Drawer --debug-render  image.png --out result.png   (draws every annotation type)
-///   Drawer --debug-settings 0-5 [--quit-after 6]   (General, Appearance, Cropmark, Clipmark, Shortcuts, About)
+///   Drawer --debug-settings 0-6 [--quit-after 6]   (General, Appearance, Cropmark, Clipmark, Typemark, Shortcuts, About)
 ///   Any window flag also takes --theme system|light|dark and --accent magenta|teal|… (see AccentChoice).
 ///   Drawer --debug-toast [--quit-after 4]
 ///   Drawer --debug-capture area|fullscreen|text|scrolling|fullpage [--quit-after 6]   (the real capture flow)
@@ -26,6 +26,11 @@ import ImageIO
 ///   Drawer --debug-split-rows [image.png] [--out folder]   (the rows and text Split Rows finds; no UI)
 ///   Drawer --debug-split [image.png] [--into] [--quit-after 6]   (the editor in Split Rows, over a sample Clipmark)
 ///   Drawer --debug-queue [--quit-after 6]  (the paste-in-order panel over a sample collection)
+///   Drawer --debug-typemark-checks         (Typemark's logic: matching, variables, formatting, import, the file)
+///   Drawer --debug-expand "Today ;date, ok" [--immediately]   (the text as it would read, over the example snippets; types nothing)
+///   Drawer --debug-snippets [--select ";reply"] [--quit-after 6]   (the Snippets window over the example snippets)
+///   Drawer --debug-form ";reply" [--quit-after 6]   (the fill-in form)
+///   Drawer --debug-search [--quit-after 6]   (the snippet search)
 ///
 /// Prints each visible window's frame (top-left origin, points) so a screenshot can be cropped to it.
 /// Debug runs use the defaults domain "Drawer" (the executable's name), not the app's `local.cropmark`.
@@ -33,6 +38,7 @@ import ImageIO
 enum DebugHarness {
     private static var controller: CaptureController?
     private static var clipmark: ClipmarkController?
+    private static var typemark: TypemarkController?
 
     static func runIfRequested() -> Bool {
         let args = CommandLine.arguments
@@ -61,6 +67,35 @@ enum DebugHarness {
         }
         if flag == "--debug-split-checks" {
             exit(SplitChecks.run() ? 0 : 1)
+        }
+
+        if flag == "--debug-typemark-checks" {
+            exit(TypemarkChecks.run() ? 0 : 1)
+        }
+        if flag == "--debug-expand" {
+            let result = TypemarkController.simulate(argument(flag) ?? "", library: .starter(), expand: args.contains("--immediately") ? .immediately : .afterSeparator) {
+                print("EXPAND \($0.abbreviation) deletes \($1.chars), then \($1.separator.map { "types \"\($0)\"" } ?? "nothing")")
+            }
+            print("TEXT \(result)")
+            exit(0)
+        }
+        // Typemark's windows over the example snippets: nothing is watched, typed or saved.
+        if ["--debug-snippets", "--debug-form", "--debug-search"].contains(flag) {
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            app.mainMenu = MainMenu.make()
+            let typemark = sampleTypemark()
+            switch flag {
+            case "--debug-snippets":
+                typemark.showSnippets(argument("--select").flatMap { typemark.model.library.snippet(abbreviation: $0) }.map { .snippet($0.id) })
+            case "--debug-search":
+                typemark.toggleSearch()
+            default:
+                guard typemark.showFormForTesting(argument(flag) ?? ";reply") else { print("no such snippet, or no blanks in it"); exit(1) }
+            }
+            scheduleQuit()
+            app.run()
+            return true
         }
 
         // Split Rows on an image (or the sample table): an image of its own is optional.
@@ -133,6 +168,8 @@ enum DebugHarness {
             clipmark.onEditImage = { id, image, scale in
                 AppDelegate.editClip(id, image: image, scale: scale, from: clipmark, in: controller)
             }
+            clipmark.canSaveSnippet = true
+            clipmark.onSaveSnippet = { print("SAVE SNIPPET \"\($0)\"") }
             clipmark.showPopupForTesting(at: CGPoint(x: 120, y: 80), query: argument("--query"), filter: argument("--filter"),
                                          edit: args.contains("--edit"))
             scheduleQuit()
@@ -165,6 +202,7 @@ enum DebugHarness {
                 Permission.pretendMissing = args.contains("--missing-permissions")
                 // Over the sample history (in memory), so the Clipmark tab has clips and a collection.
                 SettingsWindowController.clipmark = sampleClipmark()
+                SettingsWindowController.typemark = sampleTypemark()
                 let tab = SettingsWindowController.Tab(rawValue: Int(argument("--debug-settings") ?? "") ?? 0) ?? .general
                 SettingsWindowController.shared.show(tab)
             } else {
@@ -386,6 +424,13 @@ enum DebugHarness {
         let clipmark = ClipmarkController(store: store, live: false)
         self.clipmark = clipmark
         return clipmark
+    }
+
+    private static func sampleTypemark() -> TypemarkController {
+        let typemark = TypemarkController(library: .starter(), live: false)
+        typemark.setEnabled(true)
+        self.typemark = typemark
+        return typemark
     }
 
     /// What Split Rows finds in `image`: the cuts, the column lines, and each row's text, read

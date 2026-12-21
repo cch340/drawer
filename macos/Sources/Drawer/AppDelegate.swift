@@ -1,8 +1,9 @@
 import AppKit
 import Combine
 
-/// Drawer: one menu bar app that runs Cropmark (screenshots) and Clipmark (clipboard history),
-/// with one menu, one Settings window and one login item. Either tool can be switched off.
+/// Drawer: one menu bar app that runs Cropmark (screenshots), Clipmark (clipboard history) and
+/// Typemark (snippets), with one menu, one Settings window and one login item. Each tool can be
+/// switched off.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate {
     private var statusItem: NSStatusItem?
@@ -10,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// nil when the history couldn't be opened (`clipmarkProblem` says why).
     private var clipmark: ClipmarkController?
     private var clipmarkProblem: String?
+    private let typemark = TypemarkController()
+    private let typeSettings = TypemarkSettings.shared
     private let prefs = Preferences.shared
     private let clipSettings = ClipmarkSettings.shared
     private var commandItems: [CommandID: NSMenuItem] = [:]
@@ -44,6 +47,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         clipmark?.setEnabled(prefs.clipmarkEnabled)
         SettingsWindowController.clipmark = clipmark
+        typemark.setEnabled(prefs.typemarkEnabled)
+        SettingsWindowController.typemark = typemark
+        clipmark?.canSaveSnippet = prefs.typemarkEnabled
+        clipmark?.onSaveSnippet = { [weak self] text in self?.typemark.newSnippet(from: text) }
         SplitRowsBridge.collections = { [weak self] in
             guard let self, self.prefs.clipmarkEnabled, let clipmark = self.clipmark else { return nil }
             return clipmark.collections()
@@ -84,6 +91,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             .sink { [weak self] on in
                 MainActor.assumeIsolated {
                     self?.clipmark?.setEnabled(on)
+                    self?.toolsChanged()
+                }
+            }
+            .store(in: &subscriptions)
+        prefs.$typemarkEnabled.dropFirst()
+            .sink { [weak self] on in
+                MainActor.assumeIsolated {
+                    self?.typemark.setEnabled(on, ask: true)
+                    self?.clipmark?.canSaveSnippet = on
                     self?.toolsChanged()
                 }
             }
@@ -137,6 +153,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         case .fullPage: capture.start(.fullPage, delay: delay)
         case .lastArea: capture.start(.lastArea, delay: delay)
         case .clipboardHistory: showClipboardHistory()
+        case .searchSnippets: typemark.toggleSearch()
+        case .pauseSnippets: typeSettings.paused.toggle()
         }
     }
 
@@ -269,6 +287,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             menu.addItem(.separator())
         }
 
+        if prefs.typemarkEnabled {
+            addCommand(.searchSnippets, title: "Search Snippets…")
+            menu.addItem(item("Edit Snippets…", #selector(editSnippets)))
+            addCommand(.pauseSnippets)
+            menu.addItem(.separator())
+        }
+
         menu.addItem(item("Settings…", #selector(openSettings), key: ","))
         menu.addItem(item("About Drawer", #selector(openAbout)))
         menu.addItem(NSMenuItem(title: "Quit Drawer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
@@ -320,6 +345,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if alert.runModal() == .alertFirstButtonReturn { clipmark.clearHistory() }
     }
 
+    @objc private func editSnippets() {
+        typemark.showSnippets()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        typemark.finish()
+    }
+
     @objc func openSettings() {
         SettingsWindowController.shared.show(.general)
     }
@@ -363,6 +396,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             menuItem.state = clipSettings.paused ? .on : .off
             return clipmark != nil
         case #selector(clearHistory): return clipmark != nil
+        case #selector(runCommand(_:)) where menuItem.representedObject as? String == CommandID.pauseSnippets.rawValue:
+            menuItem.state = typeSettings.paused ? .on : .off
+            return true
         default: return true
         }
     }

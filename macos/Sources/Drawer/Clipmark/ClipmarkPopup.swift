@@ -47,6 +47,8 @@ enum PopupAction {
     /// Open the picture in Cropmark's editor.
     case editImage(Int64)
     case deleteCollection(Int64)
+    /// Make a Typemark snippet of the clip's text.
+    case saveSnippet(Int64)
     case close
 }
 
@@ -69,6 +71,8 @@ final class ClipmarkPopupModel: ObservableObject {
     /// Bumped to scroll the selection into view.
     @Published private(set) var revealToken = 0
     var rowsAs: RowsAs = .image
+    /// Typemark is on, so a text clip can become a snippet.
+    var canSaveSnippet = false
     /// Settings › Clipmark › Fuzzy search.
     var fuzzySearch = false
 
@@ -721,6 +725,9 @@ private struct ClipDetail: View {
                 }
                 if clip.collection == nil {
                     button(clip.pinned ? "Unpin" : "Pin", clip.pinned ? "pin.slash" : "pin", "Pinned clips stay at the top and are never deleted (⌘P)") { model.onAction(.togglePin(clip.id)) }
+                }
+                if clip.kind == .text, model.canSaveSnippet {
+                    button("Snippet", "text.badge.plus", "Save as a Typemark snippet, to type with an abbreviation") { model.onAction(.saveSnippet(clip.id)) }
                 }
                 button("Delete", "trash", "⌘⌫") { model.onAction(.delete(clip.id)) }
             }
