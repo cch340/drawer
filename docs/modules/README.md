@@ -16,6 +16,7 @@ All Swift code is one target, `macos/Sources/Drawer`. The shell and shared code 
 | [Typemark](typemark.md) | `Typemark/*.swift` | snippets: watching the keyboard, matching, variables, expanding, the Snippets window |
 | [Tilemark](tilemark.md) | `Tilemark/*.swift` | window layouts: where windows go, moving them, next display, restore |
 | [Settings and shortcuts](settings-and-shortcuts.md) | `Preferences.swift`, `SettingsWindow.swift` | stored settings, the Settings window, recording shortcuts |
+| [Export and Import](transfer.md) | `Transfer/*.swift` | moving settings, snippets and clips to another device, the `.drawer` file |
 | [Shared UI](shared-ui.md) | `Brand.swift`, `Toast.swift`, `PinWindow.swift`, `ImageExport.swift`, `Permission.swift` | the look, pop-up messages, macOS permissions, pinned screenshots, PNG and clipboard output |
 | [Logi Options+ plugin](logi-plugin.md) | `integrations/CropmarkPlugin/` | the C# plugin that adds Cropmark actions to Logi Options+ |
 | [Tooling](tooling.md) | `scripts/`, `DebugHarness.swift` | building, releasing, the icon, checking changes without key presses |

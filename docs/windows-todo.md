@@ -71,6 +71,26 @@ Quit Drawer
 
 **Docs:** "The tray menu" in `windows/README.md`, and the tray menu line in `windows/tools/clipmark/README.md`.
 
+## 4. Export and import, to move to another device
+
+**Why:** settings, snippets and clips can move between Macs in one `.drawer` file. With the same on Windows, they can move between a Mac and a PC too.
+
+**What it should do:** the same as [modules/transfer.md](modules/transfer.md), which has the rules and the file format. Export… and Import… go on Settings' General page. What's particular to Windows:
+
+- Import shows "Will be imported" and "Won't be imported" before it changes anything, as on the Mac (`Transfer.preview` and `leftOut`). From a Mac, that includes Tilemark's settings.
+- `platform` is `windows`, and what only makes sense on another PC goes in `settings.windows` (shortcuts, Win+V, save folder, ignored and excluded apps). The Mac ignores it. Leave `settings.mac` alone when importing.
+- `accent`: the file's `system` is `AccentChoice::Windows`.
+- `html`: take the clipboard header (`Version:0.9…`) off when exporting, and make it again when importing.
+- A snippet group's `onlyIn` from a Mac has app names without `.exe`: add it.
+
+**Where:** a new module in `windows/drawer/src/`, `settings_window.rs` for the page, and a `restore` in `windows/tools/clipmark/src/store.rs`.
+
+**Tests:** port `TransferChecks.swift`, and open a file made on a Mac, with and without a password. Then the other way: a file made on Windows opens on a Mac, both ways, with its snippets, formatting and images.
+
+**Mac reference:** `macos/Sources/Drawer/Transfer/`, and `restore` in `Clipmark/ClipStore.swift`.
+
+**Docs:** `windows/README.md`, and "Drawer on Windows can't open these files yet" in `README.md`.
+
 ## Not needed on Windows
 
 Tilemark (window layouts) is for the Mac only: Windows has Snap.

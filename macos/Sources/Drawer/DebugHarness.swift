@@ -13,6 +13,9 @@ import ImageIO
 ///   Drawer --debug-ocr     image.png          (prints the text and exits)
 ///   Drawer --debug-render  image.png --out result.png   (draws every annotation type)
 ///   Drawer --debug-settings 0-7 [--quit-after 6]   (General, Appearance, Cropmark, Clipmark, Typemark, Tilemark, Shortcuts, About)
+///                                          (General also takes --transfer export|import|windows|password: that sheet open, over the samples)
+///   Drawer --debug-transfer-checks         (Export and Import: the file, its password, merging; no UI)
+///   Any window flag also takes --grab-to out.png: the window (or its sheet) drawn to a file, even with the screen locked.
 ///   Any window flag also takes --theme system|light|dark and --accent magenta|teal|… (see AccentChoice).
 ///   Drawer --debug-toast [--quit-after 4]
 ///   Drawer --debug-capture area|fullscreen|text|scrolling|fullpage [--quit-after 6]   (the real capture flow)
@@ -67,6 +70,9 @@ enum DebugHarness {
 
         if flag == "--debug-clipmark-checks" {
             exit(ClipmarkChecks.run() ? 0 : 1)
+        }
+        if flag == "--debug-transfer-checks" {
+            exit(TransferChecks.run() ? 0 : 1)
         }
         if flag == "--debug-split-checks" {
             exit(SplitChecks.run() ? 0 : 1)
@@ -219,6 +225,7 @@ enum DebugHarness {
                 // Over the sample history (in memory), so the Clipmark tab has clips and a collection.
                 SettingsWindowController.clipmark = sampleClipmark()
                 SettingsWindowController.typemark = sampleTypemark()
+                TransferSection.debugSheet = argument("--transfer")
                 let tab = SettingsWindowController.Tab(rawValue: Int(argument("--debug-settings") ?? "") ?? 0) ?? .general
                 SettingsWindowController.shared.show(tab)
             } else {
@@ -333,11 +340,22 @@ enum DebugHarness {
         Task {
             try? await Task.sleep(for: .seconds(1.5))
             printWindowFrames()
+            if let path = argument("--grab-to") { grab(to: path) }
             if let seconds = Double(argument("--quit-after") ?? "") {
                 try? await Task.sleep(for: .seconds(max(seconds - 1.5, 0)))
                 exit(0)
             }
         }
+    }
+
+    /// Draws the front window (its sheet, if it has one) to a PNG by itself, which works with the
+    /// screen locked, when `screencapture` doesn't. Materials come out plain.
+    private static func grab(to path: String) {
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.attachedSheet != nil })?.attachedSheet
+                ?? NSApp.windows.first(where: \.isVisible),
+              let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 
     /// Draws one of every annotation type, and checks the ruler's edge finding on the image.

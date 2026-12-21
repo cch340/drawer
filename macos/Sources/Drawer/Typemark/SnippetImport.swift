@@ -42,6 +42,16 @@ enum SnippetImport {
         return found
     }
 
+    /// Another Drawer's snippets.
+    static func found(in library: SnippetLibrary) -> Found {
+        var found = Found(groups: library.groups)
+        // Windows names apps by file (`Slack.exe`); here they go by name.
+        for g in found.groups.indices {
+            found.groups[g].onlyIn = found.groups[g].onlyIn.map { $0.lowercased().hasSuffix(".exe") ? String($0.dropLast(4)) : $0 }
+        }
+        return found
+    }
+
     static func read(_ url: URL) throws -> (Found, source: String) {
         let data = try Data(contentsOf: url)
         switch url.pathExtension.lowercased() {
@@ -49,12 +59,7 @@ enum SnippetImport {
             guard let library = try? JSONDecoder().decode(SnippetLibrary.self, from: data) else {
                 throw Failure("This isn't a Typemark snippets file")
             }
-            var found = Found(groups: library.groups)
-            // Windows names apps by file (`Slack.exe`); here they go by name.
-            for g in found.groups.indices {
-                found.groups[g].onlyIn = found.groups[g].onlyIn.map { $0.lowercased().hasSuffix(".exe") ? String($0.dropLast(4)) : $0 }
-            }
-            return (found, "Typemark")
+            return (found(in: library), "Typemark")
         case "plist":
             guard let items = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [[String: Any]] else {
                 throw Failure("This isn't a file of macOS text replacements")

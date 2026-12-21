@@ -392,6 +392,49 @@ final class ClipStore {
         }
     }
 
+    /// Whether `restore` would leave this clip out: it's here already, or can't be used.
+    func wouldSkip(_ saved: SavedClip) -> Bool {
+        guard let clip = saved.newClip else { return true }
+        return (try? db.query("SELECT id FROM clips WHERE hash = ?", [.int(hash(clip))], { $0.int(0) }))?.isEmpty == false
+    }
+
+    /// Adds clips and collections from another Drawer's export, all or none, with their times and
+    /// pins. A clip that's here already isn't added again (it stays pinned if either was), and
+    /// neither is a collection with the same name and time.
+    func restore(_ clips: [SavedClip], collections new: [SavedCollection]) throws -> (added: Int, already: Int) {
+        let now = nowMs()
+        let here = collections()
+        return try db.transaction {
+            var added = 0, already = 0
+            for saved in clips {
+                guard let clip = saved.newClip else { already += 1; continue }
+                let hash = hash(clip), used = min(saved.used, now)
+                if let id = try db.query("SELECT id FROM clips WHERE hash = ?", [.int(hash)], { $0.int(0) }).first {
+                    try db.run("UPDATE clips SET used = MAX(used, ?), pinned = MAX(pinned, ?) WHERE id = ?",
+                               [.int(used), .int(saved.pinned ? 1 : 0), .int(id)])
+                    already += 1
+                    continue
+                }
+                let id = try add(clip, now: used).id
+                try db.run("UPDATE clips SET created = ?, uses = ?, pinned = ? WHERE id = ?",
+                           [.int(min(saved.created, used)), .int(max(saved.uses ?? 0, 0)), .int(saved.pinned ? 1 : 0), .int(id)])
+                added += 1
+            }
+            for c in new {
+                let rows = c.rows.compactMap(\.newClip)
+                if rows.isEmpty || here.contains(where: { $0.name == c.name && $0.created == c.created }) {
+                    already += c.rows.count
+                    continue
+                }
+                try db.run("INSERT INTO collections (name, created) VALUES (?, ?)", [.blob(seal(Data(c.name.utf8))), .int(min(c.created, now))])
+                try insertRows(db.lastInsertID, from: 0, rows, now: min(c.created, now))
+                added += rows.count
+                already += c.rows.count - rows.count
+            }
+            return (added, already)
+        }
+    }
+
     /// Every collection, newest first.
     func collections() -> [Collection] {
         (try? db.query("""
