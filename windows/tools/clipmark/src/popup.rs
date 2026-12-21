@@ -16,8 +16,8 @@
 //! - Ctrl+P: pin or unpin; Shift+Delete: delete
 //! - Esc: close
 //!
-//! The history never lists collection rows, but words typed in All find them too: after the
-//! history's matches, under a heading of their own, so a big table can't bury a recent copy.
+//! The history never lists collection rows, but words typed in All find them too, ranked with
+//! the history's matches by how well they match.
 //! Choosing a collection's chip lists its rows, and right-clicking the chip offers Paste in
 //! order and Delete. Clicking a row selects it; double-clicking pastes it. The popup hides when
 //! it loses focus.
@@ -41,8 +41,6 @@ const ROW_H: f32 = 40.0;
 /// Rows under the Images filter and in a collection: room for a wide thumbnail.
 const IMAGE_ROW_H: f32 = 56.0;
 const HEADER_H: f32 = 28.0;
-/// The heading over the collection rows a search from All finds.
-const IN_COLLECTIONS: &str = "In collections";
 const FOOTER_H: f32 = 28.0;
 /// The largest side of a preview image's texture (a tall capture is shown scaled down).
 const PREVIEW_MAX: u32 = 2048;
@@ -298,16 +296,14 @@ impl Popup {
         let query = Query { fuzzy, ..Query::parse(&text) };
         let found = search(clips, &query);
         // A collection lists its rows in order. The history doesn't list collection rows, but
-        // words searched in All find them too: after the history's matches (each part by how
-        // well it matches), so a big table can't bury a recent copy.
+        // words searched in All find them too, ranked with the history's matches by how well
+        // they match (on an equal match, the history comes first: it's listed first).
         let typed = !self.query.trim().is_empty();
         let only = self.in_collection();
-        let mut matches: Vec<usize> = found.iter().copied().filter(|i| clips[*i].collection == only).collect();
+        let everywhere = self.filter == Filter::All && !query.words.is_empty();
+        let mut matches: Vec<usize> = found.into_iter().filter(|i| everywhere || clips[*i].collection == only).collect();
         if only.is_some() && !typed {
             matches.sort_by_key(|i| clips[*i].position);
-        }
-        if self.filter == Filter::All && !query.words.is_empty() {
-            matches.extend(found.iter().copied().filter(|i| clips[*i].collection.is_some()));
         }
         self.matches = matches;
         let text = key;
@@ -335,12 +331,9 @@ impl Popup {
     }
 
     /// The lines of the list: with a heading before each group while nothing is typed (a
-    /// search lists by how well clips match, so groups would cut it up). A search from All
-    /// puts the collection rows it found under one heading, after the history's matches.
+    /// search lists by how well clips match, so groups would cut it up).
     fn lay_out(&self, clips: &[Clip], today: i64) -> Vec<(Item, f32, f32)> {
-        let in_collection = self.in_collection().is_some();
-        let grouped = self.query.trim().is_empty() && !in_collection;
-        let mut found_rows = false;
+        let grouped = self.query.trim().is_empty() && self.in_collection().is_none();
         let row_h = self.row_height();
         let mut items = Vec::with_capacity(self.matches.len() + 4);
         let mut y = 0.0;
@@ -353,10 +346,6 @@ impl Popup {
                     y += HEADER_H;
                     last = Some(g);
                 }
-            } else if !in_collection && !found_rows && clips[*index].collection.is_some() {
-                items.push((Item::Header(IN_COLLECTIONS), y, HEADER_H));
-                y += HEADER_H;
-                found_rows = true;
             }
             items.push((Item::Row(pos), y, row_h));
             y += row_h;
@@ -1262,23 +1251,24 @@ mod tests {
     }
 
     #[test]
-    fn a_search_in_all_finds_rows_in_collections_after_the_history() {
-        let clips = with_collection();
+    fn a_search_in_all_finds_rows_in_collections_ranked_with_the_history() {
+        let mut clips = with_collection();
+        clips.insert(2, clip(3, "ref 21043", false));
         let mut p = Popup::new();
         p.collections = vec![(9, "Invoices".into(), 2)];
         p.rematch(&clips, 1, false);
-        assert_eq!(ids(&p, &clips), [1, 2], "with nothing typed, All lists the history only");
+        assert_eq!(ids(&p, &clips), [1, 2, 3], "with nothing typed, All lists the history only");
         p.query = "invoice".into();
         p.rematch(&clips, 1, false);
-        assert_eq!(ids(&p, &clips), [1, 10, 11], "the history's matches, then the collections'");
-        let lines: Vec<Item> = p.items.iter().map(|(i, _, _)| *i).collect();
-        assert_eq!(lines, [Item::Row(0), Item::Header(IN_COLLECTIONS), Item::Row(1), Item::Row(2)], "under a heading of their own");
-        assert_eq!(p.selected_clip(&clips).map(|c| c.id), Some(1), "it starts at the first match");
+        assert_eq!(ids(&p, &clips), [1, 10, 11], "an equal match: the history first");
+        p.query = "1043".into();
+        p.rematch(&clips, 1, false);
+        assert_eq!(ids(&p, &clips), [11, 3], "a row that matches better comes before a history clip");
+        assert!(p.items.iter().all(|(i, _, _)| matches!(i, Item::Row(_))), "with no heading");
+        assert_eq!(p.selected_clip(&clips).map(|c| c.id), Some(11), "it starts at the best match");
         p.query = "bolt".into();
         p.rematch(&clips, 1, false);
         assert_eq!(ids(&p, &clips), [11], "a row is found when the history has no match");
-        let lines: Vec<Item> = p.items.iter().map(|(i, _, _)| *i).collect();
-        assert_eq!(lines, [Item::Header(IN_COLLECTIONS), Item::Row(0)]);
         assert_eq!(p.selected_clip(&clips).map(|c| c.id), Some(11));
 
         assert!(press(&mut p, &clips, Modifiers::CTRL, Key::P).is_empty(), "a row found in All can't be pinned");

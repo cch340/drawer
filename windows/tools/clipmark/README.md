@@ -44,7 +44,7 @@ Double-clicking a row pastes it. The history closes when you click elsewhere.
 | Alt+Up, Alt+Down | Move the row up or down (for pasting in a different order) |
 | Ctrl+Enter | **Paste in order** from this row: it's pasted now, and each time you press Ctrl+V in any app the next row is ready. A small panel at the bottom of the screen says which row is next; Esc (or its Stop) ends it, and so does the last row |
 
-The history never lists collection rows, but words typed in **All** find them too: after the history's matches, under an **In collections** heading, so a big table can't bury a recent copy. A row found this way can be pasted, edited, deleted, and pasted in order with Ctrl+Enter, but not pinned or moved. The other filters, and a filter typed without words (`type:image`), search the history only.
+The history never lists collection rows, but words typed in **All** find them too, ranked with the history's matches by how well they match (on an equal match, the history comes first). A row found this way can be pasted, edited, deleted, and pasted in order with Ctrl+Enter, but not pinned or moved. The other filters, and a filter typed without words (`type:image`), search the history only.
 
 While nothing is typed, clips are grouped under Pinned, Today, Yesterday and Earlier, and the newest unpinned clip is selected (pinned clips sit above it); a search lists them by how well they match. The Images filter and collections show thumbnails; the right pane shows the whole picture.
 
