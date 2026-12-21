@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// The current tool and color, shared by the floating palette and the canvas.
 @MainActor
 final class EditorModel: NSObject, ObservableObject {
-    @Published var tool: Tool = .arrow
+    @Published var tool: Tool = Preferences.shared.defaultTool
     @Published var color: NSColor = .systemRed
     /// Remembered between editors.
     @Published var size: StrokeSize = StrokeSize(rawValue: UserDefaults.standard.integer(forKey: "annotationSize")) ?? .medium {
@@ -97,6 +97,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
 
     private func buildContent(in window: NSWindow) {
         canvas.reservedBottom = paletteHeight
+        canvas.tool = model.tool
         canvas.onToolChangedByKey = { [weak self] tool in self?.model.tool = tool }
         canvas.size = model.size
         canvas.onSizeChangedByKey = { [weak self] size in self?.model.size = size }
@@ -354,7 +355,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
             return
         }
         guard let image = canvas.renderFinalImage() else { return }
-        let model = SplitModel(image: image, plain: canvas.plainImage, name: SplitModel.defaultName(), collections: collections)
+        let model = SplitModel(image: image, plain: canvas.plainImage, name: SplitModel.defaultName(), collections: collections,
+                               toCollection: Preferences.shared.rowsIntoCollection)
         model.objectWillChange
             .sink { [weak self] _ in MainActor.assumeIsolated { self?.canvas.needsDisplay = true } }
             .store(in: &subscriptions)

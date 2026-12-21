@@ -131,7 +131,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     /// Rows Cropmark split from a table go to Clipmark as a collection (or onto the end of the
-    /// one chosen), and a toast says where to find them.
+    /// one chosen), or into its history when Settings › Cropmark › Split Rows says not to make
+    /// one. A toast says where to find them.
     private func handOverRows(_ batch: RowBatch) {
         Self.handOverRows(batch, to: prefs.clipmarkEnabled ? clipmark : nil,
                           shortcut: prefs.shortcuts[.clipboardHistory]?.display)
@@ -147,7 +148,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let sent = batch.rows.count
         let into = batch.into.flatMap { id in clipmark.collections().first { $0.id == id } }
         do {
-            if let into {
+            if !batch.collection {
+                let n = try clipmark.addRowsToHistory(batch.rows)
+                Toast.show("Sent \(n) row\(plural(n)) to Clipmark",
+                           detail: "They're at the top of the history (\(open))",
+                           symbol: "list.bullet.rectangle", duration: 4)
+            } else if let into {
                 let total = try clipmark.appendToCollection(into.id, rows: batch.rows)
                 Toast.show("Added \(sent) row\(plural(sent)) to “\(into.name)”",
                            detail: "It has \(total) row\(plural(total)) now · open the history (\(open))",

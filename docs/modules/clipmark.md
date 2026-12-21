@@ -66,7 +66,7 @@ SQLite through the system `libsqlite3` (`linkerSettings` in `Package.swift`), wr
 
 ## Pasting (`paste`, `ClipboardIO.write`)
 
-1. `write` puts the clip on the general pasteboard with Clipmark's own marker type, so the watcher doesn't keep it again. Formatted text carries its HTML/RTF unless plain was asked for; files go as file URLs, or their paths as text when plain. Collection rows follow `rowsAs` (image, text or both), and a long thin row image is padded to at most 19 : 1 (`photoShaped`) so chat apps send it as a photo.
+1. `write` puts the clip on the general pasteboard with Clipmark's own marker type, so the watcher doesn't keep it again. Formatted text carries its HTML/RTF unless plain was asked for; files go as file URLs, or their paths as text when plain. Table rows (an image with text, in a collection or not) follow `rowsAs` (image, text or both), and a long thin row image is padded to at most 19 : 1 (`photoShaped`) so chat apps send it as a photo.
 2. `lastChangeCount` is updated and the clip is `touch`ed (it moves up).
 3. The popup closes, and 60 ms later Drawer posts ⌘V with `CGEvent` at the HID tap. That needs **Accessibility** (`CGPreflightPostEventAccess`). Without it, a toast says to press ⌘V, and `CGRequestPostEventAccess` is called every time: macOS prompts the first time, and later it puts this build's signature in the Accessibility list (a grant for an older signature, such as the old Cropmark.app, doesn't cover it; `tccutil reset Accessibility local.cropmark` clears one).
 
@@ -75,6 +75,7 @@ SQLite through the system `libsqlite3` (`linkerSettings` in `Package.swift`), wr
 Rows from Split Rows are clips with a `collection` and a `position`. Each is an image clip (`ClipboardIO.imageClip`, source "Cropmark") whose text is the row's text, so it's searchable and titled by it. Their `hash` is made from the collection and position (`rowKey`), so two identical rows are both kept.
 
 - `addCollection(name:rows:)` and `appendToCollection(_:rows:)` are what `AppDelegate.handOverRows` calls with a `RowBatch`. Appending to a collection that was deleted meanwhile fails with "That collection was deleted."
+- With Settings › Cropmark › *Keep rows together as a collection* off, `RowBatch.collection` is false and `handOverRows` calls `addRowsToHistory(_:)` instead. The rows become ordinary clips, pruned and cleared like the rest. `ClipStore.addRows` puts the last row in first, a millisecond apart, so row 1 lists on top. Like any copies, two identical rows become one clip.
 - `prune` and `clearUnpinned` leave collection rows alone; `deleteCollection` (Settings › Clipmark › Collections) removes one with its rows.
 - The popup lists each collection as a filter chip after the fixed ones, rows in `position` order. ⌥↑/⌥↓ swap a row with its neighbour (`moveInCollection`).
 - Pasting a row follows `rowsAs`: the image, the text (columns separated by tabs), or both. ⇧↩ always pastes the text.

@@ -9,7 +9,7 @@ enum SplitRowsBridge {
     /// Clipmark's collections, newest first, to offer as "Into"; nil when Clipmark is off or
     /// its history couldn't open (then Split Rows explains instead of starting).
     static var collections: () -> [ClipStore.Collection]? = { nil }
-    /// Keeps the rows (a new collection, or the end of `batch.into`) and says so.
+    /// Keeps the rows (a new collection, the end of `batch.into`, or the history) and says so.
     static var deliver: (RowBatch) -> Void = { _ in }
 }
 
@@ -31,12 +31,16 @@ final class SplitModel: ObservableObject {
     /// Add to this existing collection instead (the next page of a table).
     @Published var into: Int64?
     @Published private(set) var collections: [ClipStore.Collection]
+    /// Send the rows as a collection (Settings › Cropmark › Split Rows). Off, they go into
+    /// Clipmark's history as ordinary clips, and the bar has no Into or name.
+    let toCollection: Bool
 
-    init(image: CGImage, plain: CGImage, name: String, collections: [ClipStore.Collection]) {
+    init(image: CGImage, plain: CGImage, name: String, collections: [ClipStore.Collection], toCollection: Bool = true) {
         self.image = image
         self.plain = plain
         self.name = name
         self.collections = collections
+        self.toCollection = toCollection
         if let luma = RowSplitter.Luma(plain) {
             cuts = RowSplitter.findCuts(luma)
             columns = RowSplitter.verticalLines(luma)
@@ -71,7 +75,8 @@ final class SplitModel: ObservableObject {
     func job() -> SplitJob {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         return SplitJob(image: image, plain: plain, cuts: cuts, columns: columns, header: header,
-                        name: trimmed.isEmpty ? "Rows" : trimmed, into: target?.id)
+                        name: trimmed.isEmpty ? "Rows" : trimmed, into: toCollection ? target?.id : nil,
+                        collection: toCollection)
     }
 
     /// "Rows, 20 Dec 14:05": the new collection's name until the person types one.
@@ -115,6 +120,36 @@ struct SplitBar: View {
         .glass(in: Capsule())
     }
 
+    /// The rows go on the end of a collection made before.
+    private var adding: Bool { model.toCollection && model.into != nil }
+
+    private var sendHint: String {
+        if !model.toCollection { return "Each row becomes a clip in Clipmark's history, the first row on top (↩)" }
+        return adding ? "The rows go on the end of the collection (↩)" : "Each row becomes a clip in Clipmark (↩)"
+    }
+
+    /// Into (a new collection, or one made before) and the new one's name.
+    @ViewBuilder
+    private var collectionPickers: some View {
+        Picker("Into", selection: $model.into) {
+            Text("New collection").tag(Int64?.none)
+            if !model.collections.isEmpty { Divider() }
+            ForEach(model.collections) { c in
+                Text("\(c.name) · \(c.rows) row\(c.rows == 1 ? "" : "s")").tag(Int64?.some(c.id))
+            }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .fixedSize()
+        .help("Into: a new collection, or one you made before (the next page of the same table)")
+        if model.into == nil {
+            TextField("Name", text: $model.name)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 120)
+                .onSubmit(onSend)
+        }
+    }
+
     private var bar: some View {
         HStack(spacing: 8) {
             Text(model.rowCount == 1 ? "1 row" : "\(model.rowCount) rows")
@@ -132,30 +167,14 @@ struct SplitBar: View {
             .labelsHidden()
             .fixedSize()
             .help("First row: \(model.header.hint)")
-            Picker("Into", selection: $model.into) {
-                Text("New collection").tag(Int64?.none)
-                if !model.collections.isEmpty { Divider() }
-                ForEach(model.collections) { c in
-                    Text("\(c.name) · \(c.rows) row\(c.rows == 1 ? "" : "s")").tag(Int64?.some(c.id))
-                }
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .fixedSize()
-            .help("Into: a new collection, or one you made before (the next page of the same table)")
-            if model.into == nil {
-                TextField("Name", text: $model.name)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 120)
-                    .onSubmit(onSend)
-            }
+            if model.toCollection { collectionPickers }
             Divider().frame(height: 20)
             Button("Cancel", action: onCancel)
                 .glassButtonStyle()
                 .help("Esc")
-            Button(model.into == nil ? "Send to Clipmark" : "Add to Clipmark", action: onSend)
+            Button(adding ? "Add to Clipmark" : "Send to Clipmark", action: onSend)
                 .glassButtonStyle(prominent: true)
-                .help(model.into == nil ? "Each row becomes a clip in Clipmark (↩)" : "The rows go on the end of the collection (↩)")
+                .help(sendHint)
                 .disabled(model.rowCount == 0)
         }
         .controlSize(.small)

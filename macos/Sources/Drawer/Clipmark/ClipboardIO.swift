@@ -117,7 +117,7 @@ enum ClipboardIO {
     /// Puts `clip` on the clipboard, marked as Clipmark's own. Text goes on with its formatting
     /// (HTML, RTF) when it was copied with some, so Pages or Mail keeps the bold and the links.
     /// `plain` keeps only text: no formatting, files become their paths, and an image can't be
-    /// pasted as text. A table row (an image with its text) pastes as `rowsAs` says; plain, as its text.
+    /// pasted as text. A table row (an image with its text, in a collection or the history) pastes as `rowsAs` says; plain, as its text.
     @MainActor
     static func write(_ clip: Clip, store: ClipStore, plain: Bool, rowsAs: RowsAs,
                       to pasteboard: NSPasteboard = .general) throws {
@@ -126,7 +126,7 @@ enum ClipboardIO {
         var items = [item]
         func image() throws -> Data {
             guard let png = store.imagePNG(clip.id) else { throw ClipStoreError.message("The image is missing from the history.") }
-            guard clip.collection != nil, let shaped = photoShaped(png: png) else { return png }
+            guard clip.collection != nil || hasText, let shaped = photoShaped(png: png) else { return png }
             return shaped
         }
         switch clip.kind {

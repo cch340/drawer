@@ -178,8 +178,7 @@ final class ClipStore {
 
     /// Adds `clip`, or moves the same content to the top (with the new source and formatting).
     @discardableResult
-    func add(_ clip: NewClip) throws -> Added {
-        let now = nowMs()
+    func add(_ clip: NewClip, now: Int64 = nowMs()) throws -> Added {
         let hash = hash(clip)
         if let id = try db.query("SELECT id FROM clips WHERE hash = ?", [.int(hash)], { $0.int(0) }).first {
             try db.run("UPDATE clips SET used = ? WHERE id = ?", [.int(now), .int(id)])
@@ -201,6 +200,16 @@ final class ClipStore {
                   .blob(clip.rtf.map(seal)), .int(Int64(clip.width)), .int(Int64(clip.height)), .int(hash),
                   .int(now), .int(now)])
         return .new(db.lastInsertID)
+    }
+
+    /// Adds table rows to the history as ordinary clips (no collection), listed in table order.
+    /// The most recent clip lists first, so the last row goes in first, each a millisecond apart
+    /// (a row that was there already keeps its old ID, which would order a tie wrongly).
+    func addRows(_ rows: [NewClip]) throws {
+        let now = nowMs()
+        try db.transaction {
+            for (i, row) in rows.enumerated().reversed() { try add(row, now: now - Int64(i)) }
+        }
     }
 
     /// Up to `limit` clips of the history (pinned ones first, then most recently used first),

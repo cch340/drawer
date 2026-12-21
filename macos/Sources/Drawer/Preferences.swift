@@ -229,6 +229,15 @@ final class Preferences: ObservableObject {
     @Published var closeEditorAfterCopy: Bool {
         didSet { defaults.set(closeEditorAfterCopy, forKey: "closeEditorAfterCopy") }
     }
+    /// The tool a new editor starts with (one of `Tool.starting`).
+    @Published var defaultTool: Tool {
+        didSet { defaults.set(defaultTool.storedName, forKey: "defaultTool") }
+    }
+    /// Split Rows keeps a table's rows together as a Clipmark collection. Off, each row goes
+    /// into the clipboard history as an ordinary clip.
+    @Published var rowsIntoCollection: Bool {
+        didSet { defaults.set(rowsIntoCollection, forKey: "rowsIntoCollection") }
+    }
     @Published var saveFolderPath: String {
         didSet { defaults.set(saveFolderPath, forKey: "saveFolder") }
     }
@@ -268,6 +277,8 @@ final class Preferences: ObservableObject {
         afterCapture = AfterCapture(rawValue: defaults.string(forKey: "afterCapture") ?? "") ?? .editor
         playSound = defaults.object(forKey: "playSound") as? Bool ?? true
         closeEditorAfterCopy = defaults.bool(forKey: "closeEditorAfterCopy")
+        defaultTool = Tool.starting(named: defaults.string(forKey: "defaultTool")) ?? .box
+        rowsIntoCollection = defaults.object(forKey: "rowsIntoCollection") as? Bool ?? true
         let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first?.path ?? NSHomeDirectory()
         saveFolderPath = defaults.string(forKey: "saveFolder") ?? desktop
         appearance = AppearanceChoice(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .system

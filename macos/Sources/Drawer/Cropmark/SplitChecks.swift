@@ -185,6 +185,20 @@ enum SplitChecks {
         eq(model.job().into, nil, "a new collection instead, once it's gone")
         SplitRowsBridge.collections = saved
 
+        let loose = SplitModel(image: image, plain: image, name: "Invoices", collections: [collection], toCollection: false)
+        loose.into = 7
+        let looseBatch = loose.job().run(read: xInEveryRow)
+        check(batch.collection, "rows are a collection by default")
+        check(!looseBatch.collection, "rows for the history")
+        eq(looseBatch.into, nil, "an earlier choice of collection doesn't apply")
+        eq(looseBatch.rows.count, 4)
+
+        eq(Tool.starting.count, 10, "every tool but Crop and Ruler")
+        eq(Tool.starting(named: "box"), .box)
+        eq(Tool.starting.map { Tool.starting(named: $0.storedName) }, Tool.starting, "each is read back by name")
+        eq(Tool.starting(named: "crop"), nil, "an editor doesn't start on Crop")
+        eq(Tool.starting(named: nil), nil)
+
         model.name = "  "
         eq(model.job().name, "Rows", "an empty name becomes Rows")
 

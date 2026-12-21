@@ -197,6 +197,24 @@ private struct CropmarkSettingsView: View {
             Section("Editor") {
                 Toggle("Close the editor after copying", isOn: $prefs.closeEditorAfterCopy)
                     .tint(Brand.accent)
+                Picker(selection: $prefs.defaultTool) {
+                    ForEach(Tool.starting, id: \.self) { Text($0.title).tag($0) }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Default tool")
+                        Text("The tool the editor starts with").font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Section("Split Rows") {
+                Toggle(isOn: $prefs.rowsIntoCollection) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Keep rows together as a collection")
+                        Text("On: the rows stay in table order and can be pasted in order. Off: each row goes into Clipmark's history as an ordinary clip.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                .tint(Brand.accent)
             }
             Section("Save screenshots to") {
                 HStack {

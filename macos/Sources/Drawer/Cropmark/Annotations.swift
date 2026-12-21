@@ -4,6 +4,18 @@ import CoreImage
 enum Tool: Int, CaseIterable {
     case select, arrow, line, box, oval, pen, highlight, text, step, blur, crop, measure
 
+    /// The tools an editor can start with (Settings › Cropmark › Default tool): all but Crop and
+    /// Ruler, which are for one-off jobs.
+    static let starting: [Tool] = allCases.filter { $0 != .crop && $0 != .measure }
+
+    /// Its name in the settings ("box"), which stays the same if the cases are reordered.
+    var storedName: String { String(describing: self) }
+
+    /// The starting tool stored as `name`; nil if there's none by that name.
+    static func starting(named name: String?) -> Tool? {
+        starting.first { $0.storedName == name }
+    }
+
     var title: String {
         switch self {
         case .select: "Select"
