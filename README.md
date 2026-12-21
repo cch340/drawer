@@ -126,7 +126,7 @@ Drawer answers these links, so anything that can open a link can start a capture
 
 ### Logi Options+
 
-The Cropmark plugin adds the six capture actions to Logi Options+, so you can put them on a mouse button.
+The Cropmark plugin adds the six capture actions to Logi Options+ for the **Actions Ring** (and the MX Creative Console). Options+ doesn't let plugin actions sit directly on a mouse button. For a one-press button, use a keystroke instead (see the end of this section).
 
 1. Download `Cropmark-Logi-Plugin-<version>.lplug4` from [Releases](../../releases).
 2. Install it with Logitech's plugin tool (needs the [.NET SDK](https://dotnet.microsoft.com/download) 10 or later):
@@ -134,9 +134,9 @@ The Cropmark plugin adds the six capture actions to Logi Options+, so you can pu
    dotnet tool install --global LogiPluginTool
    DOTNET_ROLL_FORWARD=Major ~/.dotnet/tools/logiplugintool install Cropmark-Logi-Plugin-<version>.lplug4
    ```
-3. In Logi Options+, pick a mouse button and choose an action from the **Cropmark** plugin. If Cropmark isn't listed, use **Restart Logi Plugin Service** in the Options+ settings.
+3. In Logi Options+, open the **Actions Ring** settings and add actions from the **Cropmark** plugin, then set a mouse button to open the Actions Ring. If Cropmark isn't listed, use **Restart Logi Plugin Service** in the Options+ settings.
 
-Without the plugin, a button set to **Keystroke assignment → ⌃⇧2** does the same thing.
+For one press on a button, with or without the plugin, set the button to **Keystroke assignment** and press a Cropmark shortcut, such as ⌃⇧2 for Capture Area.
 
 ## Build from source
 
