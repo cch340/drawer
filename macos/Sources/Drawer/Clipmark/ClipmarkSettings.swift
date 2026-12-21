@@ -44,6 +44,9 @@ final class ClipmarkSettings: ObservableObject {
     @Published var ignoredApps: [String] { didSet { defaults.set(ignoredApps, forKey: "clipmark.ignoredApps") } }
     /// What pasting a table row puts on the clipboard.
     @Published var rowsAs: RowsAs { didSet { defaults.set(rowsAs.rawValue, forKey: "clipmark.rowsAs") } }
+    /// Pasting presses ⌘V in the app in front (needs Accessibility permission). Off, the clip is
+    /// only put on the clipboard.
+    @Published var pasteDirectly: Bool { didSet { defaults.set(pasteDirectly, forKey: "clipmark.pasteDirectly") } }
     /// Search also matches a word's letters in order (`gcm` finds "git commit -m"). Off by
     /// default: with IDs, hashes and amounts it mostly adds noise.
     @Published var fuzzySearch: Bool { didSet { defaults.set(fuzzySearch, forKey: "clipmark.fuzzySearch") } }
@@ -55,6 +58,7 @@ final class ClipmarkSettings: ObservableObject {
         hideFromCapture = defaults.object(forKey: "clipmark.hideFromCapture") as? Bool ?? true
         ignoredApps = defaults.stringArray(forKey: "clipmark.ignoredApps") ?? Self.defaultIgnoredApps
         rowsAs = RowsAs(rawValue: defaults.string(forKey: "clipmark.rowsAs") ?? "") ?? .image
+        pasteDirectly = defaults.object(forKey: "clipmark.pasteDirectly") as? Bool ?? true
         fuzzySearch = defaults.bool(forKey: "clipmark.fuzzySearch")
     }
 

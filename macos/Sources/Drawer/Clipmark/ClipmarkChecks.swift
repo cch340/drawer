@@ -381,6 +381,12 @@ enum ClipmarkChecks {
         m.load(clips: Array(clips.prefix(3)), collections: [])
         eq(m.filter, .all, "back to All when the collection is deleted")
 
+        // Pasting.
+        eq(ClipmarkController.pasteStep(directly: true, allowed: true), .typeCommandV, "pastes directly")
+        eq(ClipmarkController.pasteStep(directly: true, allowed: false), .askForPermission, "asks each time it isn't allowed")
+        eq(ClipmarkController.pasteStep(directly: false, allowed: false), .leaveOnClipboard, "Paste directly off: never asks")
+        eq(ClipmarkController.pasteStep(directly: false, allowed: true), .leaveOnClipboard)
+
         // Editing.
         m.load(clips: clips, collections: collections)
         m.reset()

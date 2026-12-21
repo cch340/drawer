@@ -270,6 +270,14 @@ private struct ClipmarkSettingsView: View {
                     }
                 }
                 .tint(Brand.accent)
+                Toggle(isOn: $settings.pasteDirectly) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Paste directly")
+                        Text("Choosing a clip pastes it into the app you were in, which needs Accessibility permission. Off, it's only copied and you press ⌘V.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                .tint(Brand.accent)
                 Toggle(isOn: $settings.fuzzySearch) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Fuzzy search")

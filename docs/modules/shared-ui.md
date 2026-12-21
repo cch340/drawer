@@ -1,6 +1,6 @@
 # Shared UI
 
-**Files:** `Brand.swift`, `Toast.swift`, `PinWindow.swift`, `ImageExport.swift`
+**Files:** `Brand.swift`, `Toast.swift`, `PinWindow.swift`, `ImageExport.swift`, `AccessibilityPermission.swift` (the dialog for a missing Accessibility permission, used by Clipmark's paste and full page capture)
 
 The visual language, plus the small pieces several modules use: pop-up messages, pinned screenshots, and image output.
 

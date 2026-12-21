@@ -71,6 +71,8 @@ final class ClipmarkPopupModel: ObservableObject {
     var rowsAs: RowsAs = .image
     /// Settings › Clipmark › Fuzzy search.
     var fuzzySearch = false
+    /// Settings › Paste directly: off, the Paste button copies.
+    var pasteDirectly = true
 
     struct Edit: Equatable {
         let id: Int64
@@ -710,7 +712,8 @@ private struct ClipDetail: View {
                     .disabled(!edit.canSave)
                 button("Cancel", nil, "Esc") { model.cancelEdit() }
             } else {
-                button("Paste", "doc.on.clipboard", "Paste into the app you were in (↩)", prominent: true) { model.onAction(.paste(clip.id, plain: false)) }
+                button(model.pasteDirectly ? "Paste" : "Copy", "doc.on.clipboard",
+                       model.pasteDirectly ? "Paste into the app you were in (↩)" : "Put it on the clipboard, to paste with ⌘V (↩)", prominent: true) { model.onAction(.paste(clip.id, plain: false)) }
                 if clip.collection != nil {
                     button("Paste in Order", nil, "Paste this row, then each ⌘V pastes the next (⌘↩)") { model.onAction(.pasteInOrder(from: clip.id)) }
                 } else if let (label, tip) = plain {

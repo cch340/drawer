@@ -47,7 +47,7 @@ Press **⌃⌥V** in any app. The clipboard history opens in the middle of the s
 
 Double-clicking a row pastes it, and clicking elsewhere closes the history. While nothing is typed, clips are grouped under Pinned, Today, Yesterday and Earlier; a search lists them by how well they match. You can also type filters: `is:pinned`, `type:text`, `type:image`, `type:file`, `type:link`, `type:email`, `type:color`, `type:path`, and `app:<name>` (`app:safari`).
 
-Pasting types ⌘V for you, and paste in order watches for your ⌘V and Esc. macOS allows both only with **Accessibility** permission (the same one full page capture uses). Without it, the clip is put on the clipboard and Drawer tells you to press ⌘V yourself.
+Pasting types ⌘V for you, and paste in order watches for your ⌘V and Esc. macOS allows both only with **Accessibility** permission (the same one full page capture uses). Without it, the clip is only put on the clipboard, and a dialog offers to open System Settings each time you paste. If you'd rather press ⌘V yourself, turn off **Paste directly** in Settings › Clipmark (paste in order still needs the permission, to notice your ⌘V).
 
 **What it keeps:** text (with its formatting, when the app offered it), images (up to 20 MB) and file lists. Copying the same thing again moves it to the top. The 500 most recent unpinned clips are kept (change it in Settings); pinned clips are always kept.
 
@@ -65,7 +65,7 @@ Needs macOS 14 Sonoma or later. The glass look appears on macOS 26 and later.
 
 Drawer lives in the menu bar. While an editor or Settings window is open it also shows in the Dock and in ⌘Tab.
 
-Full page capture (⌃⇧6) and Clipmark's paste need **Accessibility** permission. The first time, macOS asks: turn on Drawer in **System Settings → Privacy & Security → Accessibility**, then try again.
+Full page capture (⌃⇧6) and Clipmark's paste need **Accessibility** permission. Drawer asks whenever it's missing: turn on Drawer in **System Settings → Privacy & Security → Accessibility**, then try again.
 
 **On Windows 11:** download `Drawer-Windows-<version>.zip` from [Releases](../../releases), unzip it, and run `Drawer.exe`. (Up to version 1.1.0 the download was `Cropmark-Windows-<version>.zip` with `Cropmark.exe`; Drawer takes over its settings.) Keep it somewhere permanent, for example `%LOCALAPPDATA%\Programs\Drawer\`. It isn't signed, so SmartScreen may warn the first time: click **More info → Run anyway**. Drawer lives in the notification area (tray). See [windows/README.md](windows/README.md).
 
@@ -106,7 +106,7 @@ Change these in **Settings → Shortcuts**.
 - **General:** open at login, and which tools are on. A tool that's off has no shortcuts or menu items; Clipmark off doesn't watch the clipboard (its history is kept).
 - **Appearance:** light, dark, or the macOS setting (the default), and one accent color for Drawer's own controls and marks: magenta (the default), the macOS accent color, or nine others. Open windows change at once. Annotation colors don't change.
 - **Cropmark:** what happens after a capture (open the editor, copy, save, copy and save, or pin), whether Copy closes the editor, the tool the editor starts with (Box by default), whether Split Rows keeps a table's rows together as a collection, the save folder, and the shutter sound.
-- **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing, fuzzy search (off by default), clips to keep (100 to 5000), Clear History (keeps pins), what pasting a table row puts on the clipboard, the collections (to delete one), and the apps whose copies are never kept.
+- **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing, paste directly (on by default; off, a clip is only copied), fuzzy search (off by default), clips to keep (100 to 5000), Clear History (keeps pins), what pasting a table row puts on the clipboard, the collections (to delete one), and the apps whose copies are never kept.
 - **Shortcuts:** record your own, grouped by tool. Drawer warns you if macOS or another app already uses one.
 
 The menu bar icon also has Show, Pause and Clear Clipboard History.
