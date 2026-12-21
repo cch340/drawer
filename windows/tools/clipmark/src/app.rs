@@ -611,6 +611,20 @@ impl App {
         &self.shared.collections
     }
 
+    /// The history (for Drawer's Export and Import).
+    pub fn store(&self) -> &Store {
+        &self.shared.store
+    }
+
+    /// Adds clips and collections from another Drawer's export (see `Store::restore`), then
+    /// shows them.
+    pub fn restore(&mut self, clips: &[Option<crate::store::SavedClip>], collections: &[crate::store::SavedCollection]) -> Result<(usize, usize), String> {
+        let result = self.shared.store.restore(clips, collections)?;
+        self.reload();
+        self.requests.push(ToolRequest::MenuChanged);
+        Ok(result)
+    }
+
     fn read_clipboard(&mut self, attempt: u32) {
         if self.shared.settings.paused || !self.enabled {
             return;

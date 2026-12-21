@@ -6,6 +6,8 @@
 //!   (default settings, a sample history in memory, a local "Open at login"). Prints
 //!   `WINDOW x,y,w,h "Drawer Settings" … HWND n`; `--grab-to` saves an image of it.
 //!   `--theme light|dark` and `--accent teal` (any of Settings' names) set the appearance.
+//!   `--transfer export`, or `--transfer import --file f.drawer`, opens General's Export or
+//!   Import panel (Import works on the sample tools: nothing real changes).
 //!   `--lose-gpu-after S` destroys the shared graphics device then, as a driver reset would.
 //!   Prints `GPU generation N` as Settings' device changes: 0 means it shares the device the
 //!   tools made, and a new number after a loss means it recovered.
@@ -69,6 +71,21 @@ fn settings(args: &[String]) -> i32 {
     let (area, _) = drawer_win::input::work_area_at(0, 0);
     drawer.open_at_start = Some((page, (area.left + 40, area.top + 40)));
     drawer.report_window = true;
+    match value(args, "--transfer").as_deref() {
+        Some("export") => drawer.transfer_at_start = Some(None),
+        Some("import") => match value(args, "--file").map(std::fs::read) {
+            Some(Ok(data)) => drawer.transfer_at_start = Some(Some(data)),
+            _ => {
+                eprintln!("--transfer import needs --file path.drawer");
+                return 2;
+            }
+        },
+        Some(other) => {
+            eprintln!("--transfer takes export or import, not {other}");
+            return 2;
+        }
+        None => {}
+    }
     drawer.grab_to = value(args, "--grab-to").map(PathBuf::from);
     drawer.quit_at = Some(Instant::now() + Duration::from_secs_f32(quit_after));
     drawer.lose_gpu_at = value(args, "--lose-gpu-after").and_then(|s| s.parse::<f32>().ok()).map(|s| Instant::now() + Duration::from_secs_f32(s));

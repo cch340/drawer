@@ -142,6 +142,8 @@ pub struct SettingsWindow {
     win_v_turned_off: bool,
     /// The last thing that failed, shown on the page (cleared when the page changes).
     problem: Option<String>,
+    /// Settings › General › Move to another device.
+    pub(crate) transfer: crate::transfer_ui::TransferUi,
 }
 
 impl SettingsWindow {
@@ -159,6 +161,7 @@ impl SettingsWindow {
             confirm_delete: None,
             win_v_turned_off: false,
             problem: None,
+            transfer: Default::default(),
         }
     }
 
@@ -282,6 +285,8 @@ impl SettingsWindow {
             }
         });
         note(ui, "A tool that's off has no shortcuts or menu items: Clipmark stops keeping what you copy, and Typemark stops watching what you type. Settings, history and snippets are kept.");
+        let proxy = self.proxy.clone();
+        self.transfer.show(ui, app, proxy.as_ref());
         self.problem_line(ui);
     }
 
@@ -843,7 +848,7 @@ fn open_keyboard_settings() {
 }
 
 /// The settings window's HWND as a dialog parent, for rfd on a worker thread.
-struct Parent(isize);
+pub(crate) struct Parent(pub(crate) isize);
 
 impl winit::raw_window_handle::HasWindowHandle for Parent {
     fn window_handle(&self) -> Result<winit::raw_window_handle::WindowHandle<'_>, winit::raw_window_handle::HandleError> {

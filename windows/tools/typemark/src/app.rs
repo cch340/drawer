@@ -244,6 +244,11 @@ impl App {
         &self.shared.library
     }
 
+    /// Changes are saved, and take effect, at the next `update` (Drawer's Import).
+    pub fn library_mut(&mut self) -> &mut Library {
+        &mut self.shared.library
+    }
+
     /// Whether another app (or Windows) already has the pause shortcut.
     pub fn is_taken(&self, key: TypeKey) -> bool {
         self.unavailable.contains(&key)

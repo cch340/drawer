@@ -133,6 +133,8 @@ pub struct Drawer {
     shared_collections: Vec<cropmark::split::Collection>,
     /// Harness: open Settings on this page at start, at this position.
     pub(crate) open_at_start: Option<(Page, (i32, i32))>,
+    /// The harness: open Settings' Export panel (`None`) or Import on a file's bytes.
+    pub(crate) transfer_at_start: Option<Option<Vec<u8>>>,
     /// Harness: print Settings' `WINDOW` line once it's shown.
     pub(crate) report_window: bool,
     /// Harness: save an image of Settings here, at `grab_at` (set once it's shown).
@@ -193,6 +195,7 @@ impl Drawer {
             menu_dirty: false,
             shared_collections: Vec::new(),
             open_at_start: None,
+            transfer_at_start: None,
             report_window: false,
             grab_to: None,
             grab_at: None,
@@ -229,6 +232,17 @@ impl Drawer {
         }
         if let Some((page, (x, y))) = self.open_at_start.take() {
             self.open_settings(page, Some((x, y)), el);
+            if let Some(start) = self.transfer_at_start.take()
+                && let Some(id) = self.settings_window
+            {
+                let proxy = self.shell_proxy.clone();
+                if let Some(win) = self.host.content_mut::<SettingsWindow>(id) {
+                    match start {
+                        None => win.transfer.start_export(),
+                        Some(data) => win.transfer.file_read(Ok(data), Some(&proxy), id),
+                    }
+                }
+            }
         }
     }
 
@@ -274,6 +288,31 @@ impl Drawer {
                     && let Some(win) = self.host.content_mut::<SettingsWindow>(window)
                 {
                     win.folder_picked(path, self.tools.cropmark.settings_mut());
+                    self.host.request_repaint(window);
+                }
+            }
+            ShellEvent::TransferRead { window, data } => {
+                let proxy = self.shell_proxy.clone();
+                if self.host.is_open(window)
+                    && let Some(win) = self.host.content_mut::<SettingsWindow>(window)
+                {
+                    win.transfer.file_read(data, Some(&proxy), window);
+                    self.host.request_repaint(window);
+                }
+            }
+            ShellEvent::TransferOpened { window, result } => {
+                if self.host.is_open(window)
+                    && let Some(win) = self.host.content_mut::<SettingsWindow>(window)
+                {
+                    win.transfer.opened(*result);
+                    self.host.request_repaint(window);
+                }
+            }
+            ShellEvent::TransferWritten { window, result } => {
+                if self.host.is_open(window)
+                    && let Some(win) = self.host.content_mut::<SettingsWindow>(window)
+                {
+                    win.transfer.written(result);
                     self.host.request_repaint(window);
                 }
             }

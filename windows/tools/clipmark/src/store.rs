@@ -173,6 +173,24 @@ pub struct Collection {
     pub rows: usize,
 }
 
+/// A clip from another Drawer's export, with its times (Unix ms), uses and pin.
+#[derive(Clone, Debug)]
+pub struct SavedClip {
+    pub clip: NewClip,
+    pub created: i64,
+    pub used: i64,
+    pub uses: i64,
+    pub pinned: bool,
+}
+
+/// A collection from another Drawer's export. A row that can't be used here is `None`.
+#[derive(Clone, Debug)]
+pub struct SavedCollection {
+    pub name: String,
+    pub created: i64,
+    pub rows: Vec<Option<NewClip>>,
+}
+
 /// What adding a clip did.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Added {
@@ -397,6 +415,81 @@ impl Store {
         let total: i64 = tx.query_row("SELECT COUNT(*) FROM clips WHERE collection = ?1", [id], |r| r.get(0)).map_err(fail)?;
         tx.commit().map_err(fail)?;
         Ok(total as usize)
+    }
+
+    /// Whether `clip` is in the history already (so importing it would add nothing).
+    pub fn would_skip(&self, clip: &NewClip) -> bool {
+        self.db.query_row("SELECT EXISTS (SELECT 1 FROM clips WHERE hash = ?1)", [clip.content_hash(self.key)], |r| r.get(0)).unwrap_or(false)
+    }
+
+    /// Unpinned clips in the history (collections aside).
+    pub fn unpinned_count(&self) -> usize {
+        self.db.query_row("SELECT COUNT(*) FROM clips WHERE pinned = 0 AND collection IS NULL", [], |r| r.get::<_, i64>(0)).unwrap_or(0) as usize
+    }
+
+    /// Adds clips and collections from another Drawer's export, all or none, with their times
+    /// and pins (`None`: a clip that can't be used here). A clip that's here already isn't
+    /// added again (it's pinned if either was), and neither is a collection with the same name
+    /// and time. No time is put in the future. Returns how many were added and how many left
+    /// out (here already, or unusable).
+    pub fn restore(&mut self, clips: &[Option<SavedClip>], collections: &[SavedCollection]) -> Result<(usize, usize), String> {
+        let fail = |e: rusqlite::Error| format!("couldn't add the clips: {e}");
+        let now = now_ms();
+        let here = self.collections();
+        let key = self.key;
+        let (mut added, mut already) = (0, 0);
+        let tx = self.db.transaction().map_err(fail)?;
+        for saved in clips {
+            let Some(saved) = saved else {
+                already += 1;
+                continue;
+            };
+            let clip = &saved.clip;
+            let hash = clip.content_hash(key);
+            let used = saved.used.min(now);
+            let existing: Option<i64> = tx.query_row("SELECT id FROM clips WHERE hash = ?1", [hash], |r| r.get(0)).optional().map_err(fail)?;
+            if let Some(id) = existing {
+                tx.execute("UPDATE clips SET used = MAX(used, ?1), pinned = MAX(pinned, ?2) WHERE id = ?3", params![used, saved.pinned as i64, id]).map_err(fail)?;
+                already += 1;
+                continue;
+            }
+            tx.execute(
+                "INSERT INTO clips (kind, body, image, thumb, html, rtf, width, height, hash, created, used, uses, pinned)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                params![
+                    clip.kind.code(),
+                    seal_body(&clip.source, &clip.text)?,
+                    seal(clip.image_png.as_deref())?,
+                    seal(clip.thumb_png.as_deref())?,
+                    seal(clip.html.as_deref())?,
+                    seal(clip.rtf.as_deref())?,
+                    clip.width,
+                    clip.height,
+                    hash,
+                    saved.created.min(used),
+                    used,
+                    saved.uses.max(0),
+                    saved.pinned as i64
+                ],
+            )
+            .map_err(fail)?;
+            added += 1;
+        }
+        for c in collections {
+            let rows: Vec<NewClip> = c.rows.iter().flatten().cloned().collect();
+            if rows.is_empty() || here.iter().any(|h| h.name == c.name && h.created == c.created) {
+                already += c.rows.len();
+                continue;
+            }
+            let created = c.created.min(now);
+            tx.execute("INSERT INTO collections (name, created) VALUES (?1, ?2)", params![protect(c.name.as_bytes())?, created]).map_err(fail)?;
+            let id = tx.last_insert_rowid();
+            insert_rows(&tx, id, 0, &rows, created)?;
+            added += rows.len();
+            already += c.rows.len() - rows.len();
+        }
+        tx.commit().map_err(fail)?;
+        Ok((added, already))
     }
 
     /// Every collection, newest first.

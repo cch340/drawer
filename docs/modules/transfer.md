@@ -2,7 +2,7 @@
 
 **Files:** `Transfer/*.swift`
 
-Settings › General › Move to another device: Export… writes one `.drawer` file, Import… puts one's contents in. The file is meant for the Windows app too, which doesn't have this yet.
+Settings › General › Move to another device: Export… writes one `.drawer` file, Import… puts one's contents in. The Windows app reads and writes the same files (`windows/drawer/src/transfer.rs`, see "Windows" below).
 
 | File | Does |
 |---|---|
@@ -32,7 +32,7 @@ Settings › General › Move to another device: Export… writes one `.drawer` 
 - **Clips first**, in one transaction (`ClipStore.restore`), so a failure leaves everything as it was. A clip that's here already isn't added again; it's pinned if either was. A collection with the same name and time is skipped, so importing twice adds nothing.
 - **Snippets** go into the group of the same name. An abbreviation already used here is left out. The untouched examples of a new Drawer (`SnippetLibrary.starter()`) make way.
 - **Settings** replace the ones here. Values this version doesn't know are left out. The save folder is used only if this Mac has it. Tools are switched on last, since that may ask for a permission.
-- **Shortcuts and app lists** are in `settings.mac`, because key codes and app names differ between systems. A file without it leaves them alone. A command the other Drawer didn't know keeps its shortcut unless another command took it.
+- **Shortcuts and app lists** are in `settings.mac` (and `settings.windows` from a PC), because key codes and app names differ between systems. A file without the Mac's leaves them alone. A command the other Drawer didn't know keeps its shortcut unless another command took it.
 
 ## The format
 
@@ -40,7 +40,7 @@ JSON, version 1. Times are Unix milliseconds, bytes are base64, and anything mis
 
 ```
 { "format": "drawer-export", "version": 1, "platform": "mac", "exported": …,
-  "settings":    { "appearance", "accent", "tools": {"cropmark": true, …}, "afterCapture", …, "mac": {…} },
+  "settings":    { "appearance", "accent", "tools": {"cropmark": true, …}, "afterCapture", …, "mac": {…}, "windows": {…} },
   "snippets":    { "groups": […] },
   "clips":       [ { "kind": "text"|"image", "text", "image", "thumb", "html", "rtf", "width", "height", "source", "created", "used", "uses", "pinned" } ],
   "collections": [ { "name", "created", "rows": [clips] } ] }
@@ -52,6 +52,19 @@ JSON, version 1. Times are Unix milliseconds, bytes are base64, and anything mis
 
 With a password, the file is `DRAWERX1`, the PBKDF2 rounds (4 bytes, big-endian), the salt (16), then the nonce (12), ciphertext and tag (16) of AES-256-GCM. The key is PBKDF2-HMAC-SHA256 of the password (UTF-8, NFC), 600,000 rounds, and the first 28 bytes are authenticated. A file asking for over 10 million rounds is refused.
 
+## Windows
+
+`windows/drawer/src/transfer.rs` has the format, `gather`, `preview`, `left_out` and `apply`, with the same rules; `transfer_ui.rs` draws Settings › General › Move to another device (the panels open in the page, under the buttons). The password uses Windows' own cryptography (`drawer_win::crypto`: CNG's PBKDF2 and AES-GCM, `NormalizeString` for NFC), so the files match byte for byte in layout.
+
+- `platform` is `windows`. `settings.windows` holds every Cropmark command's shortcut, Clipmark's and Typemark's, Win+V, the save folder (with `~` for the user's folder), ignored and excluded apps, and Typemark's suggestions; it's written whole, so a shortcut missing from it was removed. The Mac ignores it, and `settings.mac` is left alone here.
+- `accent`: Windows' own accent color is `system` in the file.
+- `html`: Windows' clipboard header (`Version:0.9…`) is taken off on export and made again on import (`plain_html`, `clipboard_html`).
+- A snippet group's `onlyIn` from a Mac gets `.exe` added (`Library::merge`); the Mac takes it off.
+- From a Mac, "Won't be imported" also lists Tilemark (Windows has Snap). Windows needs no permissions, so that note is "Open at login and pausing".
+- Clips are added with `Store::restore`, in one transaction.
+
+Checks: `cargo test -p drawer --lib transfer` (the file and password, a sealed file laid out as the Mac makes it, HTML, clips, settings and snippets), `-p drawer-win --lib crypto` (published PBKDF2 and GCM vectors), and `--debug-settings 0 --transfer export` or `--transfer import --file f.drawer` to see the panels over the samples.
+
 ## Checking changes
 
 - `--debug-transfer-checks`: the file, the password, and merging into in-memory histories.
@@ -61,3 +74,4 @@ To try by hand, with the real app:
 
 - [ ] Export everything with a password, import it on another Mac (or user account): settings, shortcuts, snippets, pins, collections and images are there.
 - [ ] A file with Typemark on, imported where it's off and Accessibility isn't allowed: Drawer's dialog shows after the sheet closes.
+- [ ] Export everything with a password on Windows, import it on a Mac, and the other way: snippets, formatting, pins, collections and images arrive; shortcuts and app lists stay as they were.
