@@ -66,6 +66,12 @@ pub fn run(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if drawer_win::access::has_ui_access()
+        && let Err(e) = drawer_win::access::allow_com_calls_from_ordinary_apps()
+    {
+        // Dragging a capture out into ordinary apps won't work.
+        eprintln!("couldn't let ordinary apps read what's dragged out: {e}");
+    }
     let mut drawer = Drawer::new(event_loop.create_proxy(), true);
     drawer.pending_link = link;
     match event_loop.run_app(&mut drawer) {

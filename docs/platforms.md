@@ -86,7 +86,7 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
-| 2026-12-21 | Windows | Settings › General › Permissions: "Work over administrator apps". Turn On… asks Windows once, installs Drawer in C:\Program Files\Drawer as an accessibility app (`uiAccess`, signed with a certificate made on that PC), adds it to Start and restarts it. Print Screen, Typemark and Clipmark then work while Task Manager or another administrator app is in front. `build.ps1` installs the same way | Mac: nothing to do (macOS has no such block) |
+| 2026-12-21 | Windows | Settings › General › Permissions: "Work over administrator apps". Turn On… asks Windows once, installs Drawer in C:\Program Files\Drawer as an accessibility app (`uiAccess`, signed with a certificate made on that PC), adds it to Start and restarts it. Print Screen, Typemark and Clipmark then work while Task Manager or another administrator app is in front, and dragging a capture out into WhatsApp or Explorer still works. `build.ps1` installs the same way | Mac: nothing to do (macOS has no such block) |
 | 2026-12-21 | Windows | Clipmark: collection rows a search from All finds are ranked with the history's matches, without a heading | **To do on the Mac** |
 | 2026-12-21 | Windows | Export and Import in Settings › General, the Mac's `.drawer` file both ways | The Mac had it first |
 | 2026-12-21 | Windows | The tray menu has a submenu with an icon for each tool | The Mac had it first |

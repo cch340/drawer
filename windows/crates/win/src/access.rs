@@ -153,11 +153,82 @@ pub fn allow_messages_from_ordinary_apps() {
     use windows::Win32::UI::WindowsAndMessaging::{ChangeWindowMessageFilter, MSGFLT_ADD, RegisterWindowMessageW, WM_COPYDATA, WM_SETTINGCHANGE};
     unsafe {
         let taskbar_created = RegisterWindowMessageW(w!("TaskbarCreated"));
-        for message in [WM_COPYDATA, WM_SETTINGCHANGE, taskbar_created] {
+        // What an app being dragged over asks the drag image with.
+        let drag_image = RegisterWindowMessageW(w!("ShellGetDragImage"));
+        for message in [WM_COPYDATA, WM_SETTINGCHANGE, taskbar_created, drag_image] {
             if message != 0 {
                 let _ = ChangeWindowMessageFilter(message, MSGFLT_ADD);
             }
         }
+    }
+}
+
+/// The COM access rule for [`allow_com_calls_from_ordinary_apps`]: this user (and the system)
+/// may call in, from ordinary integrity (`ME`) up.
+fn com_access_sddl(user_sid: &str) -> String {
+    format!("O:{user_sid}G:{user_sid}D:(A;;0x7;;;{user_sid})(A;;0x7;;;SY)S:(ML;;NX;;;ME)")
+}
+
+/// Lets ordinary apps of this user call into this process's COM objects. Dragging a file out
+/// needs it: the app it's dropped on (WhatsApp, Explorer) reads the file from Drawer's data
+/// object, and with `uiAccess` Drawer runs a step above it, where COM refuses such calls by
+/// default. Call once, early, before anything is dragged or otherwise handed out over COM.
+pub fn allow_com_calls_from_ordinary_apps() -> Result<(), String> {
+    use windows::Win32::Foundation::{HLOCAL, LocalFree};
+    use windows::Win32::Security::Authorization::{ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
+    use windows::Win32::Security::{ACL, MakeAbsoluteSD, PSECURITY_DESCRIPTOR, PSID, TOKEN_USER, TokenUser};
+    use windows::Win32::System::Com::{CoInitializeSecurity, EOAC_NONE, RPC_C_AUTHN_LEVEL_DEFAULT, RPC_C_IMP_LEVEL_IDENTIFY};
+    use windows::core::PWSTR;
+    unsafe {
+        // COM has to be started on this thread first; a second start here is harmless.
+        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+        // This user's SID, as text.
+        let mut token = HANDLE::default();
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).map_err(|e| e.message())?;
+        let mut len = 0u32;
+        let _ = GetTokenInformation(token, TokenUser, None, 0, &mut len);
+        let mut buffer = vec![0u64; (len as usize).div_ceil(8)];
+        let got = GetTokenInformation(token, TokenUser, Some(buffer.as_mut_ptr() as *mut _), len, &mut len);
+        let _ = CloseHandle(token);
+        got.map_err(|e| e.message())?;
+        let user = &*(buffer.as_ptr() as *const TOKEN_USER);
+        let mut sid_text = PWSTR::null();
+        ConvertSidToStringSidW(user.User.Sid, &mut sid_text).map_err(|e| e.message())?;
+        let sid = sid_text.to_string().unwrap_or_default();
+        let _ = LocalFree(Some(HLOCAL(sid_text.0 as *mut _)));
+
+        let mut relative = PSECURITY_DESCRIPTOR::default();
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(&HSTRING::from(com_access_sddl(&sid)), SDDL_REVISION_1, &mut relative, None)
+            .map_err(|e| e.message())?;
+        // CoInitializeSecurity wants it in absolute form: ask for the sizes, then convert.
+        let (mut sd_len, mut dacl_len, mut sacl_len, mut owner_len, mut group_len) = (0u32, 0u32, 0u32, 0u32, 0u32);
+        let _ = MakeAbsoluteSD(relative, None, &mut sd_len, None, &mut dacl_len, None, &mut sacl_len, None, &mut owner_len, None, &mut group_len);
+        let mut sd = vec![0u64; (sd_len as usize).div_ceil(8)];
+        let mut dacl = vec![0u64; (dacl_len as usize).div_ceil(8)];
+        let mut sacl = vec![0u64; (sacl_len as usize).div_ceil(8)];
+        let mut owner = vec![0u64; (owner_len as usize).div_ceil(8)];
+        let mut group = vec![0u64; (group_len as usize).div_ceil(8)];
+        let absolute = PSECURITY_DESCRIPTOR(sd.as_mut_ptr() as *mut _);
+        let made = MakeAbsoluteSD(
+            relative,
+            Some(absolute),
+            &mut sd_len,
+            Some(dacl.as_mut_ptr() as *mut ACL),
+            &mut dacl_len,
+            Some(sacl.as_mut_ptr() as *mut ACL),
+            &mut sacl_len,
+            Some(PSID(owner.as_mut_ptr() as *mut _)),
+            &mut owner_len,
+            Some(PSID(group.as_mut_ptr() as *mut _)),
+            &mut group_len,
+        );
+        let _ = LocalFree(Some(HLOCAL(relative.0)));
+        made.map_err(|e| e.message())?;
+        let result = CoInitializeSecurity(Some(absolute), -1, None, None, RPC_C_AUTHN_LEVEL_DEFAULT, RPC_C_IMP_LEVEL_IDENTIFY, None, EOAC_NONE, None)
+            .map_err(|e| e.message());
+        // COM keeps its own copy; the buffers can go after this.
+        drop((sd, dacl, sacl, owner, group));
+        result
     }
 }
 
@@ -174,6 +245,13 @@ mod tests {
         assert_eq!(with_ui_access(&on, true).unwrap(), on);
         assert_eq!(with_ui_access(&on, false).unwrap(), MANIFEST);
         assert_eq!(with_ui_access("<assembly />", true), None);
+    }
+
+    #[test]
+    fn com_lets_this_user_in_from_ordinary_integrity() {
+        assert_eq!(com_access_sddl("S-1-5-21-1"), "O:S-1-5-21-1G:S-1-5-21-1D:(A;;0x7;;;S-1-5-21-1)(A;;0x7;;;SY)S:(ML;;NX;;;ME)");
+        // The only test that sets this process's COM security (it can be set once).
+        assert_eq!(allow_com_calls_from_ordinary_apps(), Ok(()));
     }
 
     #[test]
