@@ -231,7 +231,6 @@ impl Snapshot {
 /// Reads the clipboard: text, files and an image (images up to `max_image_bytes`), and
 /// whether `marker` is on. Private content is reported, not read.
 pub fn read(marker: Option<&str>, max_image_bytes: usize) -> Result<Snapshot, String> {
-    let private_ids: Vec<u32> = PRIVATE_FORMATS.iter().map(|n| format_id(n)).collect();
     let opt_in = format_id(HISTORY_OPT_IN);
     let marker_id = marker.map(format_id);
     let png_id = format_id("PNG");
@@ -249,8 +248,7 @@ pub fn read(marker: Option<&str>, max_image_bytes: usize) -> Result<Snapshot, St
     }
     let has = |f: u32| snap.formats.contains(&f);
     snap.marked = marker_id.is_some_and(has);
-    snap.private = private_ids.iter().any(|f| has(*f))
-        || (has(opt_in) && global_bytes(opt_in, 4).is_some_and(|b| b.len() >= 4 && b[..4] == [0, 0, 0, 0]));
+    snap.private = marked_private(&snap.formats, has(opt_in).then(|| global_bytes(opt_in, 4)).flatten().as_deref());
     if !snap.private {
         if has(CF_UNICODETEXT) {
             snap.text = global_bytes(CF_UNICODETEXT, usize::MAX).map(|b| text_from_utf16(&b));
@@ -281,6 +279,13 @@ pub fn read(marker: Option<&str>, max_image_bytes: usize) -> Result<Snapshot, St
         return Err("the text on the clipboard isn't ready yet".into());
     }
     Ok(snap)
+}
+
+/// Whether content with these `formats` is marked as not for clipboard histories: one of
+/// [`PRIVATE_FORMATS`] is on, or `CanIncludeInClipboardHistory` is, set to 0 (`history_opt_in`,
+/// its bytes).
+pub fn marked_private(formats: &[u32], history_opt_in: Option<&[u8]>) -> bool {
+    PRIVATE_FORMATS.iter().any(|name| formats.contains(&format_id(name))) || history_opt_in.is_some_and(|b| b.len() >= 4 && b[..4] == [0, 0, 0, 0])
 }
 
 /// The bytes of `format` on the (open) clipboard, if it's there and no bigger than `max`.
@@ -412,6 +417,17 @@ mod tests {
 
     fn sample() -> RgbaImage {
         RgbaImage::from_fn(5, 3, |x, y| image::Rgba([(x * 50) as u8, (y * 100) as u8, 7, if x == 0 { 128 } else { 255 }]))
+    }
+
+    #[test]
+    fn each_private_mark_is_recognized() {
+        let text = vec![CF_UNICODETEXT];
+        assert!(!marked_private(&text, None), "an ordinary copy");
+        for name in PRIVATE_FORMATS {
+            assert!(marked_private(&[CF_UNICODETEXT, format_id(name)], None), "{name}");
+        }
+        assert!(marked_private(&text, Some(&[0, 0, 0, 0])), "CanIncludeInClipboardHistory = 0");
+        assert!(!marked_private(&text, Some(&[1, 0, 0, 0])), "CanIncludeInClipboardHistory = 1");
     }
 
     #[test]

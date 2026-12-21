@@ -104,8 +104,9 @@ pub struct App {
     watcher: Option<Watcher>,
     /// Why the watcher couldn't start, for Settings.
     watch_error: Option<String>,
-    /// What was on the clipboard before a snippet was pasted.
-    saved_clipboard: Option<clipboard::Snapshot>,
+    /// What was on the clipboard before a snippet was pasted, and the clipboard's sequence
+    /// number once the snippet was on it.
+    saved_clipboard: Option<(clipboard::Snapshot, u32)>,
     pub(crate) manager: Option<WindowId>,
     fill: Option<Fill>,
     /// How often each finished sentence was typed (suggestions on; memory only).
@@ -794,35 +795,26 @@ impl App {
         }
         input::send_paste();
         // A second paste before the first was put back keeps the first one's saved copy.
-        self.saved_clipboard.get_or_insert(saved);
+        let written = clipboard::sequence_number();
+        let saved = self.saved_clipboard.take().map_or(saved, |(first, _)| first);
+        self.saved_clipboard = Some((saved, written));
         self.scheduler.add(Instant::now() + RESTORE_AFTER, TypeEvent::RestoreClipboard);
         true
     }
 
-    /// Puts back what was on the clipboard before a snippet was pasted.
+    /// Puts back what was on the clipboard before a snippet was pasted, unless something new
+    /// was copied since. A copy marked private isn't put back: the clipboard is left empty.
     fn restore_clipboard(&mut self) {
-        let Some(saved) = self.saved_clipboard.take() else { return };
-        let image = saved.image();
-        let mut items = Vec::new();
-        if let Some(text) = &saved.text {
-            items.push(Data::Text(text));
-        }
-        if let Some(html) = &saved.html {
-            items.push(Data::Named(HTML_FORMAT, html));
-        }
-        if let Some(rtf) = &saved.rtf {
-            items.push(Data::Named(RTF_FORMAT, rtf));
-        }
-        if !saved.files.is_empty() {
-            items.push(Data::Files(&saved.files));
-        }
-        if let Some(image) = &image {
-            items.push(Data::Image(image, 1.0));
-        }
-        if items.is_empty() {
+        let Some((saved, written)) = self.saved_clipboard.take() else { return };
+        if clipboard::sequence_number() != written {
             return;
         }
-        items.push(Data::Marker(crate::CLIPMARK_MARKER));
+        let image = saved.image();
+        let mut items = to_put_back(&saved, image.as_ref());
+        if !items.is_empty() {
+            items.push(Data::Marker(crate::CLIPMARK_MARKER));
+        }
+        // Nothing to put back empties the clipboard, so the snippet doesn't stay on it.
         if let Err(e) = clipboard::write(&items) {
             eprintln!("couldn't put the clipboard back: {e}");
         }
@@ -1069,5 +1061,47 @@ impl winit::raw_window_handle::HasWindowHandle for Parent {
 impl winit::raw_window_handle::HasDisplayHandle for Parent {
     fn display_handle(&self) -> Result<winit::raw_window_handle::DisplayHandle<'_>, winit::raw_window_handle::HandleError> {
         Ok(winit::raw_window_handle::DisplayHandle::windows())
+    }
+}
+
+/// What to put back on the clipboard after a paste: what `saved` held (`image` is its picture).
+/// Nothing when an app marked it private: a password manager clears what it copied after a
+/// while, but only if the clipboard hasn't changed since, so a password put back would stay,
+/// and without its mark other clipboard histories would keep it.
+fn to_put_back<'a>(saved: &'a clipboard::Snapshot, image: Option<&'a image::RgbaImage>) -> Vec<Data<'a>> {
+    let mut items = Vec::new();
+    if saved.private {
+        return items;
+    }
+    if let Some(text) = &saved.text {
+        items.push(Data::Text(text));
+    }
+    if let Some(html) = &saved.html {
+        items.push(Data::Named(HTML_FORMAT, html));
+    }
+    if let Some(rtf) = &saved.rtf {
+        items.push(Data::Named(RTF_FORMAT, rtf));
+    }
+    if !saved.files.is_empty() {
+        items.push(Data::Files(&saved.files));
+    }
+    if let Some(image) = image {
+        items.push(Data::Image(image, 1.0));
+    }
+    items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_private_copy_is_not_put_back() {
+        let ordinary = clipboard::Snapshot { text: Some("hello".into()), ..Default::default() };
+        assert!(matches!(to_put_back(&ordinary, None).as_slice(), [Data::Text("hello")]), "an ordinary copy is put back");
+        // `clipboard::read` sets `private` for each mark (tested there) and reads nothing then;
+        // even with text, a private copy gives nothing to put back.
+        let private = clipboard::Snapshot { private: true, text: Some("hunter2".into()), ..Default::default() };
+        assert!(to_put_back(&private, None).is_empty());
     }
 }
