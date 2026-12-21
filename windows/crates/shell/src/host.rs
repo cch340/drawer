@@ -832,6 +832,9 @@ impl Gpu {
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some(label),
             required_limits: adapter.limits(),
+            // The default (`Performance`) reserves memory in blocks of 128 MB of video memory
+            // and 64 MB of shared memory, for games; a few small windows need a fraction of that.
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
         }))
         .map_err(|e| format!("couldn't open the graphics device: {e}"))?;

@@ -86,6 +86,7 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
+| 2026-12-21 | Windows | Uses about a third less memory: the graphics device now reserves memory in small blocks (wgpu `MemoryHints::MemoryUsage`) instead of the 128 MB / 64 MB blocks meant for games. Measured with Settings open: private working set 156 → 100 MB, video memory 185 → 65 MB, shared GPU memory 93 → 35 MB | Mac: nothing to do (draws with AppKit, no wgpu) |
 | 2026-12-21 | Windows | Settings › General › Permissions: "Work over administrator apps". Turn On… asks Windows once, installs Drawer in C:\Program Files\Drawer as an accessibility app (`uiAccess`, signed with a certificate made on that PC), adds it to Start and restarts it. Print Screen, Typemark and Clipmark then work while Task Manager or another administrator app is in front. Dragging a capture out works into Telegram but not WhatsApp (copy and paste still works there). `build.ps1` installs the same way | Mac: nothing to do (macOS has no such block) |
 | 2026-12-21 | Windows | Clipmark: collection rows a search from All finds are ranked with the history's matches, without a heading | **To do on the Mac** |
 | 2026-12-21 | Windows | Export and Import in Settings › General, the Mac's `.drawer` file both ways | The Mac had it first |
