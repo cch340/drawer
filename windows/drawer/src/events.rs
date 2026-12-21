@@ -40,6 +40,12 @@ pub enum ShellEvent {
     RestartExplorer,
     /// Register Clipmark's shortcuts again (after Explorer restarts, Win+V may be free).
     RegisterAgain,
+    /// Settings' Import…: the chosen file's bytes, or why it couldn't be read (empty: cancelled).
+    TransferRead { window: WindowId, data: Result<Vec<u8>, String> },
+    /// Settings' Import…: the file, opened (or why not).
+    TransferOpened { window: WindowId, result: Box<Result<crate::transfer::TransferFile, crate::transfer::Failure>> },
+    /// Settings' Export…: what was written, or why not (empty: cancelled).
+    TransferWritten { window: WindowId, result: Result<String, String> },
 }
 
 impl From<HostSignal> for ShellEvent {

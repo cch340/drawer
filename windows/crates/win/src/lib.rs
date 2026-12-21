@@ -4,6 +4,7 @@
 
 pub mod clipboard;
 pub mod console;
+pub mod crypto;
 pub mod drag;
 pub mod dwm;
 pub mod exclude;

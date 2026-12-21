@@ -4,7 +4,7 @@ Text replacement for Windows, inside Drawer. Type an abbreviation in any app (`;
 
 ## Using it
 
-Open **Edit Snippets…** from the tray menu (or Settings › Typemark). The window has two panes:
+Open **Edit Snippets…** from the tray menu's Typemark submenu (or Settings › Typemark). The window has two panes:
 
 - **Left:** a search box, a chip for each group (All, Examples, + Group), **New snippet**, and the snippets. Right-click a group's chip to edit or delete it.
 - **Right:** the chosen snippet, with these parts:
@@ -67,7 +67,7 @@ An abbreviation that's already used (in any case) is left out of an import, and 
 **Groups** collect snippets. A group can be switched off, or limited to some apps (file names, one per line: `OUTLOOK.EXE`).
 
 **Pausing.**
-- **Pause Snippets** in the tray menu.
+- **Pause Snippets** in the tray menu's Typemark submenu.
 - The **Expand snippets** switch in Settings.
 - A shortcut, once you set one (Settings › Shortcuts › Typemark).
 
@@ -80,7 +80,7 @@ While paused, the keyboard isn't watched at all.
   - Backspace removes the last character.
   - When the characters end with an abbreviation, the watcher holds that last key back and tells the app.
 - **Expanding:** the app deletes the abbreviation with Backspace, then types the text as characters.
-  - Text with line breaks, or over 200 characters, is pasted instead, because Enter would send a chat message. That paste carries Clipmark's marker, so it doesn't join the clipboard history. What was on the clipboard is put back 0.6 s later.
+  - Text with line breaks, or over 200 characters, is pasted instead, because Enter would send a chat message. That paste carries Clipmark's marker, so it doesn't join the clipboard history. What was on the clipboard is put back 0.6 s later, unless something new was copied meanwhile. A copy an app marked private (a password from a password manager) isn't put back: the clipboard is left empty, so the manager can still clear it and no clipboard history keeps it.
   - Then it types the space or punctuation that ended the abbreviation, and moves the cursor back for `{cursor}`.
 - **Fill-in form:** a snippet with blanks (`{ask:…}`) first opens a small form next to the text cursor (in the middle of the screen when the app doesn't show where its cursor is), with a box or drop-down per blank and a preview. Enter (or Insert) closes it, gives the focus back to the app the abbreviation was typed in, and expands it there 0.15 s later with the values. Esc (or Cancel) goes back and leaves the abbreviation as typed. Clicking another window while the form is open cancels it, without going back.
 - **Formatted text and pictures** (`src/rich.rs`) are always pasted: the Markdown as HTML (the clipboard's "HTML Format") with a plain-text copy, or a picture alone as a picture. `{cursor}` is found again in the plain text.

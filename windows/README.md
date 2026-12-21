@@ -40,7 +40,7 @@ Drawer.exe --version
 | Path | What's in it |
 |---|---|
 | `Cargo.toml` | The workspace. The one version for everything is `[workspace.package] version` |
-| `drawer\` | The app, `Drawer.exe`: the event loop every tool runs in, the tray, the Settings window, single instance and links, taking over from the standalone apps (`src\migrate.rs`), the icon (`src\icon.rs`), `assets\` (icon, manifest, version resource) |
+| `drawer\` | The app, `Drawer.exe`: the event loop every tool runs in, the tray (`src\tray.rs`, its icons `src\menu_icons.rs`), the Settings window, single instance and links, taking over from the standalone apps (`src\migrate.rs`), the icon (`src\icon.rs`), `assets\` (icon, manifest, version resource) |
 | `tools\cropmark\` | Cropmark, as a library Drawer runs: `src\`, `assets\app-icon-256.png` (its window icon), `examples\make_icon.rs`, `tests\scripts\` |
 | `tools\clipmark\` | Clipmark, as a library Drawer runs. See [tools/clipmark/README.md](tools/clipmark/README.md) |
 | `tools\typemark\` | Typemark, as a library Drawer runs. See [tools/typemark/README.md](tools/typemark/README.md) |
@@ -50,14 +50,14 @@ Drawer.exe --version
 
 ## The tray menu
 
-Left- or right-click the drawer icon:
+Left- or right-click the drawer icon. Each tool that's on has a submenu, then come Drawer's own items:
 
-- Cropmark's five captures (with their shortcuts), Delayed Capture (area or full screen after 3 or 10 seconds), Close All Pins
-- Show Clipboard History, Pause Clipboard History, Clear Clipboard History (keeps pins)
-- Edit Snippets…, Pause Snippets
+- **Cropmark** ▸ its five captures (with their shortcuts), Delayed Capture ▸ (area or full screen after 3 or 10 seconds), Close All Pins
+- **Clipmark** ▸ Show Clipboard History, Pause Clipboard History, Clear Clipboard History (keeps pins)
+- **Typemark** ▸ Edit Snippets…, Pause Snippets
 - Settings…, About Drawer, Quit Drawer
 
-A tool that's switched off has no items here.
+A tool that's switched off has no submenu. Every line has the icon Settings' sidebar gives it (a power sign for Quit), drawn in the menu's text color at the screen's scale (`drawer\src\menu_icons.rs`).
 
 ## Shortcuts
 
@@ -116,6 +116,7 @@ Drawer registers the links under `HKCU\Software\Classes\cropmark` each time it s
 Each tool keeps its own file: `%APPDATA%\Drawer\settings.json` (which tools are on, and the appearance), `%APPDATA%\Cropmark\settings.json`, `%APPDATA%\Clipmark\settings.json`, `%APPDATA%\Typemark\settings.json` (the snippets are next to it, in `snippets.json`).
 
 - **General:** open at login (a `Drawer` value under `HKCU\...\Run`), and which tools are on. A tool that's off has no shortcuts or menu items; Clipmark stops watching the clipboard and Typemark the keyboard. Settings, history and snippets are kept.
+  - **Move to another device:** Export… saves settings, snippets, pinned clips and collections, and the rest of the history (each can be left out) in one `.drawer` file; a file with clips needs a password of 8 characters or more. Import… opens one from another PC or a Mac and lists what will and won't be imported before changing anything. It never deletes: settings are replaced, snippets and clips added. From a Mac, shortcuts, app lists and the save folder stay as they are. The format is in [docs/modules/transfer.md](../docs/modules/transfer.md).
 - **Appearance:** light, dark, or Windows' setting (the default), and one accent color for every tool: a choice of ten, or Windows' own accent color (magenta by default). Open windows change at once. The editor's annotation colors don't change.
 - **Cropmark:** what happens after a capture (open the editor, copy, save, copy and save, or pin), shutter sound, whether Copy closes the editor, the tool the editor starts with (Box by default), whether Split Rows keeps rows together as a collection (on by default; off sends each row into the history as an ordinary clip, first row on top), and the save folder (default `Pictures\Screenshots`).
 - **Clipmark:** keep history (off pauses it), hide from screenshots and screen sharing (on by default), fuzzy search (off by default), how many clips to keep, Clear History, and the apps whose copies are never kept.
@@ -127,7 +128,7 @@ Each tool keeps its own file: `%APPDATA%\Drawer\settings.json` (which tools are 
 
 `Drawer.exe --debug-…` opens single parts of the app for testing. They use debug settings files or sample data, so your real settings and history stay untouched, and never register links, shortcuts or the login item. Always add `--quit-after N` so it closes itself.
 
-- `--debug-settings 0-6 [--grab-to out.png] [--theme light|dark] [--accent teal]`: the Settings window on General, Appearance, Cropmark, Clipmark, Typemark, Shortcuts or About, over default settings and a sample history. With `--lose-gpu-after S` it also checks that Settings shares the tools' graphics device (`GPU generation 0`) and recovers after a loss.
+- `--debug-settings 0-6 [--grab-to out.png] [--theme light|dark] [--accent teal]`: the Settings window on General, Appearance, Cropmark, Clipmark, Typemark, Shortcuts or About, over default settings and a sample history. `--transfer export`, or `--transfer import --file f.drawer`, opens General's Export or Import panel (an import there changes only the samples). With `--lose-gpu-after S` it also checks that Settings shares the tools' graphics device (`GPU generation 0`) and recovers after a loss.
 - Clipmark's: `--debug-popup`, `--debug-read` (see [tools/clipmark/README.md](tools/clipmark/README.md)).
 - Typemark's: `--debug-snippets`, `--debug-expand "typed text"`, `--debug-form ;reply`, `--debug-search` (see [tools/typemark/README.md](tools/typemark/README.md)). None watches the keyboard or types anywhere.
 - Cropmark's: `--debug-render img.png --out out.png`, `--debug-stitch tall.png --frame-height N --steps …`, `--debug-make-tall`, `--debug-ocr img.png`, `--debug-editor img.png [--zoom P] [--scroll f] [--script steps.txt] [--for-clip]` (`--for-clip`: as Clipmark's Edit opens an image, with Update Clip), `--debug-overlay img.png`, `--debug-pin img.png`, `--debug-toast`, `--debug-hello`, `--debug-exclusion`, `--debug-capture area|fullscreen|text|scrolling`.

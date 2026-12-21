@@ -7,9 +7,12 @@ pub mod debug;
 pub mod events;
 pub mod host;
 pub mod icon;
+pub mod menu_icons;
 pub mod migrate;
 pub mod settings;
 pub mod settings_window;
+pub mod transfer;
+pub mod transfer_ui;
 pub mod tray;
 
 /// Entry point for the binary.

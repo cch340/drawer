@@ -151,13 +151,12 @@ Change these in **Settings → Shortcuts**.
 
 ### Move to another device
 
-**Settings › General › Export…** saves what you choose in one `.drawer` file: settings, snippets, pinned clips and collections, and the rest of the clipboard history. Copy the file to the other Mac and choose **Import…** there.
+**Settings › General › Export…** saves what you choose in one `.drawer` file: settings, snippets, pinned clips and collections, and the rest of the clipboard history. Copy the file to the other Mac or PC and choose **Import…** there: Drawer on Windows opens the same files (Settings › General › Move to another device).
 
 - Before anything changes, Import lists what will be imported and what won't, and why. You can leave parts out.
 - A file with clips needs a password, since clips can hold anything you copied. It can't be recovered if you forget it.
 - Importing replaces the settings, and adds the snippets and clips to what's there. Nothing is deleted; where an abbreviation is already used, the snippet there stays.
-- Copied files aren't included, and macOS asks for Drawer's permissions again on the other Mac.
-- Drawer on Windows can't open these files yet.
+- Copied files aren't included, and macOS asks for Drawer's permissions again on the other Mac. Between a Mac and a PC, shortcuts, app lists and the save folder stay as they are, since they differ between the systems.
 
 The menu bar icon's menu has a submenu for each tool that's on, with everything it does and the shortcuts, then Settings, About and Quit.
 

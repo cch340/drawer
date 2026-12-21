@@ -14,10 +14,7 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 
 | What | Missing on | Details |
 |---|---|---|
-| Typemark puts a copied password back on the clipboard after pasting a snippet, without its "private" mark, so the password manager may not clear it and other clipboard managers may keep it | Windows | [windows-todo.md](windows-todo.md), 2 |
-| Clipmark: a search from All finds rows in collections | Windows | [windows-todo.md](windows-todo.md), 1 |
-| The tray menu has a submenu with an icon for each tool | Windows | [windows-todo.md](windows-todo.md), 3 |
-| Export and import of settings, snippets and clips, to move to another device | Windows | [windows-todo.md](windows-todo.md), 4 |
+| Clipmark: rows a search from All finds in collections are ranked with the history's matches, with no "In collections" heading | Mac | `rematch` and `lines` in `ClipmarkPopup.swift`, and the checks from "a search in All finds rows in collections" in `ClipmarkChecks.swift`; Windows: `rematch` in `windows/tools/clipmark/src/popup.rs` |
 
 Ideas for new tools are in [backlog.md](backlog.md).
 
@@ -30,11 +27,11 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | Feature | Mac | Windows | Notes |
 |---|---|---|---|
 | One app, one icon, one Settings window, tools switched on and off | Yes | Yes | Same |
-| Menu with a submenu and icon for each tool | Yes | **No** | To do: Windows lists every tool's items in one long menu |
+| Menu with a submenu and icon for each tool | Yes | Yes | Same (the tray menu on Windows) |
 | Appearance: light, dark, accent color | Yes | Yes | Same |
 | Open at login | Yes | Yes | Same |
 | Shortcuts you can record, with clash warnings | Yes | Yes | Tilemark's are in its own tab on the Mac |
-| Export and import settings, snippets and clips (`.drawer` file) | Yes | **No** | To do. The file is made for both |
+| Export and import settings, snippets and clips (`.drawer` file) | Yes | Yes | Same file, either way between them. Shortcuts, app lists and the save folder stay on their own system |
 | Permissions list in Settings, "Permissions Needed…" in the menu | Yes | No | By design: Windows needs none |
 | `cropmark://` links | Yes | Yes | Same |
 | Logi Options+ plugin | Yes | Not checked | One plugin for both, built and released from the Mac |
@@ -59,7 +56,7 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | Encrypted history of text, images and files; ignored apps; pause; clear | Yes | Yes | Same. Key in the Keychain on the Mac, DPAPI on Windows |
 | Two-pane popup, filters, fuzzy search, pins, editing clips | Yes | Yes | Same |
 | Collections, table rows, paste in order | Yes | Yes | Same |
-| A search from All finds rows in collections | Yes | **No** | To do |
+| A search from All finds rows in collections | Yes | Yes | Windows ranks them with the history's matches; the Mac lists them after, under "In collections". To do on the Mac |
 | Save a clip as a snippet | Yes | Yes | Same |
 | Also opens with Win+V | No | Yes | By design: there's no such key on a Mac |
 
@@ -69,7 +66,7 @@ Ideas for new tools are in [backlog.md](backlog.md).
 |---|---|---|---|
 | On at first | No | Yes | By design: macOS has text replacement of its own, and Typemark needs a permission there |
 | Expanding, variables, blanks, `{if}`, formatted text, patterns, groups, search | Yes | Yes | Same, and `snippets.json` is the same file |
-| A private copy isn't put back on the clipboard after a paste | Yes | **No** | To do |
+| A private copy isn't put back on the clipboard after a paste | Yes | Yes | Same |
 | Pictures (`{image:…}`) | No | Yes | By design: Clipmark's pinned clips do it |
 | Suggestions from what you type often | No | Yes | By design: the Mac app promises to keep nothing typed |
 | Import | macOS replacements, `snippets.json`, CSV | Beeftext, Espanso, CSV | By design: what's found on each system |
@@ -87,13 +84,18 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
-| 2026-12-21 | Mac | Export and Import in Settings › General: settings, snippets and clips in one file, with a password; Import first lists what will and won't come in | **To do on Windows** |
-| 2026-12-21 | Mac | The menu bar menu has a submenu with an icon for each tool, so it stays short | **To do on Windows** |
+| 2026-12-21 | Windows | Clipmark: collection rows a search from All finds are ranked with the history's matches, without a heading | **To do on the Mac** |
+| 2026-12-21 | Windows | Export and Import in Settings › General, the Mac's `.drawer` file both ways | The Mac had it first |
+| 2026-12-21 | Windows | The tray menu has a submenu with an icon for each tool | The Mac had it first |
+| 2026-12-21 | Windows | Clipmark: a search from All finds rows in collections; Alt+Up/Alt+Down move a collection's rows again (egui's Up/Down took them first) | The Mac had the search first; its keys don't have that bug |
+| 2026-12-21 | Windows | Typemark leaves the clipboard empty after pasting over a private copy, and puts nothing back over a newer copy | The Mac had it first |
+| 2026-12-21 | Mac | Export and Import in Settings › General: settings, snippets and clips in one file, with a password; Import first lists what will and won't come in | Done on Windows (above) |
+| 2026-12-21 | Mac | The menu bar menu has a submenu with an icon for each tool, so it stays short | Done on Windows (above) |
 | 2026-12-21 | Mac | Tilemark: move and resize windows with shortcuts | Not needed: Windows has Snap |
 | 2026-12-21 | Mac | Typemark, without suggestions and pictures (PR #15) | Windows had it first |
-| 2026-12-21 | Mac | Typemark leaves the clipboard empty rather than putting back a private copy (PR #15) | **To do on Windows** |
+| 2026-12-21 | Mac | Typemark leaves the clipboard empty rather than putting back a private copy (PR #15) | Done on Windows (above) |
 | 2026-12-21 | Mac | Permissions in Settings (PR #13) | Not needed |
-| 2026-12-21 | Mac | Clipmark: a search from All finds rows in collections (PR #13) | **To do on Windows** |
+| 2026-12-21 | Mac | Clipmark: a search from All finds rows in collections (PR #13) | Done on Windows (above) |
 | 2026-12-21 | Mac | Clipmark's two-pane popup and editing clips, the editor's new toolbar (PR #13) | Windows had them first |
 
 Older changes are in the git history.

@@ -76,6 +76,57 @@ impl Library {
     }
 }
 
+impl Library {
+    /// The library to add another Drawer's snippets to: the untouched examples a new Typemark
+    /// starts with make way for them; anything else stays.
+    pub fn to_import_into(&self) -> Library {
+        if *self == Library::starter() { Library::default() } else { self.clone() }
+    }
+
+    /// Adds `other`'s snippets (another Drawer's `snippets.json`), each into the group of the
+    /// same name, made with the other's settings if needed. An abbreviation already used here
+    /// (any case), or empty, is left out. A group's apps from a Mac have no `.exe`: it's added.
+    pub fn merge(&mut self, other: &Library) -> Imported {
+        let mut result = Imported::default();
+        let mut taken: std::collections::HashSet<String> = self.all().map(|(_, s)| s.abbreviation.to_lowercase()).collect();
+        for group in &other.groups {
+            let name = if group.name.trim().is_empty() { "Imported".to_string() } else { group.name.trim().to_string() };
+            let mut target = self.groups.iter().find(|g| g.name == name).map(|g| g.id);
+            for snippet in &group.snippets {
+                let abbreviation = snippet.abbreviation.trim().to_string();
+                if abbreviation.is_empty() || !taken.insert(abbreviation.to_lowercase()) {
+                    result.skipped += 1;
+                    continue;
+                }
+                let g = *target.get_or_insert_with(|| {
+                    let id = self.add_group(&name);
+                    if let Some(made) = self.group_mut(id) {
+                        made.enabled = group.enabled;
+                        made.only_in = group.only_in.iter().map(|app| windows_app_name(app)).collect();
+                    }
+                    id
+                });
+                let id = self.add_snippet(g);
+                if let Some(s) = self.snippet_mut(id) {
+                    s.abbreviation = abbreviation;
+                    s.text = snippet.text.clone();
+                    s.expand = snippet.expand;
+                    s.pattern = snippet.pattern;
+                    s.formatted = snippet.formatted;
+                }
+                result.added += 1;
+            }
+        }
+        result
+    }
+}
+
+/// An app as Windows names it, by its file: `Slack` (from a Mac) becomes `Slack.exe`.
+fn windows_app_name(app: &str) -> String {
+    let app = app.trim();
+    if app.to_ascii_lowercase().ends_with(".exe") { app.to_string() } else { format!("{app}.exe") }
+}
+
 /// Braces typed as they are in Typemark.
 fn escape(text: &str) -> String {
     text.replace('{', "{{").replace('}', "}}")
@@ -588,6 +639,33 @@ pub fn read_file(path: &std::path::Path) -> Result<(Found, &'static str), String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_drawers_snippets_merge_in() {
+        let mut other = Library::default();
+        let work = other.add_group("Work");
+        other.group_mut(work).unwrap().only_in = vec!["Slack".into(), "OUTLOOK.EXE".into()];
+        for (a, t) in [(";date", "theirs"), (";new", "**new**")] {
+            let id = other.add_snippet(work);
+            let s = other.snippet_mut(id).unwrap();
+            s.abbreviation = a.into();
+            s.text = t.into();
+            s.formatted = t.starts_with("**");
+            s.expand = Some(Expand::Immediately);
+        }
+        let mut fresh = Library::starter().to_import_into();
+        assert_eq!(fresh.merge(&other), Imported { added: 2, skipped: 0 });
+        assert_eq!(fresh.groups.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["Work"], "the untouched examples make way");
+        assert_eq!(fresh.groups[0].only_in, ["Slack.exe", "OUTLOOK.EXE"], "Mac app names get .exe");
+        let new = fresh.by_abbreviation(";new").unwrap();
+        assert!(new.formatted && new.expand == Some(Expand::Immediately), "each snippet's options come along");
+
+        let mut mine = Library::starter();
+        mine.add_group("Mine");
+        let mut here = mine.to_import_into();
+        assert_eq!(here.merge(&other), Imported { added: 1, skipped: 1 }, "a used abbreviation is left out");
+        assert_eq!(here.by_abbreviation(";date").unwrap().text, "{date}", "the one here stays");
+    }
 
     #[test]
     fn beeftext_combos_and_variables_come_in() {

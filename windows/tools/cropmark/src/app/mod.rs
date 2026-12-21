@@ -40,7 +40,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tray::TrayAction;
-use tray_icon::menu::{Menu, MenuId};
+use tray_icon::menu::{MenuId, Submenu};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
@@ -186,8 +186,8 @@ impl App {
         self.events.push(event);
     }
 
-    /// Appends Cropmark's items to Drawer's tray menu (nothing while it's off).
-    pub fn append_menu(&mut self, menu: &Menu) {
+    /// Fills Cropmark's submenu in Drawer's tray menu (nothing while it's off).
+    pub fn append_menu(&mut self, menu: &Submenu) {
         if !self.enabled {
             self.menu_actions.clear();
             return;
