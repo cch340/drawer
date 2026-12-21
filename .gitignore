@@ -24,3 +24,5 @@ integrations/CropmarkPlugin/dist/
 
 # Windows app build output
 windows/target/
+
+.claude/settings.local.json
