@@ -1,6 +1,6 @@
 # Shared UI
 
-**Files:** `Brand.swift`, `Toast.swift`, `PinWindow.swift`, `ImageExport.swift`, `Permission.swift` (the macOS permissions: whether Drawer has them, opening System Settings, and the Accessibility dialog that Clipmark's paste and full page capture use)
+**Files:** `Brand.swift`, `Toast.swift`, `PinWindow.swift`, `ImageExport.swift`, `Permission.swift` (the macOS permissions: whether Drawer has them, opening System Settings, and the Accessibility dialog that Clipmark's paste, Typemark and full page capture use)
 
 The visual language, plus the small pieces several modules use: pop-up messages, pinned screenshots, and image output.
 

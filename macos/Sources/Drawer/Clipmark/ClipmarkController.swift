@@ -30,6 +30,9 @@ final class ClipmarkController {
     /// Opens an image clip in Cropmark's editor (`AppDelegate` sets it): the clip, its picture and
     /// its pixels per point. The edited picture comes back through `replaceImage`.
     var onEditImage: (Int64, CGImage, CGFloat) -> Void = { _, _, _ in }
+    /// Makes a Typemark snippet of a clip's text (`AppDelegate` sets it), offered while Typemark is on.
+    var onSaveSnippet: (String) -> Void = { _ in }
+    var canSaveSnippet = false { didSet { model.canSaveSnippet = canSaveSnippet } }
 
     /// How many clips the popup lists, at most (the history is pruned to the setting anyway).
     private let listLimit = 5000
@@ -264,6 +267,10 @@ final class ClipmarkController {
             onEditImage(id, image, scale)
         case .deleteCollection(let id):
             deleteCollection(id)
+        case .saveSnippet(let id):
+            guard let clip = store.get(id) else { return }
+            hidePopup()
+            onSaveSnippet(clip.text)
         }
     }
 

@@ -23,7 +23,7 @@ enum Permission: CaseIterable {
     var uses: String {
         switch self {
         case .screenRecording: "Needed for every screenshot, Copy Text, and scrolling and full page capture."
-        case .accessibility: "Needed for Clipmark to paste for you, paste in order, and full page capture."
+        case .accessibility: "Needed for Clipmark to paste for you, paste in order, Typemark, and full page capture."
         }
     }
 
@@ -35,14 +35,15 @@ enum Permission: CaseIterable {
         }
     }
 
-    /// Whether a tool that's on uses it. (Cropmark's full page capture and Clipmark both need
-    /// Accessibility.)
-    static func needed(cropmark: Bool, clipmark: Bool) -> [Permission] {
-        (cropmark ? [.screenRecording] : []) + (cropmark || clipmark ? [.accessibility] : [])
+    /// Whether a tool that's on uses it. (Cropmark's full page capture, Clipmark and
+    /// Typemark all need Accessibility.)
+    static func needed(cropmark: Bool, clipmark: Bool, typemark: Bool = false) -> [Permission] {
+        (cropmark ? [.screenRecording] : []) + (cropmark || clipmark || typemark ? [.accessibility] : [])
     }
 
     static var anyMissing: Bool {
-        needed(cropmark: Preferences.shared.cropmarkEnabled, clipmark: Preferences.shared.clipmarkEnabled).contains { !$0.granted }
+        needed(cropmark: Preferences.shared.cropmarkEnabled, clipmark: Preferences.shared.clipmarkEnabled,
+               typemark: Preferences.shared.typemarkEnabled).contains { !$0.granted }
     }
 
     /// Opens its page in System Settings. Asking macOS first puts this build (its current
