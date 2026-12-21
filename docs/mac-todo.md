@@ -6,22 +6,7 @@ The Windows code is the reference for behaviour and wording. The Mac app shares 
 
 Work through the items in order. Build and check each one before starting the next (see "How to check" below). Update `docs/modules/*.md` and `README.md` wherever behaviour changes. When everything is done, do the cleanup at the end.
 
-## 1. Default editor tool (default: Box)
-
-Today a new editor always starts on Arrow (`EditorModel.tool = .arrow` in `macos/Sources/Drawer/Cropmark/EditorWindowController.swift`).
-
-- Add `Preferences.defaultTool`, stored by the tool's name, defaulting to `.box`. An older settings file with no value gets Box.
-- Settings › Cropmark: a "Default tool" picker listing every tool except Crop and Ruler (Windows: `Tool::STARTING`).
-- A new editor starts on that tool.
-- Windows reference: `windows/tools/cropmark/src/annotations/model.rs` (`STARTING`), `windows/tools/cropmark/src/settings/mod.rs` (`default_tool`), `windows/drawer/src/settings_window.rs` (the Default tool row).
-
-## 2. Split Rows without a collection (default: on)
-
-- Add `Preferences.rowsIntoCollection`, default `true`.
-- Settings › Cropmark: a new "Split Rows" section with the switch **Keep rows together as a collection**.
-- Off: the Split bar hides its Into menu and name box, and its hint says the rows go to the history. The rows arrive in Clipmark's history as ordinary clips, row 1 on top (insert them in reverse order). The toast says "Sent N rows to Clipmark / They're at the top of the history".
-- A row added to the history still has text, so it is still padded to at most 19 : 1 when pasted (`paste::photo_shaped`, the Mac equivalent in `ClipmarkController`).
-- Windows reference: `RowBatch.collection` in `windows/tools/cropmark/src/split.rs`, `SplitMode.to_collection` and `collection_pickers` in `windows/tools/cropmark/src/editor/split_ui.rs`, `ClipStore::add_rows` in `windows/tools/clipmark/src/store.rs`, `hand_over_rows` in `windows/drawer/src/app.rs`.
+Done and removed from this list: **1. Default editor tool** and **2. Split Rows without a collection**.
 
 ## 3. Clipmark popup: two panes ("popup B")
 

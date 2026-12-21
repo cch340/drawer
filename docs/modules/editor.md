@@ -20,6 +20,7 @@ EditorWindowController  (NSWindowController, NSToolbarDelegate)
 - The palette writes `model.tool`, `color` and `size`.
 - `bindModel()` forwards changes to the canvas with Combine sinks.
 - Shortcut keys on the canvas (A, R, [, ] and so on) go the other way, through `onToolChangedByKey` and `onSizeChangedByKey`.
+- `tool` starts as `Preferences.defaultTool` (Settings › Cropmark › Default tool; Box unless changed).
 - `size` is remembered in UserDefaults (`annotationSize`).
 - The custom color goes through `NSColorPanel`, with the model as its target.
 
@@ -103,7 +104,7 @@ Changing color or size with an item selected restyles that item, as one undoable
 
 ## Split Rows
 
-The Split Rows toolbar button cuts the finished screenshot of a table into one image per row and hands them to Clipmark as a collection. It's a port of the Windows editor's `split.rs` and `editor/split_ui.rs`, with the same numbers.
+The Split Rows toolbar button cuts the finished screenshot of a table into one image per row and hands them to Clipmark: as a collection, or as ordinary clips in its history when Settings › Cropmark › Split Rows › *Keep rows together as a collection* is off (`Preferences.rowsIntoCollection`). It's a port of the Windows editor's `split.rs` and `editor/split_ui.rs`, with the same numbers.
 
 **Finding the rows** (`RowSplitter`, on the luminance of the plain image, `PixelBuffer.luma()`). In order of trust:
 1. Gridlines: a run of 1–3 pixel rows that stands out (by 12 or more) from the rows 2–3 above and below across 60% of the width. A thicker band is a filled row, not a line.
@@ -115,7 +116,7 @@ Each method's cuts are tidied (no row thinner than 8 px, none at the edges), and
 **In the editor:**
 - `startSplit()` needs Clipmark: `SplitRowsBridge.collections()` returns nil when it's off, and a toast says so. It renders the final image (annotations drawn; the row pictures are cut from it) and takes the plain image (rows and text are read from it). It makes a `SplitModel`, gives it to the canvas (`canvas.split`), zooms to fit, and swaps the tool palette for `SplitBar`.
 - While `canvas.split` is set, the canvas draws the cuts (accent lines with a grip right of the image), a number pill for each row, and a shade over the first row when it's repeated ("Header") or left out. Dragging a line moves it, clicking between lines adds one, right-clicking a line or dragging it off the image removes it. Return sends, Esc cancels. Undo is off (`windowWillReturnUndoManager` returns nil), since the rows are cut from the image as it was.
-- `SplitBar` (SwiftUI, in a `PaletteHostingView`): the row count, the first row (`SplitHeader`: keep as a row, repeat on each row, leave out), Into (a new collection or an existing one, for the next page of a table), the name (default "Rows, 20 Dec 14:05"), Cancel and Send. Its controls are small and unlabelled so it fits the 800 pt minimum window.
+- `SplitBar` (SwiftUI, in a `PaletteHostingView`): the row count, the first row (`SplitHeader`: keep as a row, repeat on each row, leave out), Into (a new collection or an existing one, for the next page of a table), the name (default "Rows, 20 Dec 14:05"), Cancel and Send. With collections off (`SplitModel.toCollection`, read when the bar opens) there's no Into or name. Its controls are small and unlabelled so it fits the 800 pt minimum window.
 - `sendSplit()` makes a `SplitJob` and runs it off the main thread: the rows (without a left-out or repeated header) are grouped into bands of at most 600 px (`SplitJob.bandHeight`; a taller row is a band of its own), and `TextRecognizer.words(in:)` reads each band of the plain image, in parallel (`DispatchQueue.concurrentPerform`). Each word goes to the row its middle is in, and `RowSplitter.rowText` joins a row's words into columns (by the vertical gridlines, else by gaps wider than 2% of the width, at least 16 px) separated by tabs. The `RowBatch` goes to `SplitRowsBridge.deliver`, which `AppDelegate` points at Clipmark (see [Clipmark](clipmark.md)); a toast says where the rows went.
 
 **OCR for rows.** `TextRecognizer.words` reads in English and in Simplified Chinese and keeps the Chinese reading only when more than 20% of it is ideographs, as on Windows. On macOS 27 Vision can read a short Latin word as Cyrillic look-alikes ("Acme" as "Асте") whatever language is asked for, so `latinLookalikes` maps a word whose Cyrillic letters all have Latin twins back to Latin. Language correction is off, because it "corrects" hashes and IDs toward words (Copy Text keeps it). Bands matter: Vision reads a big image at a reduced size, so one pass over an 80-row table of hashes misread a quarter of them (59–71 of 80 in `--debug-split-checks`), while bands read all 80, in about 3 s in a release build. The first read after a new build can take a minute while Vision prepares its models.

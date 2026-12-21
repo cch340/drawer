@@ -35,7 +35,7 @@ Press **⌃⌥V** in any app. The clipboard history opens in the middle of the s
 | ⌘⌫ | Delete the clip |
 | Esc | Close |
 
-**Table rows from Cropmark** arrive as a **collection**: a chip of their own after the filters, listed in table order, each row titled by its text. Collections are kept until you delete them (Settings › Clipmark).
+**Table rows from Cropmark** arrive as a **collection**: a chip of their own after the filters, listed in table order, each row titled by its text. Collections are kept until you delete them (Settings › Clipmark). To have each row land in the history as an ordinary clip instead, turn off **Keep rows together as a collection** in Settings › Cropmark.
 
 | In a collection | Does |
 |---|---|
@@ -104,7 +104,7 @@ Change these in **Settings → Shortcuts**.
 
 - **General:** open at login, and which tools are on. A tool that's off has no shortcuts or menu items; Clipmark off doesn't watch the clipboard (its history is kept).
 - **Appearance:** light, dark, or the macOS setting (the default), and one accent color for Drawer's own controls and marks: magenta (the default), the macOS accent color, or nine others. Open windows change at once. Annotation colors don't change.
-- **Cropmark:** what happens after a capture (open the editor, copy, save, copy and save, or pin), whether Copy closes the editor, the save folder, and the shutter sound.
+- **Cropmark:** what happens after a capture (open the editor, copy, save, copy and save, or pin), whether Copy closes the editor, the tool the editor starts with (Box by default), whether Split Rows keeps a table's rows together as a collection, the save folder, and the shutter sound.
 - **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing, fuzzy search (off by default), clips to keep (100 to 5000), Clear History (keeps pins), what pasting a table row puts on the clipboard, the collections (to delete one), and the apps whose copies are never kept.
 - **Shortcuts:** record your own, grouped by tool. Drawer warns you if macOS or another app already uses one.
 

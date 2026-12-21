@@ -174,6 +174,26 @@ enum ClipmarkChecks {
         s.deleteCollection(col)
         eq(s.collections().count, 0)
 
+        // Rows sent without a collection: ordinary clips, row 1 on top.
+        let loose = (0..<4).map { i in
+            var clip = ClipboardIO.imageClip(solid(400, 10 + i, gray: 0.5), source: "Cropmark")!
+            clip.text = "line \(i)"
+            return clip
+        }
+        func history() -> [Clip] { s.list(limit: 100).filter { !$0.pinned } }
+        _ = try? s.addRows([loose[2]]) // sent before: it moves into its place in the table
+        _ = try? s.addRows(loose)
+        eq(history().map(\.text), ["line 0", "line 1", "line 2", "line 3"], "rows list in table order")
+        check(history().allSatisfy { $0.collection == nil }, "in the history, not a collection")
+        let board = NSPasteboard(name: NSPasteboard.Name("local.cropmark.clipmark.rowchecks"))
+        if let first = history().first {
+            try? ClipboardIO.write(first, store: s, plain: false, rowsAs: .image, to: board)
+            let pasted = board.data(forType: .png).flatMap { NSBitmapImageRep(data: $0) }
+            eq(pasted.map { "\($0.pixelsWide)x\($0.pixelsHigh)" }, "400x22", "a row from the history is padded to 19 : 1 too")
+        }
+        board.releaseGlobally()
+        eq(s.prune(keep: 2), 2, "history rows are pruned like other clips")
+
         // On disk: nothing copied is readable in the file, and another key can't open it.
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("clipmark-checks-\(getpid())")
         try? FileManager.default.removeItem(at: dir)

@@ -13,6 +13,8 @@ Stored settings, the shortcut model, and Drawer's Settings window (one for both 
 | `afterCapture` | `afterCapture` | `.editor` |
 | `playSound` | `playSound` | `true` |
 | `closeEditorAfterCopy` | `closeEditorAfterCopy` | `false` |
+| `defaultTool` | `defaultTool` (the tool's name, `Tool.storedName`) | `.box` (one of `Tool.starting`: all but Crop and Ruler) |
+| `rowsIntoCollection` | `rowsIntoCollection` | `true` (off, Split Rows sends rows to the clipboard history) |
 | `saveFolderPath` | `saveFolder` | Desktop |
 | `shortcuts` | `shortcuts` (JSON `[String: Shortcut]`), plus `shortcutCommands` (the commands that existed when it was saved) | `CommandID.defaultShortcut` (⌃⇧1…6, ⌃⌥V for the clipboard history) |
 | `cropmarkEnabled`, `clipmarkEnabled` | the same | `true` (which `DrawerTool`s are on; `isEnabled(_:)`) |
@@ -57,7 +59,7 @@ Stores only `keyCode` (a physical key) and `carbonModifiers` (`cmdKey | shiftKey
 |---|---|
 | 0 General | Open at login (with a note when macOS needs approval); a switch per tool (`DrawerTool.title` and `summary`) |
 | 1 Appearance | Light, dark or the macOS setting (radio group); accent color (a row of `AccentSwatch` buttons) |
-| 2 Cropmark | After capturing (radio group), close the editor after copying, save folder (`NSOpenPanel`), shutter sound |
+| 2 Cropmark | After capturing (radio group), close the editor after copying, default tool, Split Rows (keep rows together as a collection), save folder (`NSOpenPanel`), shutter sound |
 | 3 Clipmark | `ClipmarkSettingsView`: keep clipboard history (`!paused`), hide from screenshots, clips to keep, Clear History… (asks first), ignored apps (a `TextEditor`, one per line); an orange note when the history couldn't open |
 | 4 Shortcuts | A `ShortcutRecorder` per command, grouped by tool, warnings, a button to System Settings' Keyboard pane, restore defaults |
 | 5 About | Icon, name, version from `Info.plist` |

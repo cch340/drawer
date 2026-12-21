@@ -276,6 +276,8 @@ struct RowBatch: @unchecked Sendable {
     var rows: [(image: CGImage, text: String)]
     /// Add to the end of this existing collection instead of making a new one.
     var into: Int64?
+    /// Keep the rows as a collection; off, they go into the history as ordinary clips.
+    var collection = true
 }
 
 /// The words each band read, filled in from several threads at once.
@@ -301,6 +303,7 @@ struct SplitJob: @unchecked Sendable {
     let header: SplitHeader
     let name: String
     let into: Int64?
+    let collection: Bool
 
     static func rowCount(cuts: [Int], height: Int, header: SplitHeader) -> Int {
         let n = RowSplitter.rows(cuts, height: height).count
@@ -354,6 +357,6 @@ struct SplitJob: @unchecked Sendable {
             }.map(\.word)
             return (picture, RowSplitter.rowText(mine, columns: columns, gap: gap))
         }
-        return RowBatch(name: name, rows: rows, into: into)
+        return RowBatch(name: name, rows: rows, into: into, collection: collection)
     }
 }

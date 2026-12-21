@@ -293,6 +293,16 @@ final class ClipmarkController {
         return clips.count
     }
 
+    /// Keeps the rows Cropmark split from a table as ordinary clips at the top of the history,
+    /// row 1 first. Returns how many were sent.
+    func addRowsToHistory(_ rows: [(image: CGImage, text: String)]) throws -> Int {
+        let clips = Self.rowClips(rows)
+        try store.addRows(clips)
+        store.prune(keep: settings.maxClips)
+        if panel != nil { reload() }
+        return clips.count
+    }
+
     /// Adds rows to the end of collection `id` (the next page of a table); returns how many
     /// rows it holds now.
     func appendToCollection(_ id: Int64, rows: [(image: CGImage, text: String)]) throws -> Int {
