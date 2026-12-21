@@ -7,16 +7,20 @@
 //! - Up/Down, Page Up/Page Down: move the selection
 //! - Tab, Shift+Tab: the next or previous filter (All, Text, Images, Files, Links, Pinned, then
 //!   each collection)
-//! - In a collection: Alt+Up/Alt+Down move the row; Ctrl+Enter pastes in order from it
+//! - In a collection: Alt+Up/Alt+Down move the row
+//! - On a collection's row (in a collection, or found by a search from All): Ctrl+Enter pastes
+//!   in order from it
 //! - Enter: paste (with formatting, if it was copied with some); Shift+Enter: paste as plain text
 //! - Ctrl+1 to Ctrl+9: paste that row
 //! - Ctrl+E: edit (text in place; an image in Cropmark's editor); Ctrl+S saves, Esc cancels
 //! - Ctrl+P: pin or unpin; Shift+Delete: delete
 //! - Esc: close
 //!
-//! Collections never mix with the history: choosing a collection's chip lists its rows, and
-//! right-clicking the chip offers Paste in order and Delete. Clicking a row selects it;
-//! double-clicking pastes it. The popup hides when it loses focus.
+//! The history never lists collection rows, but words typed in All find them too: after the
+//! history's matches, under a heading of their own, so a big table can't bury a recent copy.
+//! Choosing a collection's chip lists its rows, and right-clicking the chip offers Paste in
+//! order and Delete. Clicking a row selects it; double-clicking pastes it. The popup hides when
+//! it loses focus.
 
 use crate::events::ClipEvent;
 use crate::host::{ClipCtx, Clipmark, UiWindow};
@@ -37,6 +41,8 @@ const ROW_H: f32 = 40.0;
 /// Rows under the Images filter and in a collection: room for a wide thumbnail.
 const IMAGE_ROW_H: f32 = 56.0;
 const HEADER_H: f32 = 28.0;
+/// The heading over the collection rows a search from All finds.
+const IN_COLLECTIONS: &str = "In collections";
 const FOOTER_H: f32 = 28.0;
 /// The largest side of a preview image's texture (a tall capture is shown scaled down).
 const PREVIEW_MAX: u32 = 2048;
@@ -289,13 +295,19 @@ impl Popup {
             return;
         }
         let query_changed = self.matched.as_ref().is_none_or(|(q, _)| *q != key);
-        let mut matches = search(clips, &Query { fuzzy, ..Query::parse(&text) });
-        // A collection lists its rows in order; the history never lists collection rows.
+        let query = Query { fuzzy, ..Query::parse(&text) };
+        let found = search(clips, &query);
+        // A collection lists its rows in order. The history doesn't list collection rows, but
+        // words searched in All find them too: after the history's matches (each part by how
+        // well it matches), so a big table can't bury a recent copy.
         let typed = !self.query.trim().is_empty();
         let only = self.in_collection();
-        matches.retain(|i| clips[*i].collection == only);
+        let mut matches: Vec<usize> = found.iter().copied().filter(|i| clips[*i].collection == only).collect();
         if only.is_some() && !typed {
             matches.sort_by_key(|i| clips[*i].position);
+        }
+        if self.filter == Filter::All && !query.words.is_empty() {
+            matches.extend(found.iter().copied().filter(|i| clips[*i].collection.is_some()));
         }
         self.matches = matches;
         let text = key;
@@ -323,9 +335,12 @@ impl Popup {
     }
 
     /// The lines of the list: with a heading before each group while nothing is typed (a
-    /// search lists by how well clips match, so groups would cut it up).
+    /// search lists by how well clips match, so groups would cut it up). A search from All
+    /// puts the collection rows it found under one heading, after the history's matches.
     fn lay_out(&self, clips: &[Clip], today: i64) -> Vec<(Item, f32, f32)> {
-        let grouped = self.query.trim().is_empty() && self.in_collection().is_none();
+        let in_collection = self.in_collection().is_some();
+        let grouped = self.query.trim().is_empty() && !in_collection;
+        let mut found_rows = false;
         let row_h = self.row_height();
         let mut items = Vec::with_capacity(self.matches.len() + 4);
         let mut y = 0.0;
@@ -338,6 +353,10 @@ impl Popup {
                     y += HEADER_H;
                     last = Some(g);
                 }
+            } else if !in_collection && !found_rows && clips[*index].collection.is_some() {
+                items.push((Item::Header(IN_COLLECTIONS), y, HEADER_H));
+                y += HEADER_H;
+                found_rows = true;
             }
             items.push((Item::Row(pos), y, row_h));
             y += row_h;
@@ -382,6 +401,22 @@ impl Popup {
             events.push(ClipEvent::HidePopup { refocus: true });
             return;
         }
+        // Alt+Up/Alt+Down first: egui's plain Up and Down also match with Alt held. They move
+        // a row in a collection, and do nothing elsewhere (a row found from All doesn't have
+        // its neighbours listed).
+        let by = if consume(Modifiers::ALT, Key::ArrowUp) {
+            Some(-1)
+        } else if consume(Modifiers::ALT, Key::ArrowDown) {
+            Some(1)
+        } else {
+            None
+        };
+        if let Some(by) = by
+            && self.in_collection().is_some()
+            && let Some(clip) = self.selected_clip(clips)
+        {
+            events.push(ClipEvent::MoveInCollection { id: clip.id, by });
+        }
         if consume(Modifiers::NONE, Key::ArrowDown) {
             self.move_selection(1, clips);
         }
@@ -400,16 +435,11 @@ impl Popup {
         } else if consume(Modifiers::NONE, Key::Tab) {
             self.filter = self.filter.step(1, &filters);
         }
-        // In a collection: move rows, and paste in order.
-        if self.in_collection().is_some()
-            && let Some(clip) = self.selected_clip(clips)
+        // On any collection's row: paste in order from it.
+        if let Some(clip) = self.selected_clip(clips)
+            && clip.collection.is_some()
         {
             let id = clip.id;
-            if consume(Modifiers::ALT, Key::ArrowUp) {
-                events.push(ClipEvent::MoveInCollection { id, by: -1 });
-            } else if consume(Modifiers::ALT, Key::ArrowDown) {
-                events.push(ClipEvent::MoveInCollection { id, by: 1 });
-            }
             if consume(Modifiers::CTRL, Key::Enter) {
                 events.push(ClipEvent::StartQueue { from: id });
                 return;
@@ -430,8 +460,9 @@ impl Popup {
                 events.push(ClipEvent::Paste { id: clip.id, plain: false });
             }
         }
+        // Collection rows can't be pinned.
         if consume(Modifiers::CTRL, Key::P)
-            && let Some(clip) = self.selected_clip(clips)
+            && let Some(clip) = self.selected_clip(clips).filter(|c| c.collection.is_none())
         {
             events.push(ClipEvent::SetPinned(clip.id, !clip.pinned));
         }
@@ -1017,8 +1048,10 @@ impl Popup {
             ui.spacing_mut().item_spacing.x = 5.0;
             let hints: &[(&str, &str)] = if self.editing.is_some() {
                 &[("Ctrl S", "Save"), ("Esc", "Cancel")]
-            } else if clip.collection.is_some() {
+            } else if self.in_collection().is_some() {
                 &[("Alt ↑ ↓", "Move row"), ("Tab", "Next filter"), ("Esc", "Close")]
+            } else if clip.collection.is_some() {
+                &[("Ctrl Enter", "Paste in order"), ("Tab", "Next filter"), ("Esc", "Close")]
             } else {
                 &[("Ctrl E", "Edit"), ("Ctrl 1–9", "Paste row"), ("Tab", "Next filter"), ("Esc", "Close")]
             };
@@ -1207,21 +1240,89 @@ mod tests {
         assert_eq!(short_age(3 * 86_400_000, 0), "3d");
     }
 
-    #[test]
-    fn collections_stay_out_of_the_history_and_editing_text_follows_the_selection() {
+    /// The history, then a collection's two rows (positions 0 and 1).
+    fn with_collection() -> Vec<Clip> {
         let mut clips = vec![clip(1, "invoice 1042", false), clip(2, "other", false)];
-        clips.push(Clip { collection: Some(9), position: 0, kind: Kind::Image, ..clip(3, "invoice 1042\tAcme", false) });
+        clips.push(Clip { collection: Some(9), position: 0, kind: Kind::Image, ..clip(10, "invoice 1042\tAcme", false) });
+        clips.push(Clip { collection: Some(9), position: 1, kind: Kind::Image, ..clip(11, "invoice 1043\tbolt", false) });
+        clips
+    }
+
+    fn ids(p: &Popup, clips: &[Clip]) -> Vec<i64> {
+        p.matches.iter().map(|i| clips[*i].id).collect()
+    }
+
+    /// Presses `key` with `mods` in the popup and returns what it asked for.
+    fn press(p: &mut Popup, clips: &[Clip], mods: Modifiers, key: Key) -> Vec<ClipEvent> {
+        let ctx = egui::Context::default();
+        let mut events = Vec::new();
+        let input = egui::RawInput { events: vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: mods }], ..Default::default() };
+        ctx.run_ui(input, |ui| p.keys(ui.ctx(), clips, &mut events)).textures_delta.clear();
+        events
+    }
+
+    #[test]
+    fn a_search_in_all_finds_rows_in_collections_after_the_history() {
+        let clips = with_collection();
         let mut p = Popup::new();
-        p.collections = vec![(9, "Invoices".into(), 1)];
+        p.collections = vec![(9, "Invoices".into(), 2)];
+        p.rematch(&clips, 1, false);
+        assert_eq!(ids(&p, &clips), [1, 2], "with nothing typed, All lists the history only");
         p.query = "invoice".into();
         p.rematch(&clips, 1, false);
-        assert_eq!(p.matches, [0], "a search in All doesn't list collection rows");
+        assert_eq!(ids(&p, &clips), [1, 10, 11], "the history's matches, then the collections'");
+        let lines: Vec<Item> = p.items.iter().map(|(i, _, _)| *i).collect();
+        assert_eq!(lines, [Item::Row(0), Item::Header(IN_COLLECTIONS), Item::Row(1), Item::Row(2)], "under a heading of their own");
+        assert_eq!(p.selected_clip(&clips).map(|c| c.id), Some(1), "it starts at the first match");
+        p.query = "bolt".into();
+        p.rematch(&clips, 1, false);
+        assert_eq!(ids(&p, &clips), [11], "a row is found when the history has no match");
+        let lines: Vec<Item> = p.items.iter().map(|(i, _, _)| *i).collect();
+        assert_eq!(lines, [Item::Header(IN_COLLECTIONS), Item::Row(0)]);
+        assert_eq!(p.selected_clip(&clips).map(|c| c.id), Some(11));
+
+        assert!(press(&mut p, &clips, Modifiers::CTRL, Key::P).is_empty(), "a row found in All can't be pinned");
+        assert!(press(&mut p, &clips, Modifiers::ALT, Key::ArrowUp).is_empty(), "nor moved: its neighbours aren't listed");
+        assert_eq!(p.selected_clip(&clips).map(|c| c.id), Some(11), "and Alt+Up does nothing");
+        assert!(matches!(press(&mut p, &clips, Modifiers::CTRL, Key::Enter).as_slice(), [ClipEvent::StartQueue { from: 11 }]), "but it pastes in order");
+        assert!(matches!(press(&mut p, &clips, Modifiers::NONE, Key::Enter).as_slice(), [ClipEvent::Paste { id: 11, plain: false }]), "and pastes");
+        assert!(matches!(press(&mut p, &clips, Modifiers::SHIFT, Key::Delete).as_slice(), [ClipEvent::Delete(11)]), "and can be deleted");
+
+        p.query = "invoice".into();
+        p.filter = Filter::Text;
+        p.rematch(&clips, 1, false);
+        assert_eq!(ids(&p, &clips), [1], "the other filters search the history only");
+        p.filter = Filter::All;
+        p.query = "type:image".into();
+        p.rematch(&clips, 1, false);
+        assert_eq!(ids(&p, &clips), Vec::<i64>::new(), "a filter typed without words lists the history only");
+        p.query = "invoice".into();
         p.filter = Filter::Collection(9);
         p.rematch(&clips, 1, false);
-        assert_eq!(p.matches, [2]);
+        assert_eq!(ids(&p, &clips), [10, 11], "in a collection, a search looks only there");
+        assert!(p.items.iter().all(|(i, _, _)| matches!(i, Item::Row(_))), "with no heading");
+        assert!(matches!(press(&mut p, &clips, Modifiers::ALT, Key::ArrowDown).as_slice(), [ClipEvent::MoveInCollection { id: 10, by: 1 }]), "rows move in a collection");
+        assert_eq!(p.selected_clip(&clips).map(|c| c.id), Some(10), "and Alt+Down doesn't move the selection too");
+        p.query.clear();
+        p.select(0, &clips);
+        p.filter = Filter::All;
+        p.rematch(&clips, 1, false);
+        assert!(matches!(press(&mut p, &clips, Modifiers::CTRL, Key::P).as_slice(), [ClipEvent::SetPinned(1, true)]), "a history clip still pins");
+        assert!(press(&mut p, &clips, Modifiers::CTRL, Key::Enter).is_empty(), "and doesn't paste in order");
+    }
+
+    #[test]
+    fn editing_text_follows_the_selection() {
+        let clips = with_collection();
+        let mut p = Popup::new();
+        p.collections = vec![(9, "Invoices".into(), 2)];
+        p.query = "invoice".into();
+        p.filter = Filter::Collection(9);
+        p.rematch(&clips, 1, false);
+        assert_eq!(p.matches, [2, 3]);
         let mut events = Vec::new();
         p.start_edit(&clips[2].clone(), &mut events);
-        assert!(matches!(events.as_slice(), [ClipEvent::EditImage(3)]), "an image opens in Cropmark");
+        assert!(matches!(events.as_slice(), [ClipEvent::EditImage(10)]), "an image opens in Cropmark");
         assert!(p.editing.is_none());
         events.clear();
         p.start_edit(&clips[0].clone(), &mut events);

@@ -34,7 +34,7 @@ Press **Ctrl+Alt+V** in any app. The history opens in the middle of the screen t
 
 Double-clicking a row pastes it. The history closes when you click elsewhere.
 
-**Table rows from Cropmark.** Cropmark's editor can split a screenshot of a table (Excel, a web page) into one image per row (**Split Rows** in its toolbar). The rows arrive here as a **collection**: a chip on its own row under the filters (collections never mix with the history). Choosing the chip lists its rows in table order, each titled by its text; right-clicking it offers **Paste in order** and **Delete**. Collections are kept until you delete them (there, or in Settings › Clipmark): clipping limits and Clear History leave them alone. With Settings › Cropmark › Split Rows › **Keep rows together as a collection** off, rows arrive in the history as ordinary clips instead.
+**Table rows from Cropmark.** Cropmark's editor can split a screenshot of a table (Excel, a web page) into one image per row (**Split Rows** in its toolbar). The rows arrive here as a **collection**: a chip on its own row under the filters. Choosing the chip lists its rows in table order, each titled by its text (a search there looks only in that collection); right-clicking it offers **Paste in order** and **Delete**. Collections are kept until you delete them (there, or in Settings › Clipmark): clipping limits and Clear History leave them alone. With Settings › Cropmark › Split Rows › **Keep rows together as a collection** off, rows arrive in the history as ordinary clips instead.
 
 | In a collection | Does |
 |---|---|
@@ -43,6 +43,8 @@ Double-clicking a row pastes it. The history closes when you click elsewhere.
 | Shift+Enter | Paste the row's text: its columns separated by tabs, so it lands in a spreadsheet's cells |
 | Alt+Up, Alt+Down | Move the row up or down (for pasting in a different order) |
 | Ctrl+Enter | **Paste in order** from this row: it's pasted now, and each time you press Ctrl+V in any app the next row is ready. A small panel at the bottom of the screen says which row is next; Esc (or its Stop) ends it, and so does the last row |
+
+The history never lists collection rows, but words typed in **All** find them too: after the history's matches, under an **In collections** heading, so a big table can't bury a recent copy. A row found this way can be pasted, edited, deleted, and pasted in order with Ctrl+Enter, but not pinned or moved. The other filters, and a filter typed without words (`type:image`), search the history only.
 
 While nothing is typed, clips are grouped under Pinned, Today, Yesterday and Earlier, and the newest unpinned clip is selected (pinned clips sit above it); a search lists them by how well they match. The Images filter and collections show thumbnails; the right pane shows the whole picture.
 
