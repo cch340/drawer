@@ -336,9 +336,7 @@ final class TypemarkController {
     private func paste(_ item: NSPasteboardItem) -> Bool {
         let pasteboard = NSPasteboard.general
         // A second snippet before the first was put back keeps the first one's copy.
-        let before = savedClipboard?.items ?? (pasteboard.pasteboardItems ?? []).map { item in
-            Dictionary(item.types.compactMap { type in item.data(forType: type).map { (type, $0) } }, uniquingKeysWith: { a, _ in a })
-        }
+        let before = savedClipboard?.items ?? Self.copyToPutBack(pasteboard)
         let text = savedClipboard.map(\.text) ?? pasteboard.string(forType: .string)
         item.setData(Data(), forType: ClipboardIO.ownMarker)
         item.setData(Data(), forType: .init("org.nspasteboard.TransientType"))
@@ -354,6 +352,18 @@ final class TypemarkController {
             self?.restoreClipboard()
         }
         return true
+    }
+
+    /// What's on `pasteboard`, in every type, to put back after a paste. Nothing when an app
+    /// marked it private: a password manager wipes what it copied after a while, but only if the
+    /// clipboard hasn't changed since, so a password put back would stay there for good.
+    static func copyToPutBack(_ pasteboard: NSPasteboard) -> [[NSPasteboard.PasteboardType: Data]] {
+        let items = pasteboard.pasteboardItems ?? []
+        let types = Set((pasteboard.types ?? []) + items.flatMap(\.types))
+        guard types.isDisjoint(with: ClipboardIO.privateMarkers) else { return [] }
+        return items.map { item in
+            Dictionary(item.types.compactMap { type in item.data(forType: type).map { (type, $0) } }, uniquingKeysWith: { a, _ in a })
+        }
     }
 
     private func restoreClipboard() {

@@ -29,6 +29,7 @@ enum TypemarkChecks {
         library()
         importing()
         simulation()
+        puttingBack()
         print("RESULT: \(failures == 0 ? "all \(count) checks pass" : "\(failures) of \(count) checks fail")")
         return failures == 0
     }
@@ -294,6 +295,21 @@ enum TypemarkChecks {
             check(false, "CSV: \(error)")
         }
         check((try? SnippetImport.csv("only one column")) == nil, "one column")
+    }
+
+    /// On a pasteboard of its own, never the real clipboard.
+    private static func puttingBack() {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        func copy(_ marker: NSPasteboard.PasteboardType?) -> [[NSPasteboard.PasteboardType: Data]] {
+            // The older call: one of the markers isn't a name an NSPasteboardItem takes.
+            board.declareTypes([.string] + (marker.map { [$0] } ?? []), owner: nil)
+            board.setString("text", forType: .string)
+            if let marker { board.setData(Data(), forType: marker) }
+            return TypemarkController.copyToPutBack(board)
+        }
+        eq(copy(nil).first?[.string], Data("text".utf8), "an ordinary copy is put back")
+        for marker in ClipboardIO.privateMarkers { check(copy(marker).isEmpty, "a copy marked \(marker.rawValue) isn't") }
     }
 
     private static func simulation() {

@@ -49,7 +49,7 @@ The snippets are in `~/Library/Application Support/Drawer/Typemark/snippets.json
 3. Delete the abbreviation with Backspace, then type the text (Unicode events, no keyboard layout involved), or **paste** it when it has line breaks or tabs, is over 200 characters, or is formatted.
 4. Send the held key, and move back to `{cursor}`. After a paste this waits 150 ms: web-based apps take ⌘V from the menu, so a Return right behind it could be read first.
 
-A paste carries `ClipboardIO.ownMarker` (Clipmark skips it) and `org.nspasteboard.TransientType` (other clipboard managers do). What was on the clipboard, in every type, is put back 0.6 s later unless something new was copied.
+A paste carries `ClipboardIO.ownMarker` (Clipmark skips it) and `org.nspasteboard.TransientType` (other clipboard managers do). What was on the clipboard, in every type, is put back 0.6 s later unless something new was copied. A copy marked private (`ClipboardIO.privateMarkers`) isn't put back, and the clipboard is left empty: password managers wipe what they copied only while the clipboard hasn't changed, so a password put back would stay.
 
 Every posted event carries `ClipmarkController.ownEventMark`, so neither the watcher nor paste in order takes it for the person's typing.
 
