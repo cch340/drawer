@@ -16,6 +16,7 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 |---|---|---|
 | Typemark puts a copied password back on the clipboard after pasting a snippet, without its "private" mark, so the password manager may not clear it and other clipboard managers may keep it | Windows | [windows-todo.md](windows-todo.md), 2 |
 | Clipmark: a search from All finds rows in collections | Windows | [windows-todo.md](windows-todo.md), 1 |
+| The tray menu has a submenu with an icon for each tool | Windows | [windows-todo.md](windows-todo.md), 3 |
 
 Ideas for new tools are in [backlog.md](backlog.md).
 
@@ -28,6 +29,7 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | Feature | Mac | Windows | Notes |
 |---|---|---|---|
 | One app, one icon, one Settings window, tools switched on and off | Yes | Yes | Same |
+| Menu with a submenu and icon for each tool | Yes | **No** | To do: Windows lists every tool's items in one long menu |
 | Appearance: light, dark, accent color | Yes | Yes | Same |
 | Open at login | Yes | Yes | Same |
 | Shortcuts you can record, with clash warnings | Yes | Yes | Tilemark's are in its own tab on the Mac |
@@ -83,6 +85,7 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
+| 2026-12-21 | Mac | The menu bar menu has a submenu with an icon for each tool, so it stays short | **To do on Windows** |
 | 2026-12-21 | Mac | Tilemark: move and resize windows with shortcuts | Not needed: Windows has Snap |
 | 2026-12-21 | Mac | Typemark, without suggestions and pictures (PR #15) | Windows had it first |
 | 2026-12-21 | Mac | Typemark leaves the clipboard empty rather than putting back a private copy (PR #15) | **To do on Windows** |

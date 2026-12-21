@@ -31,6 +31,7 @@ import ImageIO
 ///   Drawer --debug-snippets [--select ";reply"] [--quit-after 6]   (the Snippets window over the example snippets)
 ///   Drawer --debug-form ";reply" [--quit-after 6]   (the fill-in form)
 ///   Drawer --debug-search [--quit-after 6]   (the snippet search)
+///   Drawer --debug-menu [cropmark,tilemark]   (the menu bar menu as text, with those tools on, or all; opens nothing)
 ///   Drawer --debug-tilemark-checks         (Tilemark's logic: layouts, cycling, displays, restore; moves nothing)
 ///   Drawer --debug-tilemark-live           (moves a window of its own, in a second process, through Accessibility)
 ///
@@ -73,6 +74,12 @@ enum DebugHarness {
 
         if flag == "--debug-typemark-checks" {
             exit(TypemarkChecks.run() ? 0 : 1)
+        }
+        if flag == "--debug-menu" {
+            let names = argument(flag).map { $0.split(separator: ",").map(String.init) }
+            let tools = names.map { $0.compactMap(DrawerTool.init(rawValue:)) } ?? DrawerTool.allCases
+            print(AppDelegate().menuOutline(tools))
+            exit(0)
         }
         if flag == "--debug-tilemark-checks" {
             exit(TilemarkChecks.run() ? 0 : 1)

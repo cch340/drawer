@@ -1,6 +1,6 @@
 # Windows to-do: catch up with the Mac (December 2026)
 
-These shipped on the Mac (pull requests #13 and #15) and still need to be built in the Windows app. Run this in a Claude Code session on a Windows PC, from the repo root, on a fresh branch off `main`. Read `CLAUDE.md` first, then `docs/modules/clipmark.md`.
+These shipped on the Mac (pull requests #13 and #15, and the menu after them) and still need to be built in the Windows app. Run this in a Claude Code session on a Windows PC, from the repo root, on a fresh branch off `main`. Read `CLAUDE.md` first, then `docs/modules/clipmark.md`.
 
 ## 1. A search from All finds rows in collections
 
@@ -41,6 +41,35 @@ These shipped on the Mac (pull requests #13 and #15) and still need to be built 
 **Tests:** a snapshot with each mark gives nothing to put back; an ordinary one gives its text.
 
 **Mac reference:** `copyToPutBack` in `macos/Sources/Drawer/Typemark/TypemarkController.swift`, and `puttingBack` in `TypemarkChecks.swift`.
+
+## 3. A submenu, with an icon, for each tool in the tray menu
+
+**Why:** with every tool on, the tray menu is one long list. On the Mac it's now short, and each tool's items are one step away.
+
+**What it should do:** the menu shows, in this order:
+
+```
+Cropmark      ▸
+Clipmark      ▸
+Typemark      ▸
+─────────────
+Settings…
+About Drawer
+Quit Drawer
+```
+
+- Each submenu holds the items that tool has today, in the same order, with their shortcuts, checkmarks and grayed-out items. Cropmark's keeps Delayed Capture as a submenu of its own.
+- A tool that's switched off has no submenu. With every tool off, there's no line above Settings….
+- No line at the end of a submenu.
+- Each tool, and Settings…, About Drawer and Quit Drawer, has an icon: the same glyphs as Settings' sidebar (`Page::glyph` in `windows/drawer/src/settings_window.rs`, Segoe Fluent Icons), and a power sign for Quit. They must be readable in Windows' light and dark menus, and sharp at 150% and 200% scaling.
+
+**Where:** `build_menu` in `windows/drawer/src/tray.rs`. For each tool that's on, make a `tray_icon::menu::Submenu` with the tool's name, let the tool fill it, and append it to the menu. The tools' `append_menu` functions (`src/app/tray.rs` and `src/app/mod.rs` in Cropmark, `src/tray.rs` and `src/app.rs` in Clipmark and Typemark) take a `&Menu`, so they need to take a `&Submenu` (or `&dyn IsMenu`, if its `append` is enough) instead. The calls for a tool that's off pass an empty menu so it forgets its old items: keep that. Item IDs and `TrayAction`s stay as they are. For the icons, muda (0.22, through `tray-icon`) has `Submenu::set_icon`, and `IconMenuItem` for plain items; both take RGBA pixels, so the glyphs have to be drawn to a bitmap first, in the menu's text color.
+
+**Check:** the tools' menu tests still pass with a `Submenu`, and one for `build_menu`'s order if it can be built without the tray icon. Then ask the user to click through the real menu: each tool's items work, a paused history or snippets shows its checkmark, and a capture started from a submenu doesn't have the menu in the picture.
+
+**Mac reference:** `makeMenu` and `makeMenu(for:)` in `macos/Sources/Drawer/AppDelegate.swift`.
+
+**Docs:** "The tray menu" in `windows/README.md`, and the tray menu line in `windows/tools/clipmark/README.md`.
 
 ## Not needed on Windows
 

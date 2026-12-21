@@ -256,25 +256,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         registerShortcuts(prefs.shortcuts, paused: prefs.isRecordingShortcut)
     }
 
-    private func makeMenu() -> NSMenu {
+    /// A submenu for each tool that's on, then Drawer's own items.
+    private func makeMenu(_ tools: [DrawerTool]? = nil) -> NSMenu {
         let menu = NSMenu()
         menu.delegate = self
-        let permissions = item("Permissions Needed…", #selector(openPermissions))
-        permissions.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
+        let permissions = item("Permissions Needed…", #selector(openPermissions), symbol: "exclamationmark.triangle.fill")
         permissionItems = [permissions, .separator()]
         permissionItems.forEach(menu.addItem)
         menuNeedsUpdate(menu)
         commandItems = [:]
-        let main = menu
-        func addCommand(_ id: CommandID, title: String? = nil, to menu: NSMenu? = nil) {
+
+        let tools = tools ?? DrawerTool.allCases.filter(prefs.isEnabled)
+        for tool in tools {
+            let toolItem = NSMenuItem(title: tool.title, action: nil, keyEquivalent: "")
+            toolItem.image = NSImage(systemSymbolName: tool.symbol, accessibilityDescription: nil)
+            toolItem.submenu = makeMenu(for: tool)
+            menu.addItem(toolItem)
+        }
+        if !tools.isEmpty { menu.addItem(.separator()) }
+
+        menu.addItem(item("Settings…", #selector(openSettings), key: ",", symbol: "gearshape"))
+        menu.addItem(item("About Drawer", #selector(openAbout), symbol: "info.circle"))
+        let quit = NSMenuItem(title: "Quit Drawer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        quit.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
+        menu.addItem(quit)
+        return menu
+    }
+
+    /// One tool's items. Its commands go in `commandItems`, for their shortcuts.
+    private func makeMenu(for tool: DrawerTool) -> NSMenu {
+        let menu = NSMenu()
+        func addCommand(_ id: CommandID, title: String? = nil) {
             let item = NSMenuItem(title: title ?? id.title, action: #selector(runCommand(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = id.rawValue
-            (menu ?? main).addItem(item)
+            menu.addItem(item)
             commandItems[id] = item
         }
 
-        if prefs.cropmarkEnabled {
+        switch tool {
+        case .cropmark:
             for id in CommandID.captures { addCommand(id) }
             let delayMenu = NSMenu()
             for (index, entry) in delayed.enumerated() {
@@ -288,43 +309,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             menu.addItem(delayItem)
             menu.addItem(.separator())
             menu.addItem(item("Close All Pins", #selector(closeAllPins)))
-            menu.addItem(.separator())
-        }
-
-        if prefs.clipmarkEnabled {
+        case .clipmark:
             addCommand(.clipboardHistory)
             menu.addItem(item("Pause Clipboard History", #selector(togglePause)))
             menu.addItem(item("Clear Clipboard History…", #selector(clearHistory)))
-            menu.addItem(.separator())
-        }
-
-        if prefs.typemarkEnabled {
+        case .typemark:
             addCommand(.searchSnippets, title: "Search Snippets…")
             menu.addItem(item("Edit Snippets…", #selector(editSnippets)))
             addCommand(.pauseSnippets)
-            menu.addItem(.separator())
-        }
-
-        if prefs.tilemarkEnabled {
-            let windowMenu = NSMenu()
+        case .tilemark:
             for group in TileAction.groups {
-                if windowMenu.numberOfItems > 0 { windowMenu.addItem(.separator()) }
+                if menu.numberOfItems > 0 { menu.addItem(.separator()) }
                 for tile in group {
                     guard let id = CommandID(rawValue: tile.rawValue) else { continue }
-                    addCommand(id, to: windowMenu)
+                    addCommand(id)
                     commandItems[id]?.image = TileIcon.image(tile)
                 }
             }
-            let windowItem = NSMenuItem(title: "Move Window", action: nil, keyEquivalent: "")
-            windowItem.submenu = windowMenu
-            menu.addItem(windowItem)
-            menu.addItem(.separator())
         }
-
-        menu.addItem(item("Settings…", #selector(openSettings), key: ","))
-        menu.addItem(item("About Drawer", #selector(openAbout)))
-        menu.addItem(NSMenuItem(title: "Quit Drawer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         return menu
+    }
+
+    /// For the harness: the menu as text, with these tools on.
+    func menuOutline(_ tools: [DrawerTool]) -> String {
+        func lines(_ menu: NSMenu, _ indent: String) -> [String] {
+            menu.items.filter { !$0.isHidden }.flatMap { item in
+                [indent + (item.isSeparatorItem ? "—" : item.title) + (item.image == nil ? "" : "  [icon]")] + (item.submenu.map { lines($0, indent + "    ") } ?? [])
+            }
+        }
+        return lines(makeMenu(tools), "").joined(separator: "\n")
     }
 
     /// Each time the menu opens: a permission can be given or taken away at any time.
@@ -337,9 +350,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         SettingsWindowController.shared.show(.general)
     }
 
-    private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
+    private func item(_ title: String, _ action: Selector, key: String = "", symbol: String? = nil) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
         item.target = self
+        item.image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
         return item
     }
 

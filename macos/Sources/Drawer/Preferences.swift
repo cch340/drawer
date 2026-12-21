@@ -15,6 +15,16 @@ enum DrawerTool: String, CaseIterable {
         }
     }
 
+    /// Its icon in Settings and the menu bar menu (an SF Symbol).
+    var symbol: String {
+        switch self {
+        case .cropmark: "camera.viewfinder"
+        case .clipmark: "list.clipboard"
+        case .typemark: "text.cursor"
+        case .tilemark: "rectangle.split.2x1"
+        }
+    }
+
     var summary: String {
         switch self {
         case .cropmark: "Screenshots: capture, mark up, measure and read your screen"
