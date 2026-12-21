@@ -1,8 +1,8 @@
 import AppKit
 import Combine
 
-/// Drawer: one menu bar app that runs Cropmark (screenshots), Clipmark (clipboard history) and
-/// Typemark (snippets), with one menu, one Settings window and one login item. Each tool can be
+/// Drawer: one menu bar app that runs Cropmark (screenshots), Clipmark (clipboard history),
+/// Typemark (snippets) and Tilemark (window layouts), with one menu, one Settings window and one login item. Each tool can be
 /// switched off.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate {
@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private var clipmark: ClipmarkController?
     private var clipmarkProblem: String?
     private let typemark = TypemarkController()
+    private let tilemark = TilemarkController()
     private let typeSettings = TypemarkSettings.shared
     private let prefs = Preferences.shared
     private let clipSettings = ClipmarkSettings.shared
@@ -104,6 +105,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 }
             }
             .store(in: &subscriptions)
+        prefs.$tilemarkEnabled.dropFirst()
+            .sink { [weak self] on in
+                MainActor.assumeIsolated {
+                    if on, !AXIsProcessTrusted() { TilemarkController.askForPermission() }
+                    self?.toolsChanged()
+                }
+            }
+            .store(in: &subscriptions)
         // Clipmark's settings take effect at once (a smaller limit prunes, the capture setting applies).
         clipSettings.objectWillChange
             .sink { [weak self] _ in
@@ -155,6 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         case .clipboardHistory: showClipboardHistory()
         case .searchSnippets: typemark.toggleSearch()
         case .pauseSnippets: typeSettings.paused.toggle()
+        default: if let tile = id.tile { tilemark.run(tile) }
         }
     }
 
@@ -255,11 +265,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         permissionItems.forEach(menu.addItem)
         menuNeedsUpdate(menu)
         commandItems = [:]
-        func addCommand(_ id: CommandID, title: String? = nil) {
+        let main = menu
+        func addCommand(_ id: CommandID, title: String? = nil, to menu: NSMenu? = nil) {
             let item = NSMenuItem(title: title ?? id.title, action: #selector(runCommand(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = id.rawValue
-            menu.addItem(item)
+            (menu ?? main).addItem(item)
             commandItems[id] = item
         }
 
@@ -291,6 +302,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             addCommand(.searchSnippets, title: "Search Snippets…")
             menu.addItem(item("Edit Snippets…", #selector(editSnippets)))
             addCommand(.pauseSnippets)
+            menu.addItem(.separator())
+        }
+
+        if prefs.tilemarkEnabled {
+            let windowMenu = NSMenu()
+            for group in TileAction.groups {
+                if windowMenu.numberOfItems > 0 { windowMenu.addItem(.separator()) }
+                for tile in group {
+                    guard let id = CommandID(rawValue: tile.rawValue) else { continue }
+                    addCommand(id, to: windowMenu)
+                    commandItems[id]?.image = TileIcon.image(tile)
+                }
+            }
+            let windowItem = NSMenuItem(title: "Move Window", action: nil, keyEquivalent: "")
+            windowItem.submenu = windowMenu
+            menu.addItem(windowItem)
             menu.addItem(.separator())
         }
 

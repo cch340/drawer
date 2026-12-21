@@ -70,13 +70,15 @@ swift build
 | `--debug-keys` | Shortcut names, menu keys and macOS clash detection |
 | `--debug-editor img.png [--scale 1] [--zoom 200] [--for-clip] [--width 500]` | The editor. `--for-clip` opens it in clip mode, with Update Clip (which only prints `UPDATED CLIP`). `--width` makes the window too narrow and prints the width it needs and has after widening |
 | `--debug-pin img.png`, `--debug-overlay img.png` | A pin; the selection overlay over an image |
-| `--debug-settings 0-6`, `--debug-toast` | A Settings tab; a sample toast |
+| `--debug-settings 0-7`, `--debug-toast` | A Settings tab; a sample toast |
 | `--debug-clipmark-checks` | Clipmark's checks (store, search, model, clipboard rules), ported from the Windows tests; prints PASS/FAIL per check and a total |
 | `--debug-read` | What Clipmark would keep from the clipboard as it is now. Reads only, and prints types and decisions, never content |
 | `--debug-popup [--query text] [--filter images] [--edit] [--show-in-captures]` | Clipmark's history over sample clips in an in-memory store (never the real history). `--filter` also takes the start of a collection's name; `--edit` starts with the selected clip being edited. It takes the keyboard while it's open, and closes when another window (or another harness popup) does. It's hidden from captures unless `--show-in-captures` is given |
 | `--debug-typemark-checks` | Typemark's checks (matching, variables, formatting, import, the file), mostly ported from the Windows tests |
 | `--debug-expand "text" [--immediately]` | The text as it would read over the example snippets. Types nothing |
 | `--debug-snippets [--select ";reply"]`, `--debug-form ";reply"`, `--debug-search` | Typemark's windows over the example snippets. None watches the keyboard, types or saves |
+| `--debug-tilemark-checks` | Tilemark's checks (layouts, sizes, displays, restore) on made-up displays. Moves nothing |
+| `--debug-tilemark-live` | Moves two windows of its own, opened by a second harness process, through Accessibility. Touches no other window |
 | `--debug-queue` | The paste-in-order panel over the sample collection (never pastes or watches keys) |
 | `--debug-split-checks` | Split Rows' checks, ported from the Windows tests, plus the real OCR on a drawn table |
 | `--debug-split-rows [img.png] [--out folder]` | The cuts, columns and each row's text Split Rows finds (the sample table when no image); `--out` writes the row pictures |

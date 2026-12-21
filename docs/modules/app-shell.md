@@ -2,7 +2,7 @@
 
 **Files:** `App.swift`, `AppDelegate.swift`, `HotKeys.swift`, `DockPresence.swift`
 
-Drawer's shell: starts the app, makes sure only one copy runs, owns the menu bar icon and its menu, switches tools on and off, registers the global shortcuts, answers `cropmark://` links, and decides when Drawer shows in the Dock. The tools hang off it: Cropmark through `CaptureController`, Clipmark through `ClipmarkController` (see [Clipmark](clipmark.md)), Typemark through `TypemarkController` (see [Typemark](typemark.md)).
+Drawer's shell: starts the app, makes sure only one copy runs, owns the menu bar icon and its menu, switches tools on and off, registers the global shortcuts, answers `cropmark://` links, and decides when Drawer shows in the Dock. The tools hang off it: Cropmark through `CaptureController`, Clipmark through `ClipmarkController` (see [Clipmark](clipmark.md)), Typemark through `TypemarkController` (see [Typemark](typemark.md)), Tilemark through `TilemarkController` (see [Tilemark](tilemark.md)).
 
 ## Start-up
 
@@ -20,20 +20,22 @@ Drawer's shell: starts the app, makes sure only one copy runs, owns the menu bar
    - `$isRecordingShortcut`: unregisters everything while the Settings window is listening for keys, so the combination being recorded isn't swallowed by the old shortcut.
    - `$cropmarkEnabled`, `$clipmarkEnabled`: rebuilds the menu and shortcuts (a tool that's off has neither), and switches Clipmark's watching on or off.
    - `$typemarkEnabled`: the same for Typemark, asking for Accessibility when it's switched on, and offering Clipmark's Snippet button only while it's on.
+   - `$tilemarkEnabled`: rebuilds the menu and shortcuts, asking for Accessibility when it's switched on.
    - `ClipmarkSettings.objectWillChange`: `ClipmarkController.applySettings()` (a smaller limit prunes at once; hide-from-captures applies to an open popup).
 
 ## Tools
 
-`DrawerTool` (`Preferences.swift`) lists the tools: `cropmark`, `clipmark` and `typemark`, with a title and summary for Settings › General. `Preferences.cropmarkEnabled`/`clipmarkEnabled`/`typemarkEnabled` say which are on, and every `CommandID` has a `tool`. The menu starts with **Permissions Needed…** (opens Settings › General) while a permission that a tool in use needs is missing (`Permission.anyMissing`, read each time the menu opens). The rest is built from what's on:
+`DrawerTool` (`Preferences.swift`) lists the tools: `cropmark`, `clipmark`, `typemark` and `tilemark`, with a title and summary for Settings › General. `Preferences.cropmarkEnabled`/`clipmarkEnabled`/`typemarkEnabled`/`tilemarkEnabled` say which are on, and every `CommandID` has a `tool`. The menu starts with **Permissions Needed…** (opens Settings › General) while a permission that a tool in use needs is missing (`Permission.anyMissing`, read each time the menu opens). The rest is built from what's on:
 
 - Cropmark: the six captures, Delayed Capture, Close All Pins.
 - Clipmark: Show Clipboard History, Pause Clipboard History (checked while paused), Clear Clipboard History… (asks first; keeps pins).
 - Typemark: Search Snippets…, Edit Snippets…, Pause Snippets (checked while paused).
+- Tilemark: a Move Window submenu with every layout.
 - Always: Settings…, About Drawer, Quit Drawer.
 
 ## Commands
 
-The six capture actions, Clipmark's `clipboardHistory` and Typemark's `searchSnippets` and `pauseSnippets` are `CommandID` cases (defined in `Preferences.swift`; `CommandID.captures` is the six). `clipboardHistory` toggles the popup. Every way of starting a capture ends in `AppDelegate.run(_:fromMenu:)` → `CaptureController.start(_:delay:countdown:)`.
+The six capture actions, Clipmark's `clipboardHistory`, Typemark's `searchSnippets` and `pauseSnippets`, and Tilemark's layouts (`CommandID.tile`) are `CommandID` cases (defined in `Preferences.swift`; `CommandID.captures` is the six). `clipboardHistory` toggles the popup. Every way of starting a capture ends in `AppDelegate.run(_:fromMenu:)` → `CaptureController.start(_:delay:countdown:)`.
 
 | Trigger | Where |
 |---|---|

@@ -4,13 +4,14 @@ import ServiceManagement
 
 /// Drawer's tools. Each can be switched off in Settings › General.
 enum DrawerTool: String, CaseIterable {
-    case cropmark, clipmark, typemark
+    case cropmark, clipmark, typemark, tilemark
 
     var title: String {
         switch self {
         case .cropmark: "Cropmark"
         case .clipmark: "Clipmark"
         case .typemark: "Typemark"
+        case .tilemark: "Tilemark"
         }
     }
 
@@ -19,22 +20,33 @@ enum DrawerTool: String, CaseIterable {
         case .cropmark: "Screenshots: capture, mark up, measure and read your screen"
         case .clipmark: "Clipboard history: keeps what you copy, pastes it back"
         case .typemark: "Snippets: type an abbreviation in any app, get its text"
+        case .tilemark: "Windows: halves, thirds, maximize, next display, with a shortcut"
         }
     }
 }
 
-/// The commands that can have a global shortcut: Cropmark's captures, Clipmark's history and
-/// Typemark's search and pause.
+/// The commands that can have a global shortcut: Cropmark's captures, Clipmark's history,
+/// Typemark's search and pause, and Tilemark's layouts.
 enum CommandID: String, CaseIterable, Codable {
     case area, fullScreen, text, scrolling, fullPage, lastArea
     case clipboardHistory
     case searchSnippets, pauseSnippets
+    // Tilemark's: `TileAction` has the same names, and their titles and shortcuts.
+    case leftHalf, rightHalf, topHalf, bottomHalf
+    case topLeft, topRight, bottomLeft, bottomRight
+    case firstThird, centerThird, lastThird, firstTwoThirds, lastTwoThirds
+    case maximize, almostMaximize, center, restore
+    case nextDisplay, previousDisplay
+
+    /// What it does with the window in front, for Tilemark's commands.
+    var tile: TileAction? { TileAction(rawValue: rawValue) }
 
     var tool: DrawerTool {
         switch self {
         case .area, .fullScreen, .text, .scrolling, .fullPage, .lastArea: .cropmark
         case .clipboardHistory: .clipmark
         case .searchSnippets, .pauseSnippets: .typemark
+        default: .tilemark
         }
     }
 
@@ -52,6 +64,7 @@ enum CommandID: String, CaseIterable, Codable {
         case .lastArea: "Capture Last Area"
         case .searchSnippets: "Search Snippets"
         case .pauseSnippets: "Pause Snippets"
+        default: tile?.title ?? rawValue
         }
     }
 
@@ -68,6 +81,7 @@ enum CommandID: String, CaseIterable, Codable {
         // ⌃⌥V, as Ctrl+Alt+V on Windows. ⇧⌘V and ⌥⌘V are left alone: apps use them for pasting.
         case .clipboardHistory: Shortcut(keyCode: kVK_ANSI_V, carbonModifiers: controlKey | optionKey)
         case .searchSnippets, .pauseSnippets: nil
+        default: tile?.defaultShortcut
         }
     }
 }
@@ -79,8 +93,10 @@ struct Shortcut: Codable, Equatable {
     var keyCode: Int
     var carbonModifiers: Int
 
-    /// The unshifted key as a menu key equivalent ("4", "a"); empty for keys menus can't show.
+    /// The unshifted key as a menu key equivalent ("4", "a", or the character menus use for an
+    /// arrow or Return); empty for keys menus can't show.
     var key: String {
+        if let special = Self.menuKeys[keyCode] { return special }
         guard Self.specialKeyNames[keyCode] == nil else { return "" }
         return KeyboardLayout.character(for: keyCode)?.lowercased() ?? ""
     }
@@ -144,6 +160,10 @@ struct Shortcut: Codable, Equatable {
 
     private static let functionKeys: Set<Int> = [kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8,
                                                  kVK_F9, kVK_F10, kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15]
+    private static let menuKeys: [Int: String] = [
+        kVK_Return: "\r", kVK_Delete: "\u{8}", kVK_Tab: "\t", kVK_Space: " ",
+        kVK_LeftArrow: "\u{F702}", kVK_RightArrow: "\u{F703}", kVK_UpArrow: "\u{F700}", kVK_DownArrow: "\u{F701}",
+    ]
     private static let specialKeyNames: [Int: String] = [
         kVK_F1: "F1", kVK_F2: "F2", kVK_F3: "F3", kVK_F4: "F4", kVK_F5: "F5", kVK_F6: "F6",
         kVK_F7: "F7", kVK_F8: "F8", kVK_F9: "F9", kVK_F10: "F10", kVK_F11: "F11", kVK_F12: "F12",
@@ -274,12 +294,22 @@ final class Preferences: ObservableObject {
     @Published var typemarkEnabled: Bool {
         didSet { defaults.set(typemarkEnabled, forKey: "typemarkEnabled") }
     }
+    /// Off until it's switched on: macOS tiles windows too, and another window manager may have
+    /// the same shortcuts.
+    @Published var tilemarkEnabled: Bool {
+        didSet { defaults.set(tilemarkEnabled, forKey: "tilemarkEnabled") }
+    }
+    /// Pressing a half again makes it two thirds, then one third.
+    @Published var tilemarkCycles: Bool {
+        didSet { defaults.set(tilemarkCycles, forKey: "tilemark.cycles") }
+    }
 
     func isEnabled(_ tool: DrawerTool) -> Bool {
         switch tool {
         case .cropmark: cropmarkEnabled
         case .clipmark: clipmarkEnabled
         case .typemark: typemarkEnabled
+        case .tilemark: tilemarkEnabled
         }
     }
     /// A command with no entry has no shortcut.
@@ -306,6 +336,8 @@ final class Preferences: ObservableObject {
         cropmarkEnabled = defaults.object(forKey: "cropmarkEnabled") as? Bool ?? true
         clipmarkEnabled = defaults.object(forKey: "clipmarkEnabled") as? Bool ?? true
         typemarkEnabled = defaults.bool(forKey: "typemarkEnabled")
+        tilemarkEnabled = defaults.bool(forKey: "tilemarkEnabled")
+        tilemarkCycles = defaults.object(forKey: "tilemark.cycles") as? Bool ?? true
 
         if let data = defaults.data(forKey: "shortcuts"),
            let stored = try? JSONDecoder().decode([String: Shortcut].self, from: data) {

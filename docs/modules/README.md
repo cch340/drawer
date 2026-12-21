@@ -1,8 +1,8 @@
 # Mac module docs
 
-How each part of the Mac app, Drawer, works, for people changing the code. The [README](../../README.md) covers using the app.
+How each part of the Mac app, Drawer, works, for people changing the code. The [README](../../README.md) covers using the app, and [platforms.md](../platforms.md) what the Mac and Windows apps each have.
 
-All Swift code is one target, `macos/Sources/Drawer`. The shell and shared code are at its top level; Cropmark's files are in `Cropmark/`, Clipmark's in `Clipmark/` and Typemark's in `Typemark/`. The "modules" here are groups of files that work together.
+All Swift code is one target, `macos/Sources/Drawer`. The shell and shared code are at its top level; Cropmark's files are in `Cropmark/`, Clipmark's in `Clipmark/`, Typemark's in `Typemark/` and Tilemark's in `Tilemark/`. The "modules" here are groups of files that work together.
 
 | Module | Files | Read it before changing… |
 |---|---|---|
@@ -14,6 +14,7 @@ All Swift code is one target, `macos/Sources/Drawer`. The shell and shared code 
 | [Scrolling capture](scrolling-capture.md) | `ScrollingCapture.swift`, `ScrollStitcher.swift`, `FullPageCapture.swift` | long screenshots, the stitching algorithm, and full page capture (Cropmark scrolls) |
 | [Clipmark](clipmark.md) | `Clipmark/*.swift` | the clipboard history: watching, the encrypted store, search, the popup, pasting, collections, paste in order |
 | [Typemark](typemark.md) | `Typemark/*.swift` | snippets: watching the keyboard, matching, variables, expanding, the Snippets window |
+| [Tilemark](tilemark.md) | `Tilemark/*.swift` | window layouts: where windows go, moving them, next display, restore |
 | [Settings and shortcuts](settings-and-shortcuts.md) | `Preferences.swift`, `SettingsWindow.swift` | stored settings, the Settings window, recording shortcuts |
 | [Shared UI](shared-ui.md) | `Brand.swift`, `Toast.swift`, `PinWindow.swift`, `ImageExport.swift`, `Permission.swift` | the look, pop-up messages, macOS permissions, pinned screenshots, PNG and clipboard output |
 | [Logi Options+ plugin](logi-plugin.md) | `integrations/CropmarkPlugin/` | the C# plugin that adds Cropmark actions to Logi Options+ |
