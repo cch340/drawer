@@ -1,0 +1,49 @@
+# Windows to-do: catch up with the Mac (December 2026)
+
+This shipped on the Mac in pull request #13 and still needs to be built in the Windows app. Run this in a Claude Code session on a Windows PC, from the repo root, on a fresh branch off `main`. Read `CLAUDE.md` first, then `docs/modules/clipmark.md`.
+
+## 1. A search from All finds rows in collections
+
+**Why:** All should mean all. Today a search from All on Windows finds only the history, so a value that's in a collection can't be found without opening each collection.
+
+**What it should do:**
+
+- With nothing typed, All still lists only the history. Collection rows never show there.
+- When words are typed in All, the history's matches come first, by how well they match. Matching rows from every collection follow, also by how well they match, under one heading: **In collections**. (After, so a big table can't bury a recent copy.)
+- The heading also shows when only collection rows match.
+- A filter typed without words (`type:image`) lists the history only.
+- The other filters (Text, Images, Files, Links, Pinned) search the history only. With a collection open, a search still looks only in that collection.
+- The selection starts at the first match in the list.
+- A row found this way can be pasted, edited, deleted, and pasted in order with Ctrl+Enter. It can't be pinned, and Alt+Up/Alt+Down do nothing, because its neighbours aren't listed.
+
+**Where:** all in `windows/tools/clipmark/src/popup.rs`.
+
+- `rematch`: `matches.retain(|i| clips[*i].collection == only)` drops the rows. For `Filter::All` with a non-empty `Query::words`, add the rows after the history's matches.
+- `lay_out`: a search has no headings today. Add `Item::Header("In collections")` before the first collection row, when not in a collection. Check that scrolling to the selection still works, since it looks for a heading above the row.
+- `keys`: Ctrl+Enter is allowed only inside a collection (`in_collection()`); go by the selected clip's `collection` instead. Keep Alt+Up/Down as they are. Ctrl+P must skip collection rows.
+- `footer`: show the "Move row" hint only inside a collection, not for every collection row.
+- The comments at the top of the file and in `rematch` say collections never mix with the history: update them.
+
+**Tests:** `collections_stay_out_of_the_history_and_editing_text_follows_the_selection` expects a search in All *not* to list collection rows. Change it, and cover each rule above.
+
+**Mac reference:** `rematch`, `lines` and `key(_:_:)` in `macos/Sources/Drawer/Clipmark/ClipmarkPopup.swift`, and the checks from "a search in All finds rows in collections" in `ClipmarkChecks.swift`.
+
+**Docs:** update `windows/tools/clipmark/README.md` ("collections never mix with the history"), and remove the note in `docs/modules/clipmark.md` that Windows doesn't do this yet.
+
+## Not needed on Windows
+
+Settings › General › Permissions is for the Mac only. Windows needs no permission to paste into another app or to capture the screen.
+
+## How to check
+
+From `windows/`:
+
+```sh
+cargo test --workspace --lib
+cargo clippy --workspace --all-targets -- -D warnings
+cargo run -p drawer -- --debug-popup --show-in-captures   # sample clips and a collection: grab it and look
+```
+
+Don't run the real app or send key presses in an unattended session (see "Harness rules" in `CLAUDE.md`). Ask the user to try it in the real app: search from All for a value that's in a collection, then Enter and Ctrl+Enter on the row it finds.
+
+Then commit on the branch, push, and open a pull request against `main` (merge only if the user says so). Delete this file in that pull request.
