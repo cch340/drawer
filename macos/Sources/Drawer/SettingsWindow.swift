@@ -55,11 +55,53 @@ final class SettingsWindowController: NSWindowController {
 
 private let formWidth: CGFloat = 480
 
+/// Each permission, what it's for, and whether Drawer has it. Read again whenever Drawer or the
+/// window comes to the front, such as on the way back from System Settings.
+private struct PermissionsSection: View {
+    @State private var granted: [Permission: Bool] = Self.read()
+
+    private static func read() -> [Permission: Bool] {
+        Dictionary(uniqueKeysWithValues: Permission.allCases.map { ($0, $0.granted) })
+    }
+
+    var body: some View {
+        Section {
+            ForEach(Permission.allCases, id: \.self) { permission in
+                LabeledContent {
+                    if granted[permission] == true {
+                        Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    } else {
+                        Button("Turn On…") { permission.openSystemSettings() }
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(permission.title)
+                        Text(permission.uses).font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        } header: {
+            Text("Permissions")
+        } footer: {
+            if granted.values.contains(false) {
+                Text("Turn on Drawer in the list that opens. Screen Recording may need Drawer to be quit and reopened. If Drawer is already on there, remove it (and any Cropmark) with the − button, then click Turn On… again.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .onAppear { granted = Self.read() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in granted = Self.read() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in granted = Self.read() }
+    }
+}
+
 private struct GeneralSettings: View {
     @ObservedObject private var prefs = Preferences.shared
 
     var body: some View {
         Form {
+            PermissionsSection()
             Section {
                 Toggle("Open Drawer when you log in", isOn: Binding(
                     get: { prefs.launchAtLogin },
@@ -266,14 +308,6 @@ private struct ClipmarkSettingsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Hide from screenshots and screen sharing")
                         Text("The history can show anything you've copied. People watching your screen see nothing where it is.")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-                }
-                .tint(Brand.accent)
-                Toggle(isOn: $settings.pasteDirectly) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Paste directly")
-                        Text("Choosing a clip pastes it into the app you were in, which needs Accessibility permission. Off, it's only copied and you press ⌘V.")
                             .font(.callout).foregroundStyle(.secondary)
                     }
                 }

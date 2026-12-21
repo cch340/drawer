@@ -23,7 +23,7 @@ Drawer's shell: starts the app, makes sure only one copy runs, owns the menu bar
 
 ## Tools
 
-`DrawerTool` (`Preferences.swift`) lists the tools: `cropmark` and `clipmark`, with a title and summary for Settings › General. `Preferences.cropmarkEnabled`/`clipmarkEnabled` say which are on, and every `CommandID` has a `tool`. The menu is built from what's on:
+`DrawerTool` (`Preferences.swift`) lists the tools: `cropmark` and `clipmark`, with a title and summary for Settings › General. `Preferences.cropmarkEnabled`/`clipmarkEnabled` say which are on, and every `CommandID` has a `tool`. The menu starts with **Permissions Needed…** (opens Settings › General) while a permission that a tool in use needs is missing (`Permission.anyMissing`, read each time the menu opens). The rest is built from what's on:
 
 - Cropmark: the six captures, Delayed Capture, Close All Pins.
 - Clipmark: Show Clipboard History, Pause Clipboard History (checked while paused), Clear Clipboard History… (asks first; keeps pins).

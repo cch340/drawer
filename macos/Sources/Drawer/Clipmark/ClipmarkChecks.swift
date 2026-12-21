@@ -382,10 +382,13 @@ enum ClipmarkChecks {
         eq(m.filter, .all, "back to All when the collection is deleted")
 
         // Pasting.
-        eq(ClipmarkController.pasteStep(directly: true, allowed: true), .typeCommandV, "pastes directly")
-        eq(ClipmarkController.pasteStep(directly: true, allowed: false), .askForPermission, "asks each time it isn't allowed")
-        eq(ClipmarkController.pasteStep(directly: false, allowed: false), .leaveOnClipboard, "Paste directly off: never asks")
-        eq(ClipmarkController.pasteStep(directly: false, allowed: true), .leaveOnClipboard)
+        eq(ClipmarkController.pasteStep(allowed: true, asked: false), .typeCommandV)
+        eq(ClipmarkController.pasteStep(allowed: true, asked: true), .typeCommandV, "pastes once it's allowed")
+        eq(ClipmarkController.pasteStep(allowed: false, asked: false), .askForPermission, "not allowed: explains it")
+        eq(ClipmarkController.pasteStep(allowed: false, asked: true), .leaveOnClipboard, "but only once while Drawer runs")
+        eq(Permission.needed(cropmark: true, clipmark: false), [.screenRecording, .accessibility])
+        eq(Permission.needed(cropmark: false, clipmark: true), [.accessibility], "Clipmark alone doesn't record the screen")
+        eq(Permission.needed(cropmark: false, clipmark: false), [])
 
         // Editing.
         m.load(clips: clips, collections: collections)

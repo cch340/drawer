@@ -162,6 +162,7 @@ enum DebugHarness {
             app.setActivationPolicy(.accessory)
             app.mainMenu = MainMenu.make()
             if flag == "--debug-settings" {
+                Permission.pretendMissing = args.contains("--missing-permissions")
                 // Over the sample history (in memory), so the Clipmark tab has clips and a collection.
                 SettingsWindowController.clipmark = sampleClipmark()
                 let tab = SettingsWindowController.Tab(rawValue: Int(argument("--debug-settings") ?? "") ?? 0) ?? .general

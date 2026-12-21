@@ -236,8 +236,8 @@ extension FullPageCapture {
     /// Scrolling another app's page means posting events, which macOS allows only with
     /// Accessibility permission. Explains where to turn it on when it's missing.
     static func ensurePermission() -> Bool {
-        if AccessibilityPermission.granted { return true }
-        AccessibilityPermission.ask("Full page capture scrolls the page for you, which macOS allows only with this permission.")
+        if Permission.accessibility.granted { return true }
+        Permission.askForAccessibility("Full page capture scrolls the page for you, which macOS allows only with this permission.")
         return false
     }
 }

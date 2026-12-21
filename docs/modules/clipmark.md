@@ -73,8 +73,7 @@ SQLite through the system `libsqlite3` (`linkerSettings` in `Package.swift`), wr
 
 1. `write` puts the clip on the general pasteboard with Clipmark's own marker type, so the watcher doesn't keep it again. Formatted text carries its HTML/RTF unless plain was asked for; files go as file URLs, or their paths as text when plain. Table rows (an image with text, in a collection or not) follow `rowsAs` (image, text or both), and a long thin row image is padded to at most 19 : 1 (`photoShaped`) so chat apps send it as a photo.
 2. `lastChangeCount` is updated and the clip is `touch`ed (it moves up).
-3. The popup closes, and 60 ms later Drawer posts ⌘V with `CGEvent` at the HID tap. That needs **Accessibility** (`CGPreflightPostEventAccess`). Without it, `AccessibilityPermission.ask` shows a dialog every time: Open System Settings, Not Now, or Turn Off Paste Directly. Opening System Settings also calls `CGRequestPostEventAccess`, which puts this build's signature in the Accessibility list (a grant for an older signature, such as the old Cropmark.app, doesn't cover it; `tccutil reset Accessibility local.cropmark` clears one).
-4. With **Paste directly** off (`pasteDirectly`), step 3 only closes the popup, and a toast says to press ⌘V. The popup's Paste button reads Copy. `pasteStep` decides between the three.
+3. The popup closes, and 60 ms later Drawer posts ⌘V with `CGEvent` at the HID tap. That needs **Accessibility** (`CGPreflightPostEventAccess`). Without it, `pasteStep` decides: the first time while Drawer runs, `Permission.askForAccessibility` shows a dialog (Open System Settings, Not Now); after that a toast says to press ⌘V. Opening System Settings also calls `CGRequestPostEventAccess`, which puts this build's signature in the Accessibility list (a grant for an older signature, such as the old Cropmark.app, doesn't cover it; `tccutil reset Accessibility local.cropmark` clears one).
 
 ## Collections
 
@@ -98,8 +97,7 @@ Rows from Split Rows are clips with a `collection` and a `position`. Each is an 
 
 ⌘↩ on a collection row: `startQueue(from:)` pastes that row, then each ⌘V the person presses in any app gets the next one.
 
-- It needs Accessibility (`AXIsProcessTrusted`), for the paste and for the global key monitor; without it the same dialog explains and nothing starts.
-- With Paste directly off, the first row waits on the clipboard for the person's ⌘V like the others.
+- It needs Accessibility (`AXIsProcessTrusted`), for the paste and for the global key monitor; without it the same dialog explains (every time) and nothing starts.
 - `NSEvent.addGlobalMonitorForEvents(.keyDown)` watches for ⌘V (key code `kVK_ANSI_V`, or a layout's "v") and Esc. It only listens: the keys still reach the app. Clipmark's own ⌘V is marked with `eventSourceUserData = ownEventMark` and ignored.
 - After the person's ⌘V, the next row goes on the clipboard 250 ms later (the app reads the clipboard first). After Clipmark's own first paste it waits 60 ms + 2 × 250 ms. A `queueGeneration` counter drops steps scheduled for an earlier run.
 - Past the last row, on Esc, on the panel's Stop, or when Clipmark is switched off or that collection is deleted, `stopQueue()` removes the monitor and closes the panel.
@@ -117,7 +115,6 @@ Rows from Split Rows are clips with a `collection` and a `position`. Each is an 
 | `paused` | `false` (Settings shows it inverted as "Keep clipboard history") |
 | `hideFromCapture` | `true` |
 | `ignoredApps` | 1Password, Bitwarden, KeePassXC, Dashlane, LastPass, Passwords, Keychain Access |
-| `pasteDirectly` | `true` (off: a clip is only put on the clipboard) |
 | `fuzzySearch` | `false` (Search also matches letters in order) |
 | `rowsAs` | `image` (what pasting a collection row puts on the clipboard: Settings › Clipmark › Table rows) |
 

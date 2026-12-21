@@ -115,7 +115,6 @@ final class ClipmarkController {
     func reload() {
         model.rowsAs = settings.rowsAs
         model.fuzzySearch = settings.fuzzySearch
-        model.pasteDirectly = settings.pasteDirectly
         model.load(clips: store.list(limit: listLimit), collections: store.collections())
     }
 
@@ -281,12 +280,15 @@ final class ClipmarkController {
     /// What a paste does once the clip is on the clipboard.
     enum PasteStep { case typeCommandV, askForPermission, leaveOnClipboard }
 
-    static func pasteStep(directly: Bool, allowed: Bool) -> PasteStep {
-        !directly ? .leaveOnClipboard : allowed ? .typeCommandV : .askForPermission
+    /// Without the permission, a dialog explains it once each time Drawer runs. After that the
+    /// clip is just left on the clipboard: Settings › General and the menu still say what's missing.
+    static func pasteStep(allowed: Bool, asked: Bool) -> PasteStep {
+        allowed ? .typeCommandV : asked ? .leaveOnClipboard : .askForPermission
     }
 
-    /// Puts the clip on the clipboard, closes the popup, and types ⌘V into the app in front
-    /// (unless Settings › Paste directly is off).
+    private var askedToPaste = false
+
+    /// Puts the clip on the clipboard, closes the popup, and types ⌘V into the app in front.
     private func paste(_ id: Int64, plain: Bool) {
         guard let clip = store.get(id) else { return }
         do {
@@ -299,7 +301,7 @@ final class ClipmarkController {
         store.touch(id)
         hidePopup()
         guard live else { return }
-        switch Self.pasteStep(directly: settings.pasteDirectly, allowed: AccessibilityPermission.granted) {
+        switch Self.pasteStep(allowed: Permission.accessibility.granted, asked: askedToPaste) {
         case .typeCommandV:
             // Let the panel finish going away so the keystroke lands in the app underneath.
             Task {
@@ -307,19 +309,18 @@ final class ClipmarkController {
                 Self.typeCommandV()
             }
         case .askForPermission:
-            askForPermission("The clip is copied, so you can paste it with ⌘V. To paste it for you, Drawer has to press ⌘V in the app you're in, which macOS allows only with this permission.",
-                             turnOff: ("Turn Off Paste Directly", { [settings] in settings.pasteDirectly = false }))
+            askedToPaste = true
+            askForPermission("The clip is copied, so you can paste it with ⌘V. To paste it for you, Drawer has to press ⌘V in the app you're in, which macOS allows only with this permission.")
         case .leaveOnClipboard:
-            // Paste in order has its own panel that says so.
-            if queue == nil { Toast.show("Copied: press ⌘V to paste", symbol: "doc.on.clipboard") }
+            Toast.show("Copied: press ⌘V to paste", symbol: "doc.on.clipboard")
         }
     }
 
     /// The dialog for a missing Accessibility permission. In a moment, so the key or click that
     /// asked for the paste is dealt with first.
-    private func askForPermission(_ why: String, turnOff: (title: String, action: @MainActor () -> Void)? = nil) {
+    private func askForPermission(_ why: String) {
         RunLoop.main.perform {
-            MainActor.assumeIsolated { AccessibilityPermission.ask(why, turnOff: turnOff) }
+            MainActor.assumeIsolated { Permission.askForAccessibility(why) }
         }
     }
 
@@ -383,8 +384,7 @@ final class ClipmarkController {
 
     // MARK: - Paste in order
 
-    /// Paste in order from row `from`: it's pasted now (or left on the clipboard for the first
-    /// ⌘V, with Paste directly off), then each ⌘V the person presses in any
+    /// Paste in order from row `from`: it's pasted now, then each ⌘V the person presses in any
     /// app pastes the next row of its collection, until the last one or Esc. ⌘V and Esc are
     /// watched with a global key monitor, which (like posting ⌘V) needs Accessibility; it only
     /// listens, so the keys still reach the app.
@@ -415,9 +415,8 @@ final class ClipmarkController {
             guard !own, isPaste || isEscape else { return }
             MainActor.assumeIsolated { isPaste ? self?.queuePasted() : self?.stopQueue() }
         }
-        // The next row goes on once Clipmark's own ⌘V has been read. With Paste directly off
-        // there wasn't one: the first row waits for the person's ⌘V like the others.
-        if settings.pasteDirectly { scheduleQueueNext(after: .milliseconds(60) + Self.queueSettle * 2) }
+        // The next row goes on once Clipmark's own ⌘V has been read.
+        scheduleQueueNext(after: .milliseconds(60) + Self.queueSettle * 2)
     }
 
     private func queuePasted() {
