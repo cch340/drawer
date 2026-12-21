@@ -1,7 +1,7 @@
 //! Typemark's part of Drawer's tray menu: open the Snippets window, pause expansion.
 
 use std::collections::HashMap;
-use tray_icon::menu::{CheckMenuItem, Menu, MenuId, MenuItem};
+use tray_icon::menu::{CheckMenuItem, MenuId, MenuItem, Submenu};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TrayAction {
@@ -11,7 +11,7 @@ pub enum TrayAction {
 
 /// Appends Typemark's items to `menu`; returns what each does. `shortcut` is the pause
 /// shortcut, when one is set and registered.
-pub fn append_menu(menu: &Menu, paused: bool, shortcut: Option<String>) -> HashMap<MenuId, TrayAction> {
+pub fn append_menu(menu: &Submenu, paused: bool, shortcut: Option<String>) -> HashMap<MenuId, TrayAction> {
     let mut actions = HashMap::new();
     let snippets = MenuItem::new("Edit Snippets…", true, None);
     actions.insert(snippets.id().clone(), TrayAction::Snippets);
@@ -32,7 +32,7 @@ mod tests {
 
     #[test]
     fn two_items() {
-        let actions = append_menu(&Menu::new(), false, Some("Ctrl+Alt+P".into()));
+        let actions = append_menu(&Submenu::new("Typemark", true), false, Some("Ctrl+Alt+P".into()));
         assert_eq!(actions.len(), 2);
         assert!(actions.values().any(|a| *a == TrayAction::Snippets) && actions.values().any(|a| *a == TrayAction::TogglePause));
     }

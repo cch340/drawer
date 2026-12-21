@@ -50,7 +50,7 @@ While nothing is typed, clips are grouped under Pinned, Today, Yesterday and Ear
 
 **Search filters** (the chips under the search box add them, or type them, with words): `is:pinned`, `type:text`, `type:image`, `type:file`, `type:link`, `type:email`, `type:color`, `type:path`, and `app:<name>` for the app it was copied from (`app:chrome`).
 
-**The tray menu** (Drawer's icon) has Show Clipboard History, Pause Clipboard History and Clear Clipboard History (keeps pins).
+**The tray menu** (Drawer's icon) has a Clipmark submenu with Show Clipboard History, Pause Clipboard History and Clear Clipboard History (keeps pins).
 
 **Settings** (Drawer's Settings window):
 

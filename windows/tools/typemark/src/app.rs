@@ -36,7 +36,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tray_icon::menu::{Menu, MenuId};
+use tray_icon::menu::{MenuId, Submenu};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
@@ -212,8 +212,8 @@ impl App {
         self.events.push(event);
     }
 
-    /// Appends Typemark's items to Drawer's tray menu (nothing while it's off).
-    pub fn append_menu(&mut self, menu: &Menu) {
+    /// Fills Typemark's submenu in Drawer's tray menu (nothing while it's off).
+    pub fn append_menu(&mut self, menu: &Submenu) {
         if !self.enabled {
             self.menu_actions.clear();
             return;

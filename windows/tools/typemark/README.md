@@ -4,7 +4,7 @@ Text replacement for Windows, inside Drawer. Type an abbreviation in any app (`;
 
 ## Using it
 
-Open **Edit Snippets…** from the tray menu (or Settings › Typemark). The window has two panes:
+Open **Edit Snippets…** from the tray menu's Typemark submenu (or Settings › Typemark). The window has two panes:
 
 - **Left:** a search box, a chip for each group (All, Examples, + Group), **New snippet**, and the snippets. Right-click a group's chip to edit or delete it.
 - **Right:** the chosen snippet, with these parts:
@@ -67,7 +67,7 @@ An abbreviation that's already used (in any case) is left out of an import, and 
 **Groups** collect snippets. A group can be switched off, or limited to some apps (file names, one per line: `OUTLOOK.EXE`).
 
 **Pausing.**
-- **Pause Snippets** in the tray menu.
+- **Pause Snippets** in the tray menu's Typemark submenu.
 - The **Expand snippets** switch in Settings.
 - A shortcut, once you set one (Settings › Shortcuts › Typemark).
 

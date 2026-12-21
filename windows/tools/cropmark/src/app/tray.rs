@@ -4,7 +4,7 @@
 use super::commands::Command;
 use crate::settings::shortcuts::Shortcut;
 use std::collections::HashMap;
-use tray_icon::menu::{Menu, MenuId, MenuItem, PredefinedMenuItem, Submenu};
+use tray_icon::menu::{MenuId, MenuItem, PredefinedMenuItem, Submenu};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TrayAction {
@@ -23,7 +23,7 @@ const DELAYED: [(&str, Command, u32); 4] = [
 /// Appends Cropmark's items to `menu`. `shortcut` gives each command's shortcut, or `None`
 /// when it has none or it isn't registered (then the menu shows none). Returns what each
 /// item does.
-pub fn append_menu(menu: &Menu, shortcut: &dyn Fn(Command) -> Option<Shortcut>) -> HashMap<MenuId, TrayAction> {
+pub fn append_menu(menu: &Submenu, shortcut: &dyn Fn(Command) -> Option<Shortcut>) -> HashMap<MenuId, TrayAction> {
     let mut actions = HashMap::new();
     let mut item = |text: String, action: TrayAction| {
         let item = MenuItem::new(text, true, None);
@@ -53,7 +53,7 @@ mod tests {
 
     #[test]
     fn every_command_and_delay_has_an_item() {
-        let menu = Menu::new();
+        let menu = Submenu::new("Cropmark", true);
         let actions = append_menu(&menu, &|c| Some(c.default_shortcut()));
         for c in Command::ALL {
             assert!(actions.values().any(|a| *a == TrayAction::Run(c)), "{c:?}");

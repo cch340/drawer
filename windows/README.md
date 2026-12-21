@@ -40,7 +40,7 @@ Drawer.exe --version
 | Path | What's in it |
 |---|---|
 | `Cargo.toml` | The workspace. The one version for everything is `[workspace.package] version` |
-| `drawer\` | The app, `Drawer.exe`: the event loop every tool runs in, the tray, the Settings window, single instance and links, taking over from the standalone apps (`src\migrate.rs`), the icon (`src\icon.rs`), `assets\` (icon, manifest, version resource) |
+| `drawer\` | The app, `Drawer.exe`: the event loop every tool runs in, the tray (`src\tray.rs`, its icons `src\menu_icons.rs`), the Settings window, single instance and links, taking over from the standalone apps (`src\migrate.rs`), the icon (`src\icon.rs`), `assets\` (icon, manifest, version resource) |
 | `tools\cropmark\` | Cropmark, as a library Drawer runs: `src\`, `assets\app-icon-256.png` (its window icon), `examples\make_icon.rs`, `tests\scripts\` |
 | `tools\clipmark\` | Clipmark, as a library Drawer runs. See [tools/clipmark/README.md](tools/clipmark/README.md) |
 | `tools\typemark\` | Typemark, as a library Drawer runs. See [tools/typemark/README.md](tools/typemark/README.md) |
@@ -50,14 +50,14 @@ Drawer.exe --version
 
 ## The tray menu
 
-Left- or right-click the drawer icon:
+Left- or right-click the drawer icon. Each tool that's on has a submenu, then come Drawer's own items:
 
-- Cropmark's five captures (with their shortcuts), Delayed Capture (area or full screen after 3 or 10 seconds), Close All Pins
-- Show Clipboard History, Pause Clipboard History, Clear Clipboard History (keeps pins)
-- Edit Snippets…, Pause Snippets
+- **Cropmark** ▸ its five captures (with their shortcuts), Delayed Capture ▸ (area or full screen after 3 or 10 seconds), Close All Pins
+- **Clipmark** ▸ Show Clipboard History, Pause Clipboard History, Clear Clipboard History (keeps pins)
+- **Typemark** ▸ Edit Snippets…, Pause Snippets
 - Settings…, About Drawer, Quit Drawer
 
-A tool that's switched off has no items here.
+A tool that's switched off has no submenu. Every line has the icon Settings' sidebar gives it (a power sign for Quit), drawn in the menu's text color at the screen's scale (`drawer\src\menu_icons.rs`).
 
 ## Shortcuts
 

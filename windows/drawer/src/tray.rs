@@ -1,10 +1,13 @@
-//! Drawer's tray icon and menu: each tool's items (Cropmark's captures, Clipmark's history,
-//! Typemark's snippets), then Settings, About and Quit. The menu is built again whenever a
-//! tool's items change.
+//! Drawer's tray icon and menu: a submenu for each tool that's on (Cropmark's captures,
+//! Clipmark's history, Typemark's snippets), then Settings, About and Quit, each with the icon
+//! Settings' sidebar gives it. The menu is built again whenever a tool's items change.
 
 use crate::host::Tools;
+use crate::menu_icons::MenuIcons;
+use crate::settings_window::Page;
+use drawer_shell::widgets::glyph;
 use std::collections::HashMap;
-use tray_icon::menu::{Menu, MenuId, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{ContextMenu, Menu, MenuId, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 /// Drawer's own menu items (the tools handle theirs).
@@ -18,11 +21,13 @@ pub enum TrayAction {
 pub struct Tray {
     icon: TrayIcon,
     actions: HashMap<MenuId, TrayAction>,
+    /// The menu's icons, kept while it's shown.
+    _icons: MenuIcons,
 }
 
 impl Tray {
     pub fn new(tools: &mut Tools, light_taskbar: bool) -> Result<Tray, String> {
-        let (menu, actions) = build_menu(tools);
+        let (menu, actions, icons) = build_menu(tools);
         let icon = TrayIconBuilder::new()
             .with_tooltip("Drawer")
             .with_icon(icon_for(light_taskbar))
@@ -30,13 +35,15 @@ impl Tray {
             .with_menu_on_left_click(true)
             .build()
             .map_err(|e| format!("couldn't add the tray icon: {e}"))?;
-        Ok(Tray { icon, actions })
+        Ok(Tray { icon, actions, _icons: icons })
     }
 
     pub fn rebuild_menu(&mut self, tools: &mut Tools) {
-        let (menu, actions) = build_menu(tools);
+        let (menu, actions, icons) = build_menu(tools);
         self.icon.set_menu(Some(Box::new(menu)));
         self.actions = actions;
+        // The old menu is gone, so its icons can go too.
+        self._icons = icons;
     }
 
     pub fn set_light_taskbar(&mut self, light: bool) {
@@ -54,31 +61,99 @@ fn icon_for(light_taskbar: bool) -> Icon {
     Icon::from_rgba(crate::icon::tray_rgba(size, light_taskbar), size, size).expect("valid icon pixels")
 }
 
-fn build_menu(tools: &mut Tools) -> (Menu, HashMap<MenuId, TrayAction>) {
+/// One line of the menu.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Entry {
+    /// A tool's submenu.
+    Tool(Page),
+    Separator,
+    Action(TrayAction),
+}
+
+impl Entry {
+    fn title(self) -> &'static str {
+        match self {
+            Entry::Tool(page) => page.title(),
+            Entry::Separator => "",
+            Entry::Action(TrayAction::Settings) => "Settings…",
+            Entry::Action(TrayAction::About) => "About Drawer",
+            Entry::Action(TrayAction::Quit) => "Quit Drawer",
+        }
+    }
+
+    fn glyph(self) -> Option<char> {
+        match self {
+            Entry::Tool(page) => Some(page.glyph()),
+            Entry::Separator => None,
+            Entry::Action(TrayAction::Settings) => Some(Page::General.glyph()),
+            Entry::Action(TrayAction::About) => Some(Page::About.glyph()),
+            Entry::Action(TrayAction::Quit) => Some(glyph::POWER),
+        }
+    }
+}
+
+/// The menu's lines, given which tools are on (Cropmark, Clipmark, Typemark): a submenu for
+/// each tool that's on, a line under them when there are any, then Drawer's own items.
+fn entries(on: [bool; 3]) -> Vec<Entry> {
+    let mut list: Vec<Entry> = [Page::Cropmark, Page::Clipmark, Page::Typemark].into_iter().zip(on).filter(|(_, on)| *on).map(|(page, _)| Entry::Tool(page)).collect();
+    if !list.is_empty() {
+        list.push(Entry::Separator);
+    }
+    list.extend([TrayAction::Settings, TrayAction::About, TrayAction::Quit].map(Entry::Action));
+    list
+}
+
+fn build_menu(tools: &mut Tools) -> (Menu, HashMap<MenuId, TrayAction>, MenuIcons) {
     let menu = Menu::new();
-    if tools.cropmark.enabled() {
-        tools.cropmark.append_menu(&menu);
-        let _ = menu.append(&PredefinedMenuItem::separator());
-    } else {
-        tools.cropmark.append_menu(&Menu::new()); // forgets its old items
-    }
-    if tools.clipmark.enabled() {
-        tools.clipmark.append_menu(&menu);
-        let _ = menu.append(&PredefinedMenuItem::separator());
-    } else {
-        tools.clipmark.append_menu(&Menu::new());
-    }
-    if tools.typemark.enabled() {
-        tools.typemark.append_menu(&menu);
-        let _ = menu.append(&PredefinedMenuItem::separator());
-    } else {
-        tools.typemark.append_menu(&Menu::new());
-    }
     let mut actions = HashMap::new();
-    for (text, action) in [("Settings…", TrayAction::Settings), ("About Drawer", TrayAction::About), ("Quit Drawer", TrayAction::Quit)] {
-        let item = MenuItem::new(text, true, None);
-        actions.insert(item.id().clone(), action);
-        let _ = menu.append(&item);
+    let lines = entries([tools.cropmark.enabled(), tools.clipmark.enabled(), tools.typemark.enabled()]);
+    // A tool that's off is given an empty submenu, so it forgets its old items.
+    for page in [Page::Cropmark, Page::Clipmark, Page::Typemark] {
+        let submenu = Submenu::new(page.title(), true);
+        match page {
+            Page::Cropmark => tools.cropmark.append_menu(&submenu),
+            Page::Clipmark => tools.clipmark.append_menu(&submenu),
+            _ => tools.typemark.append_menu(&submenu),
+        }
+        if lines.contains(&Entry::Tool(page)) {
+            let _ = menu.append(&submenu);
+        }
     }
-    (menu, actions)
+    for line in &lines {
+        match *line {
+            Entry::Tool(_) => {}
+            Entry::Separator => {
+                let _ = menu.append(&PredefinedMenuItem::separator());
+            }
+            Entry::Action(action) => {
+                let item = MenuItem::new(line.title(), true, None);
+                actions.insert(item.id().clone(), action);
+                let _ = menu.append(&item);
+            }
+        }
+    }
+    let mut icons = MenuIcons::default();
+    let hmenu = menu.hpopupmenu();
+    for (position, line) in lines.iter().enumerate() {
+        if let Some(g) = line.glyph() {
+            icons.set(hmenu, position as u32, g);
+        }
+    }
+    (menu, actions, icons)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_submenu_for_each_tool_that_is_on_then_drawers_items() {
+        use Entry::*;
+        let drawer = [Action(TrayAction::Settings), Action(TrayAction::About), Action(TrayAction::Quit)];
+        assert_eq!(entries([true; 3]), [&[Tool(Page::Cropmark), Tool(Page::Clipmark), Tool(Page::Typemark), Separator][..], &drawer].concat());
+        assert_eq!(entries([false, true, false]), [&[Tool(Page::Clipmark), Separator][..], &drawer].concat());
+        assert_eq!(entries([false; 3]), drawer, "no line above Settings… with every tool off");
+        assert_eq!(entries([true; 3]).iter().map(|e| e.title()).collect::<Vec<_>>(), ["Cropmark", "Clipmark", "Typemark", "", "Settings…", "About Drawer", "Quit Drawer"]);
+        assert!(entries([true; 3]).iter().all(|e| (*e == Separator) == e.glyph().is_none()), "everything but the line has an icon");
+    }
 }

@@ -28,7 +28,7 @@ use drawer_win::{clipboard, input};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use tray_icon::menu::{Menu, MenuId};
+use tray_icon::menu::{MenuId, Submenu};
 use windows::Win32::Foundation::HWND;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
@@ -206,8 +206,8 @@ impl App {
         self.events.push(event);
     }
 
-    /// Appends Clipmark's items to Drawer's tray menu (nothing while it's off).
-    pub fn append_menu(&mut self, menu: &Menu) {
+    /// Fills Clipmark's submenu in Drawer's tray menu (nothing while it's off).
+    pub fn append_menu(&mut self, menu: &Submenu) {
         if !self.enabled {
             self.menu_actions.clear();
             return;

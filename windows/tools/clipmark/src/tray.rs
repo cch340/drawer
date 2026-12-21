@@ -2,7 +2,7 @@
 //! the icon and the rest of the menu.
 
 use std::collections::HashMap;
-use tray_icon::menu::{CheckMenuItem, Menu, MenuId, MenuItem};
+use tray_icon::menu::{CheckMenuItem, MenuId, MenuItem, Submenu};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TrayAction {
@@ -20,7 +20,7 @@ pub struct MenuState {
 }
 
 /// Appends Clipmark's items to `menu`; returns what each does.
-pub fn append_menu(menu: &Menu, state: &MenuState) -> HashMap<MenuId, TrayAction> {
+pub fn append_menu(menu: &Submenu, state: &MenuState) -> HashMap<MenuId, TrayAction> {
     let mut actions = HashMap::new();
     let show_text = match &state.shortcut {
         Some(s) => format!("Show Clipboard History\t{s}"),
@@ -52,7 +52,7 @@ mod tests {
 
     #[test]
     fn three_items() {
-        let menu = Menu::new();
+        let menu = Submenu::new("Clipmark", true);
         let state = MenuState { shortcut: Some("Ctrl+Alt+V".into()), paused: false, clips: 12 };
         let actions = append_menu(&menu, &state);
         assert_eq!(actions.len(), 3);
