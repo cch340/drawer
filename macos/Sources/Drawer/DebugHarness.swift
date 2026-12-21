@@ -6,7 +6,8 @@ import ImageIO
 /// Development aid: opens one piece of the UI on a given image or sample data, with no menu
 /// bar icon or shortcuts, so it can be checked without pressing keys.
 ///
-///   Drawer --debug-editor  image.png [--quit-after 6]
+///   Drawer --debug-editor  image.png [--for-clip] [--width 500] [--quit-after 6]
+///                                          (--for-clip: editing a Clipmark image; --width: made too narrow, to see it widen)
 ///   Drawer --debug-pin     image.png [--quit-after 6]
 ///   Drawer --debug-overlay image.png [--quit-after 6]
 ///   Drawer --debug-ocr     image.png          (prints the text and exits)
@@ -18,7 +19,7 @@ import ImageIO
 ///   Drawer --debug-fullpage tall.png [--frame-height 600] [--per-point 2] [--start 0] [--inverted] [--instant] [--lazy N]
 ///                                          (full page capture on a simulated page; prints whether the result is identical)
 ///   Drawer --debug-zeros                   (checks OCR's 0-for-O rule and exits)
-///   Drawer --debug-popup [--query text] [--filter images] [--quit-after 6]   (Clipmark's history over sample clips)
+///   Drawer --debug-popup [--query text] [--filter images] [--edit] [--quit-after 6]   (Clipmark's history over sample clips; --edit: the selected clip being edited)
 ///   Drawer --debug-read                    (what Clipmark would do with the clipboard as it is; prints no content)
 ///   Drawer --debug-clipmark-checks         (Clipmark's logic: model, search, store, capture rules)
 ///   Drawer --debug-split-checks            (Split Rows: finding rows, row text, the real OCR on a drawn table)
@@ -127,7 +128,13 @@ enum DebugHarness {
             app.setActivationPolicy(.accessory)
             app.mainMenu = MainMenu.make()
             let clipmark = sampleClipmark()
-            clipmark.showPopupForTesting(at: CGPoint(x: 120, y: 80), query: argument("--query"), filter: argument("--filter"))
+            let controller = CaptureController()
+            self.controller = controller
+            clipmark.onEditImage = { id, image, scale in
+                AppDelegate.editClip(id, image: image, scale: scale, from: clipmark, in: controller)
+            }
+            clipmark.showPopupForTesting(at: CGPoint(x: 120, y: 80), query: argument("--query"), filter: argument("--filter"),
+                                         edit: args.contains("--edit"))
             scheduleQuit()
             app.run()
             return true
@@ -155,6 +162,7 @@ enum DebugHarness {
             app.setActivationPolicy(.accessory)
             app.mainMenu = MainMenu.make()
             if flag == "--debug-settings" {
+                Permission.pretendMissing = args.contains("--missing-permissions")
                 // Over the sample history (in memory), so the Clipmark tab has clips and a collection.
                 SettingsWindowController.clipmark = sampleClipmark()
                 let tab = SettingsWindowController.Tab(rawValue: Int(argument("--debug-settings") ?? "") ?? 0) ?? .general
@@ -210,7 +218,19 @@ enum DebugHarness {
 
         switch flag {
         case "--debug-editor":
-            controller.openEditor(image: image, scale: scale)
+            // --for-clip: as Clipmark's Edit opens it (Update Clip only says so).
+            controller.openEditor(image: image, scale: scale, clip: !args.contains("--for-clip") ? nil : .init(id: 1) { edited in
+                print("UPDATED CLIP \(edited.width)x\(edited.height)")
+                return true
+            })
+            if let width = Double(argument("--width") ?? "") {
+                Task {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    for window in NSApp.windows {
+                        (window.windowController as? EditorWindowController)?.narrowForTesting(to: width)
+                    }
+                }
+            }
             if let zoom = Double(argument("--zoom") ?? "") {
                 Task {
                     try? await Task.sleep(for: .milliseconds(300))

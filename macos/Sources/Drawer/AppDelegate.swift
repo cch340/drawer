@@ -4,7 +4,7 @@ import Combine
 /// Drawer: one menu bar app that runs Cropmark (screenshots) and Clipmark (clipboard history),
 /// with one menu, one Settings window and one login item. Either tool can be switched off.
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private let capture = CaptureController()
     /// nil when the history couldn't be opened (`clipmarkProblem` says why).
@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let prefs = Preferences.shared
     private let clipSettings = ClipmarkSettings.shared
     private var commandItems: [CommandID: NSMenuItem] = [:]
+    /// "Permissions Needed…" and the line under it, hidden while nothing is missing.
+    private var permissionItems: [NSMenuItem] = []
     private var subscriptions: Set<AnyCancellable> = []
 
     /// Delayed captures (menu only): title, mode, seconds.
@@ -47,6 +49,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return clipmark.collections()
         }
         SplitRowsBridge.deliver = { [weak self] batch in self?.handOverRows(batch) }
+        clipmark?.onEditImage = { [weak self] id, image, scale in
+            guard let self, let clipmark = self.clipmark else { return }
+            guard self.prefs.cropmarkEnabled else {
+                Toast.show("Cropmark is off", detail: "Turn it on in Drawer's Settings › General to edit images.", symbol: "info.circle.fill", duration: 3)
+                return
+            }
+            Self.editClip(id, image: image, scale: scale, from: clipmark, in: self.capture)
+        }
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = Brand.menuBarImage()
@@ -169,6 +179,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
+    /// Clipmark's Edit on an image opens it in Cropmark's editor, whose Update Clip puts the
+    /// finished picture back in the clip.
+    static func editClip(_ id: Int64, image: CGImage, scale: CGFloat, from clipmark: ClipmarkController, in capture: CaptureController) {
+        capture.openEditor(image: image, scale: scale, clip: .init(id: id) { [weak clipmark] edited in
+            guard let clipmark else { return false }
+            do {
+                try clipmark.replaceImage(id, with: edited, scale: scale)
+                Toast.show("Updated the clip", detail: "The edited picture is in Clipmark", duration: 3)
+                return true
+            } catch {
+                Toast.show("Couldn't update the clip", detail: error.localizedDescription, symbol: "exclamationmark.triangle.fill", duration: 4)
+                return false
+            }
+        })
+    }
+
     private func showClipboardHistory() {
         guard let clipmark else {
             Toast.show("The clipboard history can't open", detail: clipmarkProblem, symbol: "exclamationmark.triangle.fill", duration: 4)
@@ -204,6 +230,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func makeMenu() -> NSMenu {
         let menu = NSMenu()
+        menu.delegate = self
+        let permissions = item("Permissions Needed…", #selector(openPermissions))
+        permissions.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
+        permissionItems = [permissions, .separator()]
+        permissionItems.forEach(menu.addItem)
+        menuNeedsUpdate(menu)
         commandItems = [:]
         func addCommand(_ id: CommandID, title: String? = nil) {
             let item = NSMenuItem(title: title ?? id.title, action: #selector(runCommand(_:)), keyEquivalent: "")
@@ -241,6 +273,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         menu.addItem(item("About Drawer", #selector(openAbout)))
         menu.addItem(NSMenuItem(title: "Quit Drawer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         return menu
+    }
+
+    /// Each time the menu opens: a permission can be given or taken away at any time.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let missing = Permission.anyMissing
+        for item in permissionItems { item.isHidden = !missing }
+    }
+
+    @objc private func openPermissions() {
+        SettingsWindowController.shared.show(.general)
     }
 
     private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {

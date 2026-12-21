@@ -9,12 +9,12 @@ All Swift code is one target, `macos/Sources/Drawer`. The shell and shared code 
 | [App shell](app-shell.md) | `App.swift`, `AppDelegate.swift`, `HotKeys.swift`, `DockPresence.swift` | the menu bar menu, turning tools on and off, single instance, global shortcuts, `cropmark://` links, Dock and ⌘Tab behaviour |
 | [Capture](capture.md) | `CaptureController.swift`, `ScreenCapturer.swift`, `TextRecognizer.swift` | how screens are grabbed, permissions, what happens after a capture, OCR |
 | [Selection overlay](selection-overlay.md) | `SelectionOverlay.swift`, `PixelBuffer.swift` | the frozen-screen selection, window picking, the magnifier |
-| [Editor](editor.md) | `EditorWindowController.swift`, `EditorCanvasView.swift`, `RowSplitter.swift`, `SplitRows.swift` | the editor window, toolbar, palette, mouse handling, zoom, undo, Split Rows |
+| [Editor](editor.md) | `EditorWindowController.swift`, `EditorToolbar.swift`, `EditorCanvasView.swift`, `RowSplitter.swift`, `SplitRows.swift` | the editor window, toolbar, palette, mouse handling, zoom, undo, Split Rows |
 | [Annotations](annotations.md) | `Annotations.swift` | annotation types, how they're drawn and exported, adding a tool |
 | [Scrolling capture](scrolling-capture.md) | `ScrollingCapture.swift`, `ScrollStitcher.swift`, `FullPageCapture.swift` | long screenshots, the stitching algorithm, and full page capture (Cropmark scrolls) |
 | [Clipmark](clipmark.md) | `Clipmark/*.swift` | the clipboard history: watching, the encrypted store, search, the popup, pasting, collections, paste in order |
 | [Settings and shortcuts](settings-and-shortcuts.md) | `Preferences.swift`, `SettingsWindow.swift` | stored settings, the Settings window, recording shortcuts |
-| [Shared UI](shared-ui.md) | `Brand.swift`, `Toast.swift`, `PinWindow.swift`, `ImageExport.swift` | the look, pop-up messages, pinned screenshots, PNG and clipboard output |
+| [Shared UI](shared-ui.md) | `Brand.swift`, `Toast.swift`, `PinWindow.swift`, `ImageExport.swift`, `Permission.swift` | the look, pop-up messages, macOS permissions, pinned screenshots, PNG and clipboard output |
 | [Logi Options+ plugin](logi-plugin.md) | `integrations/CropmarkPlugin/` | the C# plugin that adds Cropmark actions to Logi Options+ |
 | [Tooling](tooling.md) | `scripts/`, `DebugHarness.swift` | building, releasing, the icon, checking changes without key presses |
 

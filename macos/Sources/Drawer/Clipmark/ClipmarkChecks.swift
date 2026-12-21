@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import CryptoKit
 
 /// `Drawer --debug-clipmark-checks`: Clipmark's logic checked without UI, the clipboard or the
@@ -25,6 +26,8 @@ enum ClipmarkChecks {
         model()
         search()
         store()
+        editing()
+        popup()
         capture()
         photo()
         print("RESULT: \(failures == 0 ? "all \(count) checks pass" : "\(failures) of \(count) checks fail")")
@@ -223,6 +226,215 @@ enum ClipmarkChecks {
             check(false, "open with another key")
         }
         try? FileManager.default.removeItem(at: dir)
+    }
+
+    /// Changing a clip's text or picture in the store.
+    private static func editing() {
+        guard let s = try? ClipStore(inMemoryWith: SymmetricKey(size: .bits256)) else { return check(false, "open a history to edit") }
+        func fails(_ what: String, _ body: () throws -> Void) {
+            do { try body(); check(false, what) } catch { check(true, what) }
+        }
+        guard let first = try? s.add(NewClip.text("draft", source: "Notes").withFormatting(html: Data("<b>draft</b>".utf8), rtf: nil)).id,
+              let twin = try? s.add(.text("final", source: "Mail")).id,
+              let other = try? s.add(.text("unrelated")).id else { return check(false, "clips to edit") }
+        s.setPinned(twin, true)
+        try? s.updateText(first, "draft 2")
+        eq(s.get(first)?.text, "draft 2", "the text is replaced")
+        eq(s.get(first)?.source, "Notes", "the app stays")
+        eq(s.get(first)?.formatted, false, "the formatting goes")
+        eq(try? s.add(.text("draft 2")), .again(first), "copying the new text finds the edited clip")
+        if case .new(let old)? = try? s.add(.text("draft")) { s.delete(old) } else { check(false, "the old text is a new clip") }
+
+        try? s.updateText(first, "final")
+        eq(s.get(twin), nil, "a clip that already had this text is merged into it")
+        eq(s.get(first)?.pinned, true, "and its pin carries over")
+        eq(s.get(other)?.text, "unrelated", "other clips stay")
+        eq(s.list(limit: 100).count, 2)
+        try? s.updateText(first, "final")
+        eq(s.get(first)?.text, "final", "saving the same text keeps the clip")
+        fails("an empty text isn't saved") { try s.updateText(first, " \n") }
+        fails("a deleted clip can't be edited") { try s.updateText(999, "x") }
+        eq(s.get(first)?.text, "final", "a failed edit changes nothing")
+
+        // Pictures, in the history and in a collection.
+        var a = ClipboardIO.imageClip(solid(300, 40, gray: 0.5), source: "Cropmark")!
+        a.text = "Acme\t1,200"
+        let b = ClipboardIO.imageClip(solid(500, 60, gray: 0.8), source: "")!
+        guard let col = try? s.addCollection(name: "Sheet", rows: [a, a]) else { return check(false, "a collection to edit") }
+        func rows() -> [Clip] { s.list(limit: 100).filter { $0.collection == col } }
+        guard let loose = try? s.add(b).id, let row = rows().first?.id else { return check(false, "pictures to edit") }
+        try? s.updateImage(row, b)
+        eq(s.imagePNG(row), b.imagePNG, "the picture is replaced")
+        eq(s.thumbPNG(row), b.thumbPNG, "and its thumbnail")
+        eq(s.get(row).map { "\($0.width)x\($0.height)" }, "500x60")
+        eq(s.get(row)?.text, "Acme\t1,200", "a row keeps its text")
+        eq(s.get(row)?.source, "Cropmark")
+        eq(rows().map(\.id).first, row, "and its place")
+        eq(rows().count, 2)
+        check(s.get(loose) != nil, "a row never merges with the same picture in the history")
+        try? s.updateImage(rows()[1].id, b)
+        eq(rows().count, 2, "nor with another row")
+        eq(try? s.appendToCollection(col, rows: [a]), 3, "the collection still takes rows")
+
+        guard let copy = try? s.add(a).id else { return check(false, "another picture") }
+        try? s.updateImage(copy, b)
+        eq(s.get(loose), nil, "the same picture twice in the history becomes one clip")
+        fails("text isn't a picture") { try s.updateImage(first, b) }
+
+        // Retina screenshots say 144 dpi, which an edit keeps.
+        let retina = ImageExport.pngData(solid(40, 20, gray: 0.5), scale: 2)!
+        eq(ClipboardIO.picture(png: retina)?.scale, 2)
+        eq(ClipboardIO.picture(png: b.imagePNG!)?.scale, 1)
+        eq(ClipboardIO.preview(png: b.imagePNG!, side: 100).map { "\($0.width)x\($0.height)" }, "100x12", "previews are scaled down")
+    }
+
+    /// The popup's logic, without its window.
+    private static func popup() {
+        let day: Int64 = 86_400_000
+        let today = Int64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 * 1000)
+        let m = ClipmarkPopupModel()
+        var actions: [PopupAction] = []
+        m.onAction = { actions.append($0) }
+        func ids() -> [Int64] { m.matches.map { m.clips[$0].id } }
+
+        var clips = [clip(1, .text, "alpha"), clip(2, .text, "beta"), clip(3, .text, "gamma")]
+        m.load(clips: clips, collections: [])
+        m.move(2)
+        eq(m.selectedClip?.id, 3)
+        clips.insert(clip(4, .text, "delta"), at: 0)
+        m.load(clips: clips, collections: [])
+        eq(m.selectedClip?.id, 3, "a new clip doesn't move the selection")
+        m.query = "a"
+        eq(m.selected, 0, "typing starts at the best match")
+        m.move(-5)
+        eq(m.selected, 0)
+        m.move(50)
+        eq(m.selected, m.matches.count - 1, "the selection stays in range")
+        m.query = "zzz"
+        m.move(1)
+        eq(m.selectedClip, nil, "no matches: nothing selected")
+
+        // Opening: the list is read, then reset.
+        clips = [clip(1, .text, "pinned one", pinned: true), clip(2, .text, "pinned two", pinned: true), clip(3, .text, "latest"), clip(4, .text, "older")]
+        m.load(clips: clips, collections: [])
+        m.reset()
+        eq(m.selectedClip?.id, 3, "it opens on the newest unpinned clip")
+        m.query = "pinned"
+        eq(m.selected, 0, "a search starts at the best match, pinned or not")
+        m.query = ""
+        m.filter = .pinned
+        eq(m.selectedClip?.id, 1, "every clip pinned: the first one")
+
+        // Groups.
+        clips = [clip(1, .text, "p", pinned: true), clip(2, .text, "now"), clip(3, .text, "last night"), clip(4, .text, "old")]
+        (clips[1].used, clips[2].used, clips[3].used) = (today + 5, today - 10, today - 3 * day)
+        eq(clips.map { ClipmarkPopupModel.group($0, todayStart: today) }, ["Pinned", "Today", "Yesterday", "Earlier"])
+        m.load(clips: clips, collections: [])
+        m.reset()
+        eq(m.lines.count, 8, "a heading for each group")
+        m.query = "o"
+        check(!m.lines.contains { if case .header = $0 { true } else { false } }, "a search isn't grouped")
+
+        // Collections stay out of the history.
+        clips = [clip(1, .text, "invoice 1042"), clip(2, .text, "other"), clip(5, .files, "/x.txt")]
+        for (i, text) in ["invoice 1042\tAcme", "invoice 1043\tBolt"].enumerated() {
+            var row = clip(Int64(10 + i), .image, text)
+            (row.collection, row.position) = (9, Int64(i))
+            clips.append(row)
+        }
+        let collections = [ClipStore.Collection(id: 9, name: "Invoices", created: 0, rows: 2)]
+        m.load(clips: clips, collections: collections)
+        m.reset()
+        eq(ids(), [1, 2, 5], "the history doesn't list collection rows")
+        m.query = "invoice"
+        eq(ids(), [1, 10, 11], "a search in All finds rows in collections, after the history")
+        eq(m.lines, [.row(0), .header("In collections"), .row(1), .row(2)], "under a heading of their own")
+        eq(m.selectedClip?.id, 1, "it starts at the history's best match")
+        m.query = "bolt"
+        eq(ids(), [11], "a row is found when the history has no match")
+        eq(m.lines, [.header("In collections"), .row(0)])
+        var sent = 0
+        let onAction = m.onAction
+        m.onAction = { _ in sent += 1 }
+        check(m.key(kVK_ANSI_P, [.command]) && sent == 0, "a row found in All can't be pinned")
+        check(m.key(kVK_Return, [.command]) && sent == 1, "but it can start pasting in order")
+        m.onAction = onAction
+        m.query = "invoice"
+        m.filter = .text
+        eq(ids(), [1], "the other filters search the history only")
+        m.filter = .all
+        m.query = "type:image"
+        eq(ids(), [], "a filter typed without words lists the history only")
+        m.query = "invoice"
+        m.filter = .collection(9)
+        eq(ids(), [10, 11], "a collection's chip searches its rows")
+        m.query = "bolt"
+        eq(ids(), [11])
+        m.query = ""
+        eq(m.firstRow(of: 9), 10)
+        check(m.wide, "rows have wide thumbnails")
+        eq(m.lines.count, 2, "no groups in a collection")
+        m.stepFilter(1)
+        eq(m.filter, .all, "Tab goes around, through the collections")
+        m.stepFilter(-1)
+        eq(m.filter, .collection(9))
+        m.load(clips: Array(clips.prefix(3)), collections: [])
+        eq(m.filter, .all, "back to All when the collection is deleted")
+
+        // Pasting.
+        eq(ClipmarkController.pasteStep(allowed: true, asked: false), .typeCommandV)
+        eq(ClipmarkController.pasteStep(allowed: true, asked: true), .typeCommandV, "pastes once it's allowed")
+        eq(ClipmarkController.pasteStep(allowed: false, asked: false), .askForPermission, "not allowed: explains it")
+        eq(ClipmarkController.pasteStep(allowed: false, asked: true), .leaveOnClipboard, "but only once while Drawer runs")
+        eq(Permission.needed(cropmark: true, clipmark: false), [.screenRecording, .accessibility])
+        eq(Permission.needed(cropmark: false, clipmark: true), [.accessibility], "Clipmark alone doesn't record the screen")
+        eq(Permission.needed(cropmark: false, clipmark: false), [])
+
+        // Editing.
+        m.load(clips: clips, collections: collections)
+        m.reset()
+        var ended = 0
+        m.onEditingEnded = { ended += 1 }
+        check(m.key(kVK_ANSI_E, [.command]), "⌘E")
+        eq(m.editing, .init(id: 1, text: "invoice 1042"), "edits the selected text")
+        m.edit("invoice 1042 (paid)")
+        check(!m.key(kVK_DownArrow, []) && !m.key(kVK_Return, []) && !m.key(kVK_ANSI_P, [.command]), "the popup's keys are off")
+        eq(actions.count, 0)
+        m.load(clips: clips, collections: collections)
+        eq(m.editing?.text, "invoice 1042 (paid)", "a clip copied meanwhile doesn't stop the edit")
+        check(m.key(kVK_ANSI_S, [.command]), "⌘S")
+        if case .editText(let id, let text)? = actions.last { eq("\(id) \(text)", "1 invoice 1042 (paid)", "saves the text") } else { check(false, "⌘S saves") }
+        eq(m.editing, nil)
+        eq(ended, 1, "the search box can have the focus back")
+        actions = []
+        m.startEdit()
+        m.edit("  ")
+        check(m.key(kVK_Return, [.command]), "⌘↩")
+        check(actions.isEmpty && m.editing != nil, "an empty text isn't saved")
+        check(m.key(kVK_Escape, []), "Esc")
+        check(actions.isEmpty && m.editing == nil, "Esc cancels the edit, not the popup")
+        m.startEdit()
+        m.selected = 1
+        eq(m.editing, nil, "choosing another clip drops the edit")
+        m.selected = 2
+        m.startEdit()
+        check(actions.isEmpty && m.editing == nil, "files can't be edited")
+        m.filter = .collection(9)
+        m.startEdit()
+        if case .editImage(10)? = actions.last { check(m.editing == nil, "") } else { check(false, "an image opens in Cropmark") }
+
+        // What the panes say.
+        var c = clip(1, .text, "https://example.com")
+        eq(whatItIs(c), "Link · 19 characters")
+        (c.formatted, c.text) = (true, "a")
+        eq(whatItIs(c), "Text · formatted · 1 character")
+        var picture = clip(2, .image, "")
+        (picture.width, picture.height) = (1280, 720)
+        eq(whatItIs(picture), "Image · 1280 × 720 px")
+        eq(whatItIs(clip(3, .files, "/a\n/b")), "2 files")
+        eq(shortAge(now: 10 * 60_000, then: 0), "10m")
+        eq(shortAge(now: 30_000, then: 0), "now")
+        eq(shortAge(now: 3 * day, then: 0), "3d")
     }
 
     private static func capture() {

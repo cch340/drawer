@@ -35,6 +35,9 @@ struct Clip: Identifiable, Equatable, Sendable {
         return text.split(separator: "\n").filter { !$0.isEmpty }.map { URL(fileURLWithPath: String($0)) }
     }
 
+    /// Whether there's text to paste or edit (a table row's image has its row's).
+    var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
     var textKind: TextKind {
         kind == .text ? TextKind.of(text) : .plain
     }

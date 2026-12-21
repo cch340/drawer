@@ -132,6 +132,53 @@ extension View {
     }
 }
 
+/// An icon (if any) and a title, for `FlatButtonStyle`.
+struct ButtonLabel: View {
+    let title: String
+    var symbol: String?
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if let symbol { Image(systemName: symbol).font(.system(size: 12, weight: .medium)).frame(minWidth: 15) }
+            Text(title).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+        }
+        .fixedSize()
+    }
+}
+
+/// Buttons that look the same whether or not Drawer is the active app (system buttons turn gray
+/// in Clipmark's popup, which never activates it). `prominent` is the one accent button of its
+/// place; `filled` gives the others a background before they're pointed at.
+struct FlatButtonStyle: ButtonStyle {
+    var prominent = false
+    var filled = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        FlatButton(style: self, configuration: configuration)
+    }
+
+    private struct FlatButton: View {
+        let style: FlatButtonStyle
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var enabled
+        @State private var hovered = false
+
+        var body: some View {
+            let hover = hovered && enabled
+            let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+            configuration.label
+                .padding(.horizontal, 9)
+                .frame(minWidth: 30, minHeight: 28)
+                .foregroundStyle(style.prominent ? Color.white : Color.primary)
+                .background(shape.fill(style.prominent ? Brand.accent : Color.primary.opacity((style.filled ? 0.07 : 0) + (hover ? 0.06 : 0))))
+                .overlay(shape.fill(Color.black.opacity(configuration.isPressed ? 0.12 : style.prominent && hover ? 0.06 : 0)))
+                .opacity(enabled ? 1 : 0.35)
+                .contentShape(shape)
+                .onHover { hovered = $0 }
+        }
+    }
+}
+
 /// A keyboard key, for hints like "Esc  Cancel".
 struct Keycap: View {
     let label: String

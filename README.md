@@ -21,21 +21,22 @@ Each can be switched off in Settings › General.
 
 ## Clipmark
 
-Press **⌃⌥V** in any app. The clipboard history opens in the middle of the screen the pointer is on, with the search box ready.
+Press **⌃⌥V** in any app. The clipboard history opens in the middle of the screen the pointer is on, with the search box ready: your clips on the left, and the selected one in full on the right, with buttons for what you can do with it.
 
 | Key | Does |
 |---|---|
 | Type | Search. Words match anywhere in a clip, as typed. With **Fuzzy search** on (Settings › Clipmark; off by default), letters in order match too (`gcm` finds "git commit -m") |
 | ↑, ↓, Page Up, Page Down | Move the selection |
-| Tab, ⇧Tab | The next or previous filter: All, Text, Images, Files, Links, Pinned (or click one) |
+| Tab, ⇧Tab | The next or previous filter: All, Text, Images, Files, Links, Pinned, then each collection (or click one) |
 | ↩ | Paste into the app you were in, with its formatting (bold, links, tables) if it was copied with some |
 | ⇧↩ | Paste as plain text: no formatting, and files paste as their paths |
 | ⌘1 to ⌘9 | Paste that row |
+| ⌘E | **Edit** before pasting. Text is edited in place (⌘S saves, Esc cancels; its formatting goes). An image opens in Cropmark's editor, where **Update Clip** puts it back |
 | ⌘P | Pin or unpin. Pinned clips stay at the top and are never deleted |
 | ⌘⌫ | Delete the clip |
 | Esc | Close |
 
-**Table rows from Cropmark** arrive as a **collection**: a chip of their own after the filters, listed in table order, each row titled by its text. Collections are kept until you delete them (Settings › Clipmark). To have each row land in the history as an ordinary clip instead, turn off **Keep rows together as a collection** in Settings › Cropmark.
+**Table rows from Cropmark** arrive as a **collection**: a chip on a row of their own under the filters, listed in table order, each row titled by its text. Collections stay apart from the history while you browse it, but a search from All finds their rows too, listed under **In collections** after the history's matches. With a collection open, a search looks only in that one. They're kept until you delete them (right-click the chip, or Settings › Clipmark). To have each row land in the history as an ordinary clip instead, turn off **Keep rows together as a collection** in Settings › Cropmark.
 
 | In a collection | Does |
 |---|---|
@@ -46,7 +47,7 @@ Press **⌃⌥V** in any app. The clipboard history opens in the middle of the s
 
 Double-clicking a row pastes it, and clicking elsewhere closes the history. While nothing is typed, clips are grouped under Pinned, Today, Yesterday and Earlier; a search lists them by how well they match. You can also type filters: `is:pinned`, `type:text`, `type:image`, `type:file`, `type:link`, `type:email`, `type:color`, `type:path`, and `app:<name>` (`app:safari`).
 
-Pasting types ⌘V for you, and paste in order watches for your ⌘V and Esc. macOS allows both only with **Accessibility** permission (the same one full page capture uses). Without it, the clip is put on the clipboard and Drawer tells you to press ⌘V yourself.
+Pasting types ⌘V for you, and paste in order watches for your ⌘V and Esc. macOS allows both only with **Accessibility** permission (the same one full page capture uses). Without it, the clip is only put on the clipboard, and you press ⌘V yourself: a dialog explains this the first time after Drawer opens, and a short message says so after that.
 
 **What it keeps:** text (with its formatting, when the app offered it), images (up to 20 MB) and file lists. Copying the same thing again moves it to the top. The 500 most recent unpinned clips are kept (change it in Settings); pinned clips are always kept.
 
@@ -64,7 +65,7 @@ Needs macOS 14 Sonoma or later. The glass look appears on macOS 26 and later.
 
 Drawer lives in the menu bar. While an editor or Settings window is open it also shows in the Dock and in ⌘Tab.
 
-Full page capture (⌃⇧6) and Clipmark's paste need **Accessibility** permission. The first time, macOS asks: turn on Drawer in **System Settings → Privacy & Security → Accessibility**, then try again.
+Full page capture (⌃⇧6) and Clipmark's paste need **Accessibility** permission. **Settings › General › Permissions** shows what's allowed and opens the right page of System Settings (the menu bar menu says **Permissions Needed…** while something is missing): turn on Drawer in **System Settings → Privacy & Security → Accessibility**, then try again.
 
 **On Windows 11:** download `Drawer-Windows-<version>.zip` from [Releases](../../releases), unzip it, and run `Drawer.exe`. (Up to version 1.1.0 the download was `Cropmark-Windows-<version>.zip` with `Cropmark.exe`; Drawer takes over its settings.) Keep it somewhere permanent, for example `%LOCALAPPDATA%\Programs\Drawer\`. It isn't signed, so SmartScreen may warn the first time: click **More info → Run anyway**. Drawer lives in the notification area (tray). See [windows/README.md](windows/README.md).
 
@@ -95,14 +96,14 @@ Change these in **Settings → Shortcuts**.
 | B, C, M | Blur, crop, ruler |
 | [ and ] | Smaller or larger |
 | ⌘+, ⌘−, ⌘0, ⌘9 | Zoom in, zoom out, actual size, fit to window (pinch and ⌘-scroll work too) |
-| ⌘C, ⌘S, ⌘Z | Copy, save as PNG, undo |
+| ⌘C, ⌘S, ⌘Z, ⇧⌘Z | Copy, save as PNG, undo, redo |
 | Esc | Close the editor (it asks first if you haven't copied or saved) |
 
 ## Settings
 
 <img src="docs/images/settings.png" width="360" alt="Drawer's Settings">
 
-- **General:** open at login, and which tools are on. A tool that's off has no shortcuts or menu items; Clipmark off doesn't watch the clipboard (its history is kept).
+- **General:** the permissions macOS has given Drawer, open at login, and which tools are on. A tool that's off has no shortcuts or menu items; Clipmark off doesn't watch the clipboard (its history is kept).
 - **Appearance:** light, dark, or the macOS setting (the default), and one accent color for Drawer's own controls and marks: magenta (the default), the macOS accent color, or nine others. Open windows change at once. Annotation colors don't change.
 - **Cropmark:** what happens after a capture (open the editor, copy, save, copy and save, or pin), whether Copy closes the editor, the tool the editor starts with (Box by default), whether Split Rows keeps a table's rows together as a collection, the save folder, and the shutter sound.
 - **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing, fuzzy search (off by default), clips to keep (100 to 5000), Clear History (keeps pins), what pasting a table row puts on the clipboard, the collections (to delete one), and the apps whose copies are never kept.
@@ -170,7 +171,7 @@ How each part works is written up in [docs/modules](docs/modules/README.md). The
 | `macos/Sources/Drawer/DebugHarness.swift` | Opens single parts of the app for testing (see the comment at the top) |
 | `macos/Sources/Drawer/Cropmark/CaptureController.swift` | Capture flow: permission, grabbing screens, what happens after |
 | `macos/Sources/Drawer/Cropmark/SelectionOverlay.swift` | The frozen-screen selection with magnifier and window picking |
-| `macos/Sources/Drawer/Cropmark/EditorWindowController.swift`, `EditorCanvasView.swift` | The editor: toolbar, tool palette, drawing, zoom, undo |
+| `macos/Sources/Drawer/Cropmark/EditorWindowController.swift`, `EditorToolbar.swift`, `EditorCanvasView.swift` | The editor: toolbar, tool palette, drawing, zoom, undo |
 | `macos/Sources/Drawer/Cropmark/Annotations.swift` | Annotation types and how they're drawn and exported |
 | `macos/Sources/Drawer/Cropmark/ScrollStitcher.swift`, `ScrollingCapture.swift`, `FullPageCapture.swift` | Scrolling and full page capture |
 | `macos/Sources/Drawer/Cropmark/TextRecognizer.swift` | Text and QR code reading |

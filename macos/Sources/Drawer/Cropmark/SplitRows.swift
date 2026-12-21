@@ -157,7 +157,7 @@ struct SplitBar: View {
                 .monospacedDigit()
                 .padding(.leading, 4)
             Divider().frame(height: 20)
-            // No labels: the bar has to fit an 800 pt editor. The tooltips say what each is.
+            // No labels: the bar has to fit the narrowest editor (about 785 pt). The tooltips say what each is.
             Picker("First row", selection: $model.header) {
                 ForEach(SplitHeader.allCases) { header in
                     Text(header.title).tag(header)

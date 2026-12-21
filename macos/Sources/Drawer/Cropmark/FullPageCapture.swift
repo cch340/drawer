@@ -234,30 +234,10 @@ final class ScreenPage: ScrollablePage {
 
 extension FullPageCapture {
     /// Scrolling another app's page means posting events, which macOS allows only with
-    /// Accessibility permission. Asks for it the first time; after that, explains where to turn it on.
+    /// Accessibility permission. Explains where to turn it on when it's missing.
     static func ensurePermission() -> Bool {
-        if CGPreflightPostEventAccess() { return true }
-        // Ask every time (see ClipmarkController.askForPostEventAccess): the first time macOS
-        // prompts; later it only puts this build in the list in System Settings.
-        let askedKey = "askedForPostEventAccess"
-        let firstTime = !UserDefaults.standard.bool(forKey: askedKey)
-        UserDefaults.standard.set(true, forKey: askedKey)
-        if CGRequestPostEventAccess() { return true }
-        if firstTime { return false }
-        NSApp.activate()
-        let alert = NSAlert()
-        alert.messageText = "Accessibility permission needed"
-        alert.informativeText = """
-            Full page capture scrolls the page for you, which needs Accessibility permission.
-
-            Turn on Drawer in System Settings → Privacy & Security → Accessibility, then try again.
-            """
-        alert.addButton(withTitle: "Open System Settings")
-        alert.addButton(withTitle: "Cancel")
-        if alert.runModal() == .alertFirstButtonReturn,
-           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
+        if Permission.accessibility.granted { return true }
+        Permission.askForAccessibility("Full page capture scrolls the page for you, which macOS allows only with this permission.")
         return false
     }
 }

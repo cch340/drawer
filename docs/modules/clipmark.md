@@ -44,9 +44,13 @@ SQLite through the system `libsqlite3` (`linkerSettings` in `Package.swift`), wr
 
 ## The popup (`ClipmarkPopup.swift`)
 
-- `ClipmarkPopupModel` holds the clips, the query, the filter (`ClipFilter`: All, Text, Images, Files, Links, Pinned, then one per collection), the selection and the groups (Pinned, Today, Yesterday, Earlier while nothing is typed). `key(_:)` handles the keys and turns them into a `PopupAction` for the controller.
+- `ClipmarkPopupModel` holds the clips, the query, the filter (`ClipFilter`: All, Text, Images, Files, Links, Pinned, then one per collection), the selection, the text being edited and the groups (Pinned, Today, Yesterday, Earlier while nothing is typed). `key(_:)` handles the keys and turns them into a `PopupAction` for the controller.
 - The search box has the focus when the popup opens. `focusSearch(in:)` makes SwiftUI's text field (an `NSTextField`) first responder once the panel is key, and again 50 ms later, because SwiftUI only makes that view during its first layout (`@FocusState` alone doesn't reach a panel that isn't key yet). The harness prints `FOCUS key _SystemTextFieldFieldEditor` when it worked.
-- `ClipmarkPopupView` (600 × 680 pt): search field, filter chips, the list (`ClipRow`, with ⌘1–⌘9 keycaps on the first rows), and a preview card (`ClipPreview`) for the selected clip.
+- `ClipmarkPopupView` (920 × 620 pt) has two panes:
+  - Left, 380 pt: the search field, the filter chips, a row of collection chips (it scrolls sideways) and the list. A `ClipRow` is one line, 40 pt high, or 56 with a thumbnail under Images and in collections. It shows ⌘N while selected or pointed at, otherwise a short age ("5m", "3d") or "Row N".
+  - Right: `ClipDetail`, the selected clip. A header with what it is (`whatItIs`), the clip itself, where it came from, buttons, and the keys. An image is the full picture, scaled down to 2048 px at most (`model.preview`, the last six are kept). Text is in an `NSTextView` (`PlainTextView`), which copes with very long clips.
+- **What's selected first:** the newest unpinned clip, since pinned ones are listed first but the latest copy is usually wanted. When every clip is pinned, or in a collection, the first row; for a search, the best match. `showPopup` reads the list before `reset()`, so this is the list as it is now.
+- **Collections stay apart from the history.** The history never lists their rows, but a search for words from All finds them too: after the history's matches, under an *In collections* heading, so a big table can't bury a recent copy. The other filters search the history only, and in a collection a search narrows its rows. (Windows doesn't do this yet: a search from All there finds only the history.) Right-clicking a collection's chip offers Paste in Order from Row 1, and Delete (at once, and it stops a paste in order running on it).
 - The window is a `ClipmarkPanel`: a borderless, non-activating `NSPanel` at `.popUpMenu` level that can become key without activating Drawer, so the app you were in stays frontmost and gets the paste. It closes when it loses key status (a click elsewhere). Its background is an `NSVisualEffectView` (`.popover`, `state = .active`: an inactive material turns flat gray because Drawer isn't the active app), masked to 16 pt corners.
 - It opens a little above the middle of the visible frame of the screen under the pointer. `sharingType = .none` while hide-from-captures is on, so screenshots and screen sharing show nothing there.
 - Keys come through a local `keyDown` monitor that only acts for events in the panel.
@@ -59,16 +63,17 @@ SQLite through the system `libsqlite3` (`linkerSettings` in `Package.swift`), wr
 | ↩ | Paste |
 | ⇧↩ | Paste as plain text (files as their paths) |
 | ⌘1–⌘9 | Paste that row |
-| ⌘P | Pin or unpin |
+| ⌘E | Edit: text in place, an image in Cropmark's editor. While editing text: ⌘S or ⌘↩ saves, Esc cancels, and the other keys are the text's |
+| ⌘P | Pin or unpin (not collection rows) |
 | ⌘⌫ (also ⇧⌦, ⇧⌫) | Delete |
 | ⌥↑ ⌥↓ | In a collection: move the row |
-| ⌘↩ | In a collection: paste in order |
+| ⌘↩ | On a collection row (also one a search found): paste in order |
 
 ## Pasting (`paste`, `ClipboardIO.write`)
 
 1. `write` puts the clip on the general pasteboard with Clipmark's own marker type, so the watcher doesn't keep it again. Formatted text carries its HTML/RTF unless plain was asked for; files go as file URLs, or their paths as text when plain. Table rows (an image with text, in a collection or not) follow `rowsAs` (image, text or both), and a long thin row image is padded to at most 19 : 1 (`photoShaped`) so chat apps send it as a photo.
 2. `lastChangeCount` is updated and the clip is `touch`ed (it moves up).
-3. The popup closes, and 60 ms later Drawer posts ⌘V with `CGEvent` at the HID tap. That needs **Accessibility** (`CGPreflightPostEventAccess`). Without it, a toast says to press ⌘V, and `CGRequestPostEventAccess` is called every time: macOS prompts the first time, and later it puts this build's signature in the Accessibility list (a grant for an older signature, such as the old Cropmark.app, doesn't cover it; `tccutil reset Accessibility local.cropmark` clears one).
+3. The popup closes, and 60 ms later Drawer posts ⌘V with `CGEvent` at the HID tap. That needs **Accessibility** (`CGPreflightPostEventAccess`). Without it, `pasteStep` decides: the first time while Drawer runs, `Permission.askForAccessibility` shows a dialog (Open System Settings, Not Now); after that a toast says to press ⌘V. Opening System Settings also calls `CGRequestPostEventAccess`, which puts this build's signature in the Accessibility list (a grant for an older signature, such as the old Cropmark.app, doesn't cover it; `tccutil reset Accessibility local.cropmark` clears one).
 
 ## Collections
 
@@ -77,14 +82,22 @@ Rows from Split Rows are clips with a `collection` and a `position`. Each is an 
 - `addCollection(name:rows:)` and `appendToCollection(_:rows:)` are what `AppDelegate.handOverRows` calls with a `RowBatch`. Appending to a collection that was deleted meanwhile fails with "That collection was deleted."
 - With Settings › Cropmark › *Keep rows together as a collection* off, `RowBatch.collection` is false and `handOverRows` calls `addRowsToHistory(_:)` instead. The rows become ordinary clips, pruned and cleared like the rest. `ClipStore.addRows` puts the last row in first, a millisecond apart, so row 1 lists on top. Like any copies, two identical rows become one clip.
 - `prune` and `clearUnpinned` leave collection rows alone; `deleteCollection` (Settings › Clipmark › Collections) removes one with its rows.
-- The popup lists each collection as a filter chip after the fixed ones, rows in `position` order. ⌥↑/⌥↓ swap a row with its neighbour (`moveInCollection`).
+- The popup lists each collection as a chip on a row of their own, rows in `position` order. ⌥↑/⌥↓ swap a row with its neighbour (`moveInCollection`).
 - Pasting a row follows `rowsAs`: the image, the text (columns separated by tabs), or both. ⇧↩ always pastes the text.
+
+## Editing a clip
+
+- **Text** is edited in the preview pane (`model.editing`). Choosing another clip, another filter or closing the popup drops the edit. Saving calls `ClipStore.updateText`: it replaces the text, drops the HTML and RTF (they're for the old text) and recomputes the hash. The editor turns off smart quotes and dashes, which would spoil code and IDs.
+- **Images** go to Cropmark: `onEditImage` → `AppDelegate.editClip` → the editor in clip mode (see [Editor](editor.md)) → `replaceImage` → `ClipStore.updateImage`, which keeps the clip's text, app and place in a collection. The pixels per point come from the PNG's dpi and are written back, so an edited Retina screenshot still pastes at its size.
+- **Files** can't be edited.
+- `hash` is unique, so if another history clip already has the new content, that one is deleted and its pin carries over (`mergeDuplicate`). A collection row keeps the key of its place (`rowKey`) and never merges.
+- Keys that belong to an input method (Return or Esc while writing Chinese, say) go to it, not to the popup.
 
 ## Paste in order
 
 ⌘↩ on a collection row: `startQueue(from:)` pastes that row, then each ⌘V the person presses in any app gets the next one.
 
-- It needs Accessibility (`AXIsProcessTrusted`), for the paste and for the global key monitor; without it a toast says so and nothing starts.
+- It needs Accessibility (`AXIsProcessTrusted`), for the paste and for the global key monitor; without it the same dialog explains (every time) and nothing starts.
 - `NSEvent.addGlobalMonitorForEvents(.keyDown)` watches for ⌘V (key code `kVK_ANSI_V`, or a layout's "v") and Esc. It only listens: the keys still reach the app. Clipmark's own ⌘V is marked with `eventSourceUserData = ownEventMark` and ignored.
 - After the person's ⌘V, the next row goes on the clipboard 250 ms later (the app reads the clipboard first). After Clipmark's own first paste it waits 60 ms + 2 × 250 ms. A `queueGeneration` counter drops steps scheduled for an earlier run.
 - Past the last row, on Esc, on the panel's Stop, or when Clipmark is switched off or that collection is deleted, `stopQueue()` removes the monitor and closes the panel.
@@ -109,8 +122,8 @@ The Settings tab is `ClipmarkSettingsView` in `SettingsWindow.swift` (see [Setti
 
 ## Checking changes
 
-- `--debug-clipmark-checks`: about 100 checks ported from the Windows unit tests (model, search, store with an in-memory key, `decide`, `photoShaped`). Every line should say PASS.
-- `--debug-popup [--query text] [--filter images] [--show-in-captures] [--quit-after N]`: the popup over sample clips in an in-memory store. Prints `WINDOW …` like the other window flags; add `--show-in-captures` before grabbing it with `screencapture`, or the area is blank.
+- `--debug-clipmark-checks`: about 180 checks, many ported from the Windows unit tests (model, search, store with an in-memory key, editing, the popup's logic, `decide`, `photoShaped`). Every line should say PASS.
+- `--debug-popup [--query text] [--filter images] [--edit] [--show-in-captures] [--quit-after N]`: the popup over sample clips in an in-memory store. Prints `WINDOW …` like the other window flags; add `--show-in-captures` before grabbing it with `screencapture`, or the area is blank.
 - `--debug-read`: what would happen to the clipboard as it is (read only).
 - `--debug-settings 3`: the Clipmark tab, over the sample history (with a collection).
 - `--debug-popup --filter invoices`: the sample collection.

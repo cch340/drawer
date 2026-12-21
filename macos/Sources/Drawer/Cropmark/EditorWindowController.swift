@@ -27,9 +27,11 @@ final class EditorModel: NSObject, ObservableObject {
     }
 }
 
-/// The window that opens after a capture: actions in the toolbar, the screenshot
-/// in the middle, and a floating glass palette of tools along the bottom.
-final class EditorWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate {
+/// The window that opens after a capture: actions in the toolbar (`EditorToolbar`), the
+/// screenshot in the middle, and a floating glass palette of tools along the bottom.
+///
+/// In clip mode it edits an image from Clipmark's history: Update Clip sends the result back.
+final class EditorWindowController: NSWindowController, NSWindowDelegate {
     var onClose: ((EditorWindowController) -> Void)?
     var onPin: ((CGImage, CGFloat) -> Void)?
 
@@ -39,8 +41,18 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     private let undo = UndoManager()
     private let model = EditorModel()
     private var subscriptions: Set<AnyCancellable> = []
-    private let copyButton = NSButton(title: "Copy", target: nil, action: nil)
-    private var copyItem: NSToolbarItem?
+    private let bar: EditorBarModel
+    private var toolbarView: NSView?
+    private static let minHeight: CGFloat = 420
+
+    /// A Clipmark image being edited: which clip, and what puts the finished picture back in it
+    /// (it says whether that worked).
+    struct ClipEdit {
+        let id: Int64
+        let update: (CGImage) -> Bool
+    }
+    private let clip: ClipEdit?
+    var clipID: Int64? { clip?.id }
 
     /// changeCount at the last copy/save, to know whether closing would lose work.
     private var cleanChangeCount = 0
@@ -54,29 +66,25 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     private var splitBar: NSView?
     private var splitModel: SplitModel?
 
-    init(image: CGImage, scale: CGFloat) {
+    init(image: CGImage, scale: CGFloat, clip: ClipEdit? = nil) {
         pixelScale = max(scale, 1)
+        self.clip = clip
+        bar = EditorBarModel(forClip: clip != nil)
         canvas = EditorCanvasView(image: image, pixelScale: pixelScale)
 
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 640),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
-        window.title = "Cropmark"
-        window.subtitle = "\(image.width) × \(image.height) px"
+        window.title = "Cropmark — \(clip == nil ? "" : "editing a clip, ")\(image.width) × \(image.height) px"
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 800, height: 420)
-        window.toolbarStyle = .unified
+        window.titlebarAppearsTransparent = true // the header draws the background
         super.init(window: window)
         window.delegate = self
 
-        let toolbar = NSToolbar(identifier: "editor")
-        toolbar.delegate = self
-        toolbar.displayMode = .iconAndLabel // names under the icons
-        toolbar.allowsUserCustomization = false
-        window.toolbar = toolbar
-
         buildContent(in: window)
         bindModel()
+        watchUndo()
+        updateMinWidth()
         sizeWindow(window, imagePixels: NSSize(width: image.width, height: image.height))
     }
 
@@ -113,24 +121,37 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = true
         scrollView.backgroundColor = .underPageBackgroundColor
+        scrollView.automaticallyAdjustsContentInsets = false // it starts below the header
+
+        let header = HeaderView()
+        let toolbar = makeToolbar()
 
         let palette = PaletteHostingView(rootView: ToolPalette(model: model))
         self.palette = palette
 
         let content = NSView()
-        for view in [scrollView, palette] as [NSView] {
+        for view in [scrollView, palette, header, toolbar] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
         }
+        window.contentView = content
+        let titleBottom = (window.contentLayoutGuide as? NSLayoutGuide)?.topAnchor ?? content.safeAreaLayoutGuide.topAnchor
         NSLayoutConstraint.activate([
-            scrollView.topAnchor.constraint(equalTo: content.topAnchor),
+            header.topAnchor.constraint(equalTo: content.topAnchor),
+            header.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            header.bottomAnchor.constraint(equalTo: toolbar.bottomAnchor),
+            toolbar.topAnchor.constraint(equalTo: titleBottom),
+            toolbar.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            toolbar.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            toolbar.heightAnchor.constraint(equalToConstant: EditorToolbar.height),
+            scrollView.topAnchor.constraint(equalTo: header.bottomAnchor),
             scrollView.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             palette.centerXAnchor.constraint(equalTo: content.centerXAnchor),
             palette.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -14),
         ])
-        window.contentView = content
     }
 
     private func bindModel() {
@@ -155,16 +176,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
                 MainActor.assumeIsolated { self?.canvas.color = color }
             }
             .store(in: &subscriptions)
-        // A new accent in Settings → Appearance repaints the Copy button and the selection outline.
-        // (@Published emits before the value changes, so use the emitted one.)
+        // A new accent in Settings → Appearance repaints the selection outline (the toolbar and
+        // palette watch it themselves).
         Preferences.shared.$accent.dropFirst()
-            .sink { [weak self] accent in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    if #available(macOS 26.0, *) { self.copyItem?.backgroundTintColor = accent.color }
-                    self.copyButton.bezelColor = accent.color
-                    self.canvas.needsDisplay = true
-                }
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.canvas.needsDisplay = true }
             }
             .store(in: &subscriptions)
     }
@@ -174,8 +190,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         let screen = NSScreen.underMouse ?? NSScreen.main
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let padding: CGFloat = 40
+        let header = window.frame.height - window.contentLayoutRect.height + EditorToolbar.height
         let natural = NSSize(width: imagePixels.width / pixelScale + padding,
-                             height: imagePixels.height / pixelScale + padding + paletteHeight)
+                             height: imagePixels.height / pixelScale + padding + paletteHeight + header)
         let size = NSSize(width: min(max(natural.width, window.minSize.width), visible.width * 0.9),
                           height: min(max(natural.height, window.minSize.height), visible.height * 0.85))
         window.setContentSize(size)
@@ -193,90 +210,86 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
 
     // MARK: - Toolbar
 
-    private enum Item {
-        static let copyText = NSToolbarItem.Identifier("copyText")
-        static let split = NSToolbarItem.Identifier("split")
-        static let pin = NSToolbarItem.Identifier("pin")
-        static let drag = NSToolbarItem.Identifier("drag")
-        static let undo = NSToolbarItem.Identifier("undo")
-        static let save = NSToolbarItem.Identifier("save")
-        static let copy = NSToolbarItem.Identifier("copy")
-        static let zoom = NSToolbarItem.Identifier("zoom")
-    }
-
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Item.undo, Item.zoom, .flexibleSpace, Item.copyText, Item.split, Item.pin, Item.drag, Item.save, Item.copy]
-    }
-
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar)
-    }
-
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
-                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        switch id {
-        case Item.undo: return button(id, "arrow.uturn.backward", "Undo", tip: "Undo (⌘Z)", #selector(undoClicked(_:)))
-        case Item.copyText: return button(id, "text.viewfinder", "Copy Text", tip: "Copy the text in this screenshot", #selector(copyTextClicked(_:)))
-        case Item.split: return button(id, "tablecells", "Split Rows", tip: "Cut a table into one image per row, for Clipmark", #selector(splitClicked(_:)))
-        case Item.pin: return button(id, "pin", "Pin", tip: "Pin: float this screenshot above all windows", #selector(pinClicked(_:)))
-        case Item.save: return button(id, "square.and.arrow.down", "Save", tip: "Save as PNG (⌘S)", #selector(saveDocument(_:)))
-        case Item.zoom:
-            let item = NSToolbarItem(itemIdentifier: id)
-            item.view = makeZoomControl()
-            item.label = "Zoom"
-            item.toolTip = "Zoom out (⌘−), zoom presets, zoom in (⌘+). Pinch or ⌘-scroll also zooms."
-            return item
-        case Item.drag:
-            let item = NSToolbarItem(itemIdentifier: id)
-            let source = DragSourceView()
-            source.imageProvider = { [weak self] in
+    /// The toolbar's view. It sits at the top of the content, under the title, on a background
+    /// that runs behind both (`HeaderView`). (A titlebar accessory would do that by itself, but
+    /// macOS makes one no taller than the title bar.)
+    private func makeToolbar() -> NSView {
+        let view = NSHostingView(rootView: EditorToolbar(
+            model: bar,
+            zoomControl: makeZoomControl(),
+            dragImage: { [weak self] in
                 guard let self, let image = self.canvas.renderFinalImage() else { return nil }
                 return (image, self.pixelScale)
-            }
-            item.view = source
-            item.label = "Drag"
-            item.toolTip = "Drag the image into another app"
-            return item
-        case Item.copy:
-            let item = NSToolbarItem(itemIdentifier: id)
-            item.label = "Copy"
-            item.toolTip = "Copy to clipboard (⌘C)"
-            copyItem = item
-            if #available(macOS 26.0, *) {
-                item.label = "" // the button already says Copy
-                // A native prominent (tinted) toolbar button.
-                item.title = "Copy"
-                item.isBordered = true
-                item.style = .prominent
-                item.backgroundTintColor = Brand.accentColor
-                item.target = self
-                item.action = #selector(copy(_:))
-                return item
-            }
-            copyButton.bezelStyle = .push
-            copyButton.bezelColor = Brand.accentColor
-            copyButton.target = self
-            copyButton.action = #selector(copy(_:))
-            copyButton.keyEquivalent = "" // ⌘C comes through the Edit menu, so text fields still get it
-            copyButton.toolTip = "Copy to clipboard (⌘C)"
-            copyButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 76).isActive = true
-            item.view = copyButton
-            return item
-        default:
-            return nil
+            },
+            onAction: { [weak self] in self?.act($0) },
+            onWidthChange: { [weak self] in
+                // Once this layout pass is over: it may resize the window.
+                Task { @MainActor in self?.updateMinWidth() }
+            }))
+        view.safeAreaRegions = [] // the title above counts as one
+        toolbarView = view
+        return view
+    }
+
+    private func act(_ action: EditorToolbar.Action) {
+        switch action {
+        case .undo: undoClicked()
+        case .redo: redoClicked()
+        case .updateClip: updateClip()
+        case .copy: copy(nil)
+        case .save: saveDocument(nil)
+        case .pin: pinClicked()
+        case .copyText: copyTextClicked()
+        case .splitRows: splitClicked()
+        }
+        if window?.isVisible == true { window?.makeFirstResponder(canvas) }
+    }
+
+    /// Undo and Redo in the bar follow the undo manager; both are off in Split Rows.
+    private func watchUndo() {
+        for name in [Notification.Name.NSUndoManagerDidCloseUndoGroup, .NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+            NotificationCenter.default.publisher(for: name, object: undo)
+                .sink { [weak self] _ in MainActor.assumeIsolated { self?.updateUndoButtons() } }
+                .store(in: &subscriptions)
         }
     }
 
-    private func button(_ id: NSToolbarItem.Identifier, _ symbol: String, _ label: String, tip: String,
-                        _ action: Selector) -> NSToolbarItem {
-        let item = NSToolbarItem(itemIdentifier: id)
-        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
-        item.label = label
-        item.toolTip = tip
-        item.target = self
-        item.action = action
-        item.isBordered = true
-        return item
+    private func updateUndoButtons() {
+        let on = splitModel == nil
+        bar.canUndo = on && undo.canUndo
+        bar.canRedo = on && undo.canRedo
+        bar.undoTitle = undo.undoMenuItemTitle
+        bar.redoTitle = undo.redoMenuItemTitle
+    }
+
+    /// The narrowest window that shows every button in full: the toolbar, or the tool palette
+    /// with its margins, whichever is wider. Measured from the views, since their labels change.
+    private var neededWidth: CGFloat {
+        let margins: CGFloat = 2 * 14
+        return max(toolbarView?.fittingSize.width ?? 0, (palette?.fittingSize.width ?? 0) + margins).rounded(.up)
+    }
+
+    /// Keeps the window at least `neededWidth` wide, widening it now if it's narrower (a new
+    /// `minSize` alone only applies the next time it's resized).
+    private func updateMinWidth() {
+        guard let window else { return }
+        let width = neededWidth
+        window.minSize = NSSize(width: width, height: Self.minHeight)
+        guard window.frame.width < width, !window.styleMask.contains(.fullScreen) else { return }
+        var frame = window.frame
+        frame.size.width = width
+        if let visible = window.screen?.visibleFrame { frame.origin.x = max(visible.minX, min(frame.minX, visible.maxX - width)) }
+        window.setFrame(frame, display: true)
+    }
+
+    /// The harness's `--width`: a window narrower than it may be, which then has to widen.
+    func narrowForTesting(to width: CGFloat) {
+        guard let window else { return }
+        window.minSize = NSSize(width: 100, height: Self.minHeight)
+        window.setFrame(NSRect(origin: window.frame.origin, size: NSSize(width: width, height: window.frame.height)), display: true)
+        print("NARROWED \(Int(window.frame.width))")
+        updateMinWidth()
+        print("NEEDS \(Int(neededWidth)) (toolbar \(Int(toolbarView?.fittingSize.width ?? 0)), palette \(Int(palette?.fittingSize.width ?? 0))), NOW \(Int(window.frame.width)), BAR HEIGHT \(Int(toolbarView?.frame.height ?? 0))")
     }
 
     /// [−] [100% ▾] [+]: the middle segment opens zoom presets.
@@ -331,9 +344,23 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
 
     // MARK: - Actions
 
-    @objc private func undoClicked(_ sender: Any?) {
+    private func undoClicked() {
         canvas.commitText()
         if undo.canUndo { undo.undo() }
+    }
+
+    private func redoClicked() {
+        canvas.commitText()
+        if undo.canRedo { undo.redo() }
+    }
+
+    /// Puts the finished picture back in the clip and closes. If the clip can't take it (it was
+    /// deleted meanwhile), the editor stays open, so the markup isn't lost.
+    private func updateClip() {
+        guard let clip, let image = canvas.renderFinalImage() else { return NSSound.beep() }
+        guard clip.update(image) else { return }
+        closeConfirmed = true
+        window?.close()
     }
 
     func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? {
@@ -342,14 +369,14 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
 
     // MARK: - Split Rows
 
-    @objc private func splitClicked(_ sender: Any?) {
+    private func splitClicked() {
         splitModel == nil ? startSplit() : cancelSplit()
     }
 
     /// Opens Split Rows on the finished screenshot: Cropmark finds the rows, the person
     /// adjusts them, and Send hands them to Clipmark.
     func startSplit() {
-        guard splitModel == nil, let window else { return }
+        guard splitModel == nil, clip == nil, let window else { return }
         guard let collections = SplitRowsBridge.collections() else {
             Toast.show("Clipmark is off", detail: "Turn it on in Drawer's Settings › General to keep table rows.", symbol: "info.circle.fill", duration: 3)
             return
@@ -376,6 +403,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
             ])
         }
         splitBar = bar
+        updateUndoButtons()
         window.makeFirstResponder(canvas)
     }
 
@@ -386,6 +414,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         splitBar?.removeFromSuperview()
         splitBar = nil
         palette?.isHidden = false
+        updateUndoButtons()
         window?.makeFirstResponder(canvas)
     }
 
@@ -416,12 +445,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         }
     }
 
-    @objc private func copyTextClicked(_ sender: Any?) {
+    private func copyTextClicked() {
         let image = canvas.plainImage
         Task { await CaptureController.copyText(in: image) }
     }
 
-    @objc private func pinClicked(_ sender: Any?) {
+    private func pinClicked() {
         guard let image = canvas.renderFinalImage() else { return NSSound.beep() }
         onPin?(image, pixelScale)
         closeConfirmed = true
@@ -432,7 +461,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         guard let image = canvas.renderFinalImage(), ImageExport.copyToClipboard(image, scale: pixelScale)
         else { return NSSound.beep() }
         cleanChangeCount = canvas.changeCount
-        if Preferences.shared.closeEditorAfterCopy {
+        if Preferences.shared.closeEditorAfterCopy, clip == nil { // a clip still wants Update Clip
             Toast.show("Copied screenshot", symbol: "doc.on.doc.fill")
             closeConfirmed = true
             window?.close()
@@ -468,12 +497,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     }
 
     private func flashCopied() {
-        copyButton.title = "Copied"
-        copyItem?.title = "Copied"
+        bar.copied = true
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.2))
-            self?.copyButton.title = "Copy"
-            self?.copyItem?.title = "Copy"
+            self?.bar.copied = false
         }
     }
 
@@ -483,8 +510,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         canvas.commitText()
         if closeConfirmed || !hasUnsavedChanges { return true }
         let alert = NSAlert()
-        alert.messageText = "Close without copying or saving?"
-        alert.informativeText = "Your markup on this screenshot will be lost."
+        alert.messageText = clip == nil ? "Close without copying or saving?" : "Close without updating the clip?"
+        alert.informativeText = clip == nil ? "Your markup on this screenshot will be lost."
+            : "Your changes to this picture will be lost. The clip stays as it was."
         alert.addButton(withTitle: "Close")
         alert.addButton(withTitle: "Keep Editing")
         alert.beginSheetModal(for: sender) { [weak self] response in
@@ -499,6 +527,30 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
 
     func windowWillClose(_ notification: Notification) {
         onClose?(self)
+    }
+}
+
+/// The background of the title and the toolbar. Dragging it moves the window, as a title bar does.
+private final class HeaderView: NSVisualEffectView {
+    init() {
+        super.init(frame: .zero)
+        material = .titlebar
+        blendingMode = .withinWindow
+        let line = NSBox()
+        line.boxType = .separator
+        line.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(line)
+        NSLayoutConstraint.activate([
+            line.leadingAnchor.constraint(equalTo: leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: trailingAnchor),
+            line.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.performDrag(with: event)
     }
 }
 
@@ -689,24 +741,14 @@ final class PaletteHostingView<Content: View>: NSHostingView<Content> {
     }
 }
 
-/// A toolbar handle you drag to drop the finished image into another app (Finder, Slack, Mail…).
+/// The toolbar's Drag handle: drag it to drop the finished image into another app (Finder,
+/// Slack, Mail…). It draws nothing; the bar's label shows through.
 final class DragSourceView: NSView, NSDraggingSource {
     var imageProvider: (() -> (CGImage, CGFloat)?)?
     private var dragStarted = false
 
-    init() {
-        super.init(frame: NSRect(x: 0, y: 0, width: 34, height: 28))
-        let icon = NSImageView(image: NSImage(systemSymbolName: "hand.draw", accessibilityDescription: "Drag image") ?? NSImage())
-        icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
-        icon.contentTintColor = .secondaryLabelColor
-        icon.frame = bounds
-        icon.autoresizingMask = [.width, .height]
-        addSubview(icon)
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-    override var intrinsicContentSize: NSSize { NSSize(width: 34, height: 28) }
+    /// Dragging it drags the image, never the window.
+    override var mouseDownCanMoveWindow: Bool { false }
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .openHand)

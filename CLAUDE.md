@@ -34,10 +34,10 @@ There's no test suite and no linter. Check changes with `DebugHarness` (`macos/S
 - `--debug-stitch tall.png --frame-height N --steps 40,120,…`: simulates scrolling and stitching. It prints whether the result is "identical to the original".
 - `--debug-fullpage tall.png [--per-point 2] [--start Y] [--inverted] [--instant] [--lazy N]`: full page capture on a simulated page. It prints whether the result is "identical to the original".
 - `--debug-ocr img.png`, `--debug-zeros` (OCR's O-for-0 rule), `--debug-keys` (shortcut names and macOS clash detection).
-- Clipmark: `--debug-clipmark-checks` (store, search, model and clipboard rules; prints PASS/FAIL per check), `--debug-read` (what Clipmark would keep from the clipboard as it is; reads only, prints no content), `--debug-popup [--query text] [--filter images] [--show-in-captures]` (the history over sample clips in an in-memory store; `--filter invoices` opens the sample collection).
+- Clipmark: `--debug-clipmark-checks` (store, search, model and clipboard rules; prints PASS/FAIL per check), `--debug-read` (what Clipmark would keep from the clipboard as it is; reads only, prints no content), `--debug-popup [--query text] [--filter images] [--edit] [--show-in-captures]` (the history over sample clips in an in-memory store; `--filter invoices` opens the sample collection, `--edit` starts with the selected clip being edited). The popup takes the keyboard, so what the person is typing lands in it: open it only when needed, one at a time.
 - Split Rows: `--debug-split-checks` (finding rows, row text, the real OCR on a drawn table), `--debug-split-rows [img.png] [--out dir]` (the cuts, columns and each row's text; no UI), `--debug-split [img.png] [--into]` (the editor in Split Rows over a sample Clipmark; the sample table when no image), `--debug-queue` (the paste-in-order panel).
 - Window flags print ` ID n` at the end of each `WINDOW` line: `screencapture -x -o -l<n> file.png` grabs that window even when it's behind others (the harness can't come to the front over VS Code).
-- `--debug-editor img.png [--scale 1] [--zoom 200]`, `--debug-pin`, `--debug-overlay`, `--debug-settings 0-5`, `--debug-toast`, `--debug-capture area|fullscreen|text|scrolling|fullpage`. Add `--theme light|dark` and `--accent teal` to see a window in another appearance. These open real UI and print `WINDOW x,y,w,h` (top-left global points) and `MOUSE x,y`. Add `--quit-after N`, then `screencapture -x -o -l<ID> file.png` (the ID ends the `WINDOW` line) to look at just that window, even behind VS Code.
+- `--debug-editor img.png [--scale 1] [--zoom 200] [--for-clip] [--width 500]` (`--for-clip`: clip mode, with Update Clip; `--width`: made too narrow, to check that it widens), `--debug-pin`, `--debug-overlay`, `--debug-settings 0-5 [--missing-permissions]`, `--debug-toast`, `--debug-capture area|fullscreen|text|scrolling|fullpage`. Add `--theme light|dark` and `--accent teal` to see a window in another appearance. These open real UI and print `WINDOW x,y,w,h` (top-left global points) and `MOUSE x,y`. Add `--quit-after N`, then `screencapture -x -o -l<ID> file.png` (the ID ends the `WINDOW` line) to look at just that window, even behind VS Code.
 
 Things to know about the harness:
 - It runs unbundled. It uses the terminal's Screen Recording permission and the UserDefaults domain `Drawer`, not the app's `local.cropmark`, so test data there doesn't touch the real settings.
@@ -75,7 +75,7 @@ Each area has a deeper write-up in `docs/modules/` (index: `docs/modules/README.
 
 **Editor.**
 - `EditorWindowController` owns:
-  - the `NSToolbar` actions
+  - the toolbar (`EditorToolbar`, a SwiftUI bar at the top of the content, not an `NSToolbar`, so no button is ever hidden) and the minimum width that goes with it (`neededWidth`)
   - the zoom control
   - the floating SwiftUI `ToolPalette` (in a hit-test-passthrough hosting view)
   - an `EditorModel` (tool, color, size) bridged to the canvas with Combine
@@ -91,6 +91,7 @@ Each area has a deeper write-up in `docs/modules/` (index: `docs/modules/README.
 - `AppDelegate` is the shell: the menu bar menu, hot keys (registered only for tools that are on, `DrawerTool` / `Preferences.isEnabled`), links, and at launch it quits a running old `Cropmark` executable (same bundle ID).
 - `ClipmarkController` polls `NSPasteboard.changeCount` every 0.4 s, decides what to keep (`ClipboardIO.decide`: files, then text, then image), and stores it in `ClipStore` (SQLite, same schema as Windows; text, app, images and formatting sealed with AES-GCM, key in the Keychain, dedup by HMAC). The popup is a non-activating `NSPanel` with SwiftUI inside (`ClipmarkPopup.swift`); paste writes the clip with Clipmark's own marker type and posts ⌘V (Accessibility).
 - Split Rows crosses both tools: the editor's `SplitModel`/`SplitBar` (`Cropmark/SplitRows.swift`, cuts by `RowSplitter`, row text by `TextRecognizer.words`) hand a `RowBatch` to `SplitRowsBridge.deliver`, which `AppDelegate` points at Clipmark's `addCollection`/`appendToCollection`; `SplitRowsBridge.collections` offers Clipmark's collections (nil when Clipmark is off). Paste in order (⌘↩ on a collection row) watches ⌘V/Esc with a global `NSEvent` monitor and ignores Clipmark's own ⌘V by its `eventSourceUserData` mark.
+- Editing a clip: text is edited in the popup (`ClipmarkPopupModel.editing`, `ClipStore.updateText`). An image goes the other way across the tools: `ClipmarkController.onEditImage`, which `AppDelegate.editClip` points at Cropmark's editor in clip mode (`EditorWindowController.ClipEdit`), and Update Clip comes back through `replaceImage`.
 - Details in `docs/modules/clipmark.md` and `docs/modules/editor.md`.
 
 **Look and feel.** `Brand.swift` has:
