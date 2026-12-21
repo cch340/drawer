@@ -150,9 +150,13 @@ final class ClipmarkPopupModel: ObservableObject {
             let rows = clips.indices.filter { clips[$0].collection == collection }
             matches = q.words.isEmpty ? rows : searchClips(rows.map { clips[$0] }, q).map { rows[$0] }
         } else {
-            // The history, which never lists collection rows.
-            let pool = clips.indices.filter { clips[$0].collection == nil }
-            matches = searchClips(pool.map { clips[$0] }, q).map { pool[$0] }
+            func found(_ pool: [Int]) -> [Int] { searchClips(pool.map { clips[$0] }, q).map { pool[$0] } }
+            matches = found(clips.indices.filter { clips[$0].collection == nil })
+            // The history doesn't list collection rows, but a search for words in All finds them
+            // too: after the history's matches, so a big table can't bury those.
+            if filter == .all, !q.words.isEmpty {
+                matches += found(clips.indices.filter { clips[$0].collection != nil })
+            }
         }
         if let keepID, let at = matches.firstIndex(where: { clips[$0].id == keepID }) {
             selected = at
@@ -166,7 +170,7 @@ final class ClipmarkPopupModel: ObservableObject {
     /// The row selected when the list opens or the search changes. Pinned clips are listed
     /// first, but what's wanted is usually the latest copy, so while nothing is typed it's the
     /// first unpinned clip (the first row when every clip is pinned, or in a collection). A
-    /// search starts at the best match.
+    /// search starts at its first match.
     private var startRow: Int {
         if typed || inCollection != nil { return 0 }
         return matches.firstIndex { !clips[$0].pinned } ?? 0
@@ -249,8 +253,9 @@ final class ClipmarkPopupModel: ObservableObject {
         return "Earlier"
     }
 
-    /// The list's lines: group headings (only while nothing is typed, outside a collection)
-    /// and rows (positions in `matches`).
+    /// The list's lines: rows (positions in `matches`) and headings. Outside a collection the
+    /// clips are grouped by day while nothing is typed, and a search has one heading, over the
+    /// rows it found in collections.
     var lines: [PopupLine] {
         let grouped = !typed && inCollection == nil
         let todayStart = Int64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 * 1000)
@@ -260,6 +265,9 @@ final class ClipmarkPopupModel: ObservableObject {
             if grouped {
                 let g = Self.group(clips[index], todayStart: todayStart)
                 if g != last { out.append(.header(g)); last = g }
+            } else if inCollection == nil, clips[index].collection != nil, last == nil {
+                last = "In collections"
+                out.append(.header("In collections"))
             }
             out.append(.row(pos))
         }
@@ -294,7 +302,8 @@ final class ClipmarkPopupModel: ObservableObject {
             if let clip = selectedClip { onAction(.move(clip.id, by: -1)) }
         case (kVK_DownArrow, [.option]) where inCollection != nil:
             if let clip = selectedClip { onAction(.move(clip.id, by: 1)) }
-        case (kVK_Return, [.command]) where inCollection != nil, (kVK_ANSI_KeypadEnter, [.command]) where inCollection != nil:
+        case (kVK_Return, [.command]) where selectedClip?.collection != nil,
+             (kVK_ANSI_KeypadEnter, [.command]) where selectedClip?.collection != nil:
             if let clip = selectedClip { onAction(.pasteInOrder(from: clip.id)) }
         case (kVK_Return, []), (kVK_ANSI_KeypadEnter, []):
             if let clip = selectedClip { onAction(.paste(clip.id, plain: false)) }
@@ -303,7 +312,7 @@ final class ClipmarkPopupModel: ObservableObject {
         case (kVK_ANSI_E, [.command]): startEdit()
         case (kVK_ANSI_P, [.command]):
             // Collection rows have no pin: they're kept anyway.
-            if inCollection == nil, let clip = selectedClip { onAction(.togglePin(clip.id)) }
+            if let clip = selectedClip, clip.collection == nil { onAction(.togglePin(clip.id)) }
         case (kVK_Delete, [.command]), (kVK_ForwardDelete, [.shift]), (kVK_Delete, [.shift]):
             if let clip = selectedClip { onAction(.delete(clip.id)) }
         default:
@@ -736,7 +745,7 @@ private struct ClipDetail: View {
     private var footer: some View {
         let hints: [(String, String)] = if edit != nil {
             [("⌘S", "Save"), ("esc", "Cancel")]
-        } else if clip.collection != nil {
+        } else if model.inCollection != nil {
             [("⌥↑↓", "Move row"), ("⌘E", "Edit"), ("tab", "Next filter"), ("esc", "Close")]
         } else {
             (clip.kind == .files ? [] : [("⌘E", "Edit")]) + [("⌘1–9", "Paste row"), ("tab", "Next filter"), ("esc", "Close")]

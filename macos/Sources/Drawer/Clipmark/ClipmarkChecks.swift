@@ -347,7 +347,25 @@ enum ClipmarkChecks {
         m.reset()
         eq(ids(), [1, 2, 5], "the history doesn't list collection rows")
         m.query = "invoice"
-        eq(ids(), [1], "nor does a search in All")
+        eq(ids(), [1, 10, 11], "a search in All finds rows in collections, after the history")
+        eq(m.lines, [.row(0), .header("In collections"), .row(1), .row(2)], "under a heading of their own")
+        eq(m.selectedClip?.id, 1, "it starts at the history's best match")
+        m.query = "bolt"
+        eq(ids(), [11], "a row is found when the history has no match")
+        eq(m.lines, [.header("In collections"), .row(0)])
+        var sent = 0
+        let onAction = m.onAction
+        m.onAction = { _ in sent += 1 }
+        check(m.key(kVK_ANSI_P, [.command]) && sent == 0, "a row found in All can't be pinned")
+        check(m.key(kVK_Return, [.command]) && sent == 1, "but it can start pasting in order")
+        m.onAction = onAction
+        m.query = "invoice"
+        m.filter = .text
+        eq(ids(), [1], "the other filters search the history only")
+        m.filter = .all
+        m.query = "type:image"
+        eq(ids(), [], "a filter typed without words lists the history only")
+        m.query = "invoice"
         m.filter = .collection(9)
         eq(ids(), [10, 11], "a collection's chip searches its rows")
         m.query = "bolt"
