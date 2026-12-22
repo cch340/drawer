@@ -110,8 +110,11 @@ enum ClipboardIO {
         guard let src = CGImageSourceCreateWithData(png as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
         let properties = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
-        let scale = ((properties?[kCGImagePropertyDPIWidth] as? Double ?? 72) / 72).rounded()
-        return (image, (1...4).contains(scale) ? scale : 1)
+        // In typed steps: the Swift on GitHub's release machine can't work it out as one expression.
+        let dpi: Double = (properties?[kCGImagePropertyDPIWidth] as? Double) ?? 72
+        let scale: Double = (dpi / 72).rounded()
+        let usable: Bool = scale >= 1 && scale <= 4
+        return (image, usable ? scale : 1)
     }
 
     /// The picture in `png`, scaled down so its longest side is at most `side` pixels.
