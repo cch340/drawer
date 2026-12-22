@@ -2,7 +2,7 @@
 name = "drawer"
 version.workspace = true
 edition.workspace = true
-description = "Drawer for Windows: Cropmark, Clipmark and Typemark in one tray app"
+description = "Drawer for Windows: Cropmark, Clipmark, Typemark and Screenmark in one tray app"
 publish.workspace = true
 
 [lib]
@@ -16,6 +16,7 @@ path = "src/main.rs"
 cropmark.workspace = true
 clipmark.workspace = true
 typemark.workspace = true
+screenmark.workspace = true
 drawer-win.workspace = true
 drawer-shell.workspace = true
 egui.workspace = true

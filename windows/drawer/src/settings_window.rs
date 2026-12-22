@@ -1,5 +1,5 @@
 //! Drawer's Settings window: General (sign-in, which tools are on), Appearance (theme and
-//! accent, for every tool), Cropmark, Clipmark, Typemark, Shortcuts (every tool's, with the
+//! accent, for every tool), Cropmark, Clipmark, Typemark, Screenmark, Shortcuts (every tool's, with the
 //! recorder), About.
 //!
 //! Windows 11 Settings is the model: a sidebar of pages, then each setting as its own row in
@@ -22,6 +22,7 @@ use drawer_shell::style::palette;
 use drawer_shell::theme::semibold;
 use drawer_shell::widgets::{accent_button, button, card, divider, glyph, nav_item, note, page_title, radio_mark, radio_row, section, selected_fill, setting_row, shortcut_keys, switch};
 use egui::{Color32, RichText, Sense, Stroke, StrokeKind, Ui, vec2};
+use screenmark::app::RecKey;
 use std::path::PathBuf;
 use winit::event::WindowEvent;
 
@@ -39,12 +40,13 @@ pub enum Page {
     Cropmark,
     Clipmark,
     Typemark,
+    Screenmark,
     Shortcuts,
     About,
 }
 
 impl Page {
-    pub const ALL: [Page; 7] = [Page::General, Page::Appearance, Page::Cropmark, Page::Clipmark, Page::Typemark, Page::Shortcuts, Page::About];
+    pub const ALL: [Page; 8] = [Page::General, Page::Appearance, Page::Cropmark, Page::Clipmark, Page::Typemark, Page::Screenmark, Page::Shortcuts, Page::About];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -53,6 +55,7 @@ impl Page {
             Page::Cropmark => "Cropmark",
             Page::Clipmark => "Clipmark",
             Page::Typemark => "Typemark",
+            Page::Screenmark => "Screenmark",
             Page::Shortcuts => "Shortcuts",
             Page::About => "About",
         }
@@ -66,6 +69,7 @@ impl Page {
             Page::Cropmark => glyph::CROP,
             Page::Clipmark => glyph::CLIPBOARD,
             Page::Typemark => glyph::FONT,
+            Page::Screenmark => glyph::VIDEO,
             Page::Shortcuts => glyph::KEYBOARD,
             Page::About => glyph::INFO,
         }
@@ -77,6 +81,7 @@ impl Page {
             Page::Cropmark => tools.cropmark,
             Page::Clipmark => tools.clipmark,
             Page::Typemark => tools.typemark,
+            Page::Screenmark => tools.screenmark,
             _ => true,
         }
     }
@@ -92,8 +97,17 @@ pub enum Row {
     Typemark,
     /// Typemark's search popup shortcut.
     TypemarkSearch,
+    Screenmark(RecKey),
 }
 
+
+fn recording_shortcut(settings: &mut screenmark::settings::Settings, key: RecKey) -> &mut Option<Shortcut> {
+    match key {
+        RecKey::Area => &mut settings.area_shortcut,
+        RecKey::Screen => &mut settings.screen_shortcut,
+        RecKey::Pause => &mut settings.pause_shortcut,
+    }
+}
 
 /// Records `s` for `row`, taking the same combination away from any other row (in either
 /// tool), as Cropmark always did between its own commands.
@@ -113,12 +127,19 @@ pub fn assign_shortcut(tools: &mut crate::host::Tools, row: Row, s: Option<Short
         if row != Row::TypemarkSearch && tools.typemark.settings().search_shortcut == Some(s) {
             tools.typemark.settings_mut().search_shortcut = None;
         }
+        for key in RecKey::ALL {
+            let slot = recording_shortcut(tools.screenmark.settings_mut(), key);
+            if row != Row::Screenmark(key) && *slot == Some(s) {
+                *slot = None;
+            }
+        }
     }
     match row {
         Row::Cropmark(c) => tools.cropmark.settings_mut().set_shortcut(c, s),
         Row::Clipmark => tools.clipmark.settings_mut().shortcut = s,
         Row::Typemark => tools.typemark.settings_mut().pause_shortcut = s,
         Row::TypemarkSearch => tools.typemark.settings_mut().search_shortcut = s,
+        Row::Screenmark(key) => *recording_shortcut(tools.screenmark.settings_mut(), key) = s,
     }
     tools.shortcuts_changed();
 }
@@ -129,6 +150,8 @@ pub struct SettingsWindow {
     print_screen_setting: Option<u32>,
     proxy: Option<Proxy<ShellEvent>>,
     choosing_folder: bool,
+    /// The tool whose save folder is being chosen.
+    folder_for: Page,
     icon: Option<(u32, egui::TextureHandle)>,
     /// The ignored apps being edited, one per line.
     ignored_apps: Option<String>,
@@ -158,6 +181,7 @@ impl SettingsWindow {
             print_screen_setting: cropmark::app::registry::print_screen_setting(),
             proxy: None,
             choosing_folder: false,
+            folder_for: page,
             icon: None,
             ignored_apps: None,
             excluded_apps: None,
@@ -235,10 +259,13 @@ impl SettingsWindow {
         self.recorder.recording()
     }
 
-    pub fn folder_picked(&mut self, path: Option<PathBuf>, settings: &mut cropmark::settings::Settings) {
+    pub fn folder_picked(&mut self, path: Option<PathBuf>, tools: &mut crate::host::Tools) {
         self.choosing_folder = false;
         if let Some(path) = path {
-            settings.save_folder = path;
+            match self.folder_for {
+                Page::Screenmark => tools.screenmark.settings_mut().save_folder = path,
+                _ => tools.cropmark.settings_mut().save_folder = path,
+            }
         }
     }
 
@@ -269,14 +296,19 @@ impl SettingsWindow {
         }
     }
 
+    /// Asks for the save folder of the tool whose page is shown.
     fn choose_folder(&mut self, app: &mut DrawerCtx) {
         let Some(proxy) = self.proxy.clone() else { return };
         if self.choosing_folder {
             return;
         }
         self.choosing_folder = true;
+        self.folder_for = self.page;
         let window = app.window;
-        let folder = app.tools.cropmark.settings().save_folder.clone();
+        let folder = match self.page {
+            Page::Screenmark => app.tools.screenmark.settings().save_folder.clone(),
+            _ => app.tools.cropmark.settings().save_folder.clone(),
+        };
         std::thread::spawn(move || {
             // On Windows a winit window id is its HWND.
             let parent = Parent(u64::from(window) as isize);
@@ -331,6 +363,11 @@ impl SettingsWindow {
             let mut typ = app.tools.settings.typemark;
             if setting_row(ui, Some(glyph::FONT), "Typemark", Some("Text replacement: abbreviations become text as you type"), |ui| switch(ui, &mut typ, accent())) {
                 app.tools.set_typemark_enabled(typ);
+            }
+            divider(ui);
+            let mut rec = app.tools.settings.screenmark;
+            if setting_row(ui, Some(glyph::VIDEO), "Screenmark", Some("Screen recording"), |ui| switch(ui, &mut rec, accent())) {
+                app.tools.set_screenmark_enabled(rec);
             }
         });
         note(ui, "A tool that's off has no shortcuts or menu items: Clipmark stops keeping what you copy, and Typemark stops watching what you type. Settings, history and snippets are kept.");
@@ -608,6 +645,61 @@ impl SettingsWindow {
         note(ui, "One app per line, by its file name (Game.exe). Snippets never expand in password fields, and can't in apps running as administrator: Windows keeps other apps from typing into them.");
     }
 
+    fn recordings(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
+        use screenmark::settings::{COUNTDOWN_CHOICES, FPS_CHOICES};
+        page_title(ui, "Screenmark");
+        let settings = app.tools.screenmark.settings_mut();
+        section(ui, "What to record");
+        card(ui, |ui| {
+            setting_row(ui, Some(glyph::SOUND), "Computer sound", Some("What you hear: videos, calls, alerts"), |ui| switch(ui, &mut settings.computer_sound, accent()));
+            divider(ui);
+            setting_row(ui, Some(glyph::MICROPHONE), "Microphone", Some("Your voice, from the microphone Windows uses"), |ui| switch(ui, &mut settings.microphone, accent()));
+            divider(ui);
+            setting_row(ui, Some(glyph::CAMERA), "Camera", Some("You, in a round picture on the screen that you can drag and resize"), |ui| switch(ui, &mut settings.camera, accent()));
+            divider(ui);
+            setting_row(ui, Some(glyph::POINTER), "Mouse pointer", None, |ui| switch(ui, &mut settings.cursor, accent()));
+        });
+        note(ui, "The bar shown before each recording has these switches too.");
+        section(ui, "For whoever watches");
+        card(ui, |ui| {
+            setting_row(ui, Some(glyph::POINTER), "Rings around clicks", None, |ui| switch(ui, &mut settings.clicks, accent()));
+            divider(ui);
+            setting_row(ui, Some(glyph::KEYBOARD), "Shortcuts you press", Some("Like Ctrl C. What you type is never shown or kept"), |ui| switch(ui, &mut settings.keys, accent()));
+            divider(ui);
+            setting_row(ui, Some(glyph::SEARCH), "Zoom and polish afterwards", Some("Opens the editor when you stop. It zooms in on clicks and draws the pointer"), |ui| switch(ui, &mut settings.polish, accent()));
+        });
+        section(ui, "Video");
+        card(ui, |ui| {
+            setting_row(ui, Some(glyph::VIDEO), "Frames per second", Some("60 is smoother; 30 makes smaller files"), |ui| {
+                egui::ComboBox::from_id_salt("fps").selected_text(settings.fps.to_string()).width(110.0).show_ui(ui, |ui| {
+                    for fps in FPS_CHOICES {
+                        ui.selectable_value(&mut settings.fps, fps, fps.to_string());
+                    }
+                });
+            });
+            divider(ui);
+            let seconds = |s: u32| if s == 0 { "Off".to_string() } else { format!("{s} seconds") };
+            setting_row(ui, Some(glyph::TIMER), "Countdown", Some("Time to get ready before it starts"), |ui| {
+                egui::ComboBox::from_id_salt("countdown").selected_text(seconds(settings.countdown)).width(110.0).show_ui(ui, |ui| {
+                    for s in COUNTDOWN_CHOICES {
+                        ui.selectable_value(&mut settings.countdown, s, seconds(s));
+                    }
+                });
+            });
+        });
+        section(ui, "Save folder");
+        let path = settings.save_folder.display().to_string();
+        let choosing = self.choosing_folder;
+        let choose = card(ui, |ui| {
+            setting_row(ui, Some(glyph::FOLDER), &path, Some("Recordings are saved here"), |ui| {
+                ui.add_enabled_ui(!choosing, |ui| button(ui, None, "Choose…")).inner.clicked()
+            })
+        });
+        if choose {
+            self.choose_folder(app);
+        }
+    }
+
     fn shortcuts(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
         page_title(ui, "Shortcuts");
         let mut clicked: Option<Row> = None;
@@ -681,6 +773,26 @@ impl SettingsWindow {
                 }
             });
         }
+        if app.tools.settings.screenmark {
+            section(ui, "Screenmark");
+            card(ui, |ui| {
+                for (i, key) in RecKey::ALL.into_iter().enumerate() {
+                    if i > 0 {
+                        divider(ui);
+                    }
+                    let title = match key {
+                        RecKey::Area => "Record an area or window, or stop",
+                        RecKey::Screen => "Record the full screen, or stop",
+                        RecKey::Pause => "Pause or resume a recording",
+                    };
+                    let shortcut = *recording_shortcut(app.tools.screenmark.settings_mut(), key);
+                    let warning = app.tools.screenmark.is_taken(key).then_some("Another app or Windows already uses this shortcut.");
+                    if self.shortcut_row(ui, Row::Screenmark(key), title, shortcut, warning) {
+                        clicked = Some(Row::Screenmark(key));
+                    }
+                }
+            });
+        }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if button(ui, None, "Restore defaults").clicked() {
@@ -689,6 +801,7 @@ impl SettingsWindow {
                 app.tools.clipmark.settings_mut().shortcut = Some(DEFAULT_SHORTCUT);
                 app.tools.typemark.settings_mut().pause_shortcut = None;
                 app.tools.typemark.settings_mut().search_shortcut = None;
+                app.tools.screenmark.settings_mut().restore_default_shortcuts();
                 app.tools.shortcuts_changed();
             }
             if show_print_screen_button && button(ui, None, "Open keyboard settings").clicked() {
@@ -750,6 +863,8 @@ impl SettingsWindow {
             setting_row(ui, Some(glyph::CLIPBOARD), "Clipmark", Some("Clipboard history"), |_| {});
             divider(ui);
             setting_row(ui, Some(glyph::FONT), "Typemark", Some("Text replacement"), |_| {});
+            divider(ui);
+            setting_row(ui, Some(glyph::VIDEO), "Screenmark", Some("Screen recording"), |_| {});
         });
     }
 }
@@ -775,6 +890,7 @@ impl UiWindow<DrawerUi> for SettingsWindow {
                     Page::Cropmark => self.capture(ui, app),
                     Page::Clipmark => self.clipboard(ui, app),
                     Page::Typemark => self.snippets(ui, app),
+                    Page::Screenmark => self.recordings(ui, app),
                     Page::Shortcuts => self.shortcuts(ui, app),
                     Page::About => self.about(ui),
                 }
@@ -933,6 +1049,8 @@ mod tests {
         assert!(!Page::Cropmark.shown(&only(false, true, true)) && Page::Cropmark.shown(&only(true, false, false)));
         assert!(!Page::Clipmark.shown(&only(true, false, true)) && Page::Clipmark.shown(&only(false, true, false)));
         assert!(!Page::Typemark.shown(&only(true, true, false)) && Page::Typemark.shown(&only(false, false, true)));
+        let without = crate::settings::DrawerSettings { screenmark: false, ..Default::default() };
+        assert!(!Page::Screenmark.shown(&without) && Page::Screenmark.shown(&Default::default()));
         assert!(Page::Shortcuts.shown(&only(false, false, false)) && Page::General.shown(&only(false, false, false)));
     }
 
@@ -957,6 +1075,11 @@ mod tests {
         assert_eq!(tools.cropmark.settings().shortcut(Command::FullScreen), None, "taken from Cropmark");
         assign_shortcut(&mut tools, Row::Clipmark, None);
         assert_eq!(tools.clipmark.settings().shortcut, None);
+        let ctrl_shift_7 = screenmark::settings::DEFAULT_AREA;
+        assign_shortcut(&mut tools, Row::Typemark, Some(ctrl_shift_7));
+        assert_eq!(tools.screenmark.settings().area_shortcut, None, "taken from Screenmark");
+        assign_shortcut(&mut tools, Row::Screenmark(RecKey::Pause), Some(ctrl_shift_7));
+        assert_eq!((tools.typemark.settings().pause_shortcut, tools.screenmark.settings().pause_shortcut), (None, Some(ctrl_shift_7)));
         let _ = LoginStore::Local(false);
     }
 }

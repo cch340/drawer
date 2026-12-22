@@ -148,6 +148,9 @@ pub struct WindowsSettings {
     pub ignored_apps: Vec<String>,
     pub excluded_apps: Vec<String>,
     pub suggest: bool,
+    /// Screenmark's, all of them; its folder with `~` too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screenmark: Option<screenmark::settings::Settings>,
 }
 
 /// A clip in a file. Copied files aren't in one: they're only paths, to files the other
@@ -510,7 +513,7 @@ pub fn settings(tools: &Tools) -> FileSettings {
     FileSettings {
         appearance: name(&tools.settings.theme),
         accent,
-        tools: Some([("cropmark", tools.settings.cropmark), ("clipmark", tools.settings.clipmark), ("typemark", tools.settings.typemark)].map(|(k, v)| (k.to_string(), v)).into()),
+        tools: Some([("cropmark", tools.settings.cropmark), ("clipmark", tools.settings.clipmark), ("typemark", tools.settings.typemark), ("screenmark", tools.settings.screenmark)].map(|(k, v)| (k.to_string(), v)).into()),
         after_capture: name(&crop.after_capture),
         play_sound: Some(crop.play_sound),
         close_editor_after_copy: Some(crop.close_editor_after_copy),
@@ -534,6 +537,7 @@ pub fn settings(tools: &Tools) -> FileSettings {
             ignored_apps: clip.ignored_apps.clone(),
             excluded_apps: typ.excluded_apps.clone(),
             suggest: typ.suggest,
+            screenmark: Some(screenmark::settings::Settings { save_folder: with_tilde(&tools.screenmark.settings().save_folder).into(), ..tools.screenmark.settings().clone() }),
         }),
     }
 }
@@ -590,7 +594,7 @@ pub fn preview(file: &TransferFile, tools: &Tools) -> Preview {
         p.new_snippets = here.merge(library).added;
     }
     count_clips(file, tools.clipmark.store(), &mut p);
-    let on = [("cropmark", "Cropmark", tools.settings.cropmark), ("clipmark", "Clipmark", tools.settings.clipmark), ("typemark", "Typemark", tools.settings.typemark)];
+    let on = [("cropmark", "Cropmark", tools.settings.cropmark), ("clipmark", "Clipmark", tools.settings.clipmark), ("typemark", "Typemark", tools.settings.typemark), ("screenmark", "Screenmark", tools.settings.screenmark)];
     if let Some(wanted) = file.settings.as_ref().and_then(|s| s.tools.as_ref()) {
         for (key, title, here) in on {
             match wanted.get(key) {
@@ -825,6 +829,12 @@ fn apply_settings(s: &FileSettings, tools: &mut Tools) {
         set(&mut typ.search_shortcut, Some(w.typemark_search));
         set(&mut typ.excluded_apps, Some(w.excluded_apps.clone()));
         set(&mut typ.suggest, Some(w.suggest));
+        if let Some(rec) = &w.screenmark {
+            let folder = local_folder(&rec.save_folder.to_string_lossy()).filter(|f| f.is_dir());
+            let here = tools.screenmark.settings_mut();
+            let save_folder = folder.unwrap_or_else(|| here.save_folder.clone());
+            *here = screenmark::settings::Settings { save_folder, ..rec.clone() }.tidied();
+        }
         if tools.clipmark.settings().win_v != w.win_v
             && let Err(e) = tools.clipmark.set_win_v(w.win_v)
         {
@@ -842,6 +852,9 @@ fn apply_settings(s: &FileSettings, tools: &mut Tools) {
         }
         if let Some(v) = on.get("typemark").copied().filter(|v| *v != tools.settings.typemark) {
             tools.set_typemark_enabled(v);
+        }
+        if let Some(v) = on.get("screenmark").copied().filter(|v| *v != tools.settings.screenmark) {
+            tools.set_screenmark_enabled(v);
         }
     }
 }
@@ -1048,6 +1061,7 @@ mod tests {
         other.settings.accent = AccentChoice::Windows;
         other.settings.typemark = false;
         other.typemark.settings_mut().suggest = true;
+        *other.screenmark.settings_mut() = screenmark::settings::Settings { fps: 30, microphone: true, countdown: 5, save_folder: r"\\server\share".into(), ..Default::default() };
         let mut file = gather(Parts { settings: true, snippets: true, ..Default::default() }, &other);
         file.settings.as_mut().unwrap().windows.as_mut().unwrap().save_folder = r"C:\no\such\folder".into();
         assert_eq!(file.settings.as_ref().unwrap().accent.as_deref(), Some("system"), "Windows' accent is the system's");
@@ -1066,6 +1080,9 @@ mod tests {
         assert_eq!(here.clipmark.settings().ignored_apps, ["Secret.exe"], "app lists");
         assert_eq!(here.clipmark.settings().max_clips, clips_to_keep(100, unpinned), "a smaller limit deletes nothing");
         assert!(here.typemark.settings().suggest && here.settings.accent == AccentChoice::Windows && !here.settings.typemark);
+        let rec = here.screenmark.settings();
+        assert_eq!((rec.fps, rec.microphone, rec.countdown), (30, true, 5));
+        assert_eq!(rec.save_folder, screenmark::settings::default_save_folder(), "a folder on a network is left out");
         assert_eq!(here.cropmark.settings().save_folder, folder, "a missing folder is left out");
 
         // From a Mac: no shortcuts or app lists, names a Mac uses, values from the future.

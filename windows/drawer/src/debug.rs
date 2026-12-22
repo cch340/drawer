@@ -1,8 +1,8 @@
 //! The debug harness. `Drawer.exe --debug-…` runs one part of Drawer or of a tool, without the
 //! tray, shortcuts, links or real settings:
 //!
-//! - `--debug-settings 0-6 [--grab-to file.png] [--show-in-captures] [--quit-after S]`: the
-//!   Settings window on General, Appearance, Cropmark, Clipmark, Typemark, Shortcuts or About, over sample tools
+//! - `--debug-settings 0-7 [--grab-to file.png] [--show-in-captures] [--quit-after S]`: the
+//!   Settings window on General, Appearance, Cropmark, Clipmark, Typemark, Screenmark, Shortcuts or About, over sample tools
 //!   (default settings, a sample history in memory, a local "Open at login"). Prints
 //!   `WINDOW x,y,w,h "Drawer Settings" … HWND n`; `--grab-to` saves an image of it.
 //!   `--theme light|dark` and `--accent teal` (any of Settings' names) set the appearance.
@@ -13,6 +13,7 @@
 //!   tools made, and a new number after a loss means it recovered.
 //! - `--debug-popup`, `--debug-read`: Clipmark's (see `clipmark::debug`).
 //! - `--debug-snippets`, `--debug-expand`, `--debug-form`: Typemark's (see `typemark::debug`).
+//! - `--debug-record`, `--debug-record-check`, `--debug-video`, `--debug-video-finish`: Screenmark's (see `screenmark::debug`).
 //! - Every other `--debug-…` flag is Cropmark's (see `cropmark::debug`).
 
 use crate::app::Drawer;
@@ -37,6 +38,7 @@ pub fn run(args: &[String]) -> i32 {
         "--debug-settings" => settings(args),
         "--debug-popup" | "--debug-read" => clipmark::run_debug(args),
         "--debug-snippets" | "--debug-expand" | "--debug-form" | "--debug-search" => typemark::run_debug(args),
+        "--debug-screenmark" | "--debug-export" | "--debug-record" | "--debug-record-check" | "--debug-video" | "--debug-video-finish" => screenmark::run_debug(args),
         _ => cropmark::run_debug(args),
     }
 }
@@ -47,7 +49,7 @@ fn value(args: &[String], flag: &str) -> Option<String> {
 
 fn settings(args: &[String]) -> i32 {
     let Some(page) = value(args, "--debug-settings").and_then(|s| s.parse::<usize>().ok()).and_then(|n| Page::ALL.get(n).copied()) else {
-        eprintln!("--debug-settings needs a page number 0-6 (General, Appearance, Cropmark, Clipmark, Typemark, Shortcuts, About)");
+        eprintln!("--debug-settings needs a page number 0-7 (General, Appearance, Cropmark, Clipmark, Typemark, Screenmark, Shortcuts, About)");
         return 2;
     };
     drawer_win::exclude::set_show_in_captures(args.iter().any(|a| a == "--show-in-captures"));

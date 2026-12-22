@@ -5,6 +5,7 @@ One tray app for Windows 11 that runs Drawer's tools:
 - **Cropmark** captures your screen, then lets you mark up, measure and read what you captured. It's a Rust port of the Mac app, with the same shortcuts, tools and links. Ctrl takes the place of the Mac's ⌘.
 - **Clipmark** keeps what you copy (text, images, files), and a shortcut opens a searchable list that pastes back into the app you were using. See [tools/clipmark/README.md](tools/clipmark/README.md).
 - **Typemark** replaces abbreviations as you type: `;addr` becomes your address in any app, with the date, the clipboard, blanks to fill in, other snippets or the cursor's place filled in. Patterns, formatted text and pictures, a search popup, import from Beeftext, Espanso or CSV, and suggestions from what you type often. The Mac app has it too, without pictures and suggestions. See [tools/typemark/README.md](tools/typemark/README.md).
+- **Screenmark** records an area, a window or the full screen as an MP4, with the computer's sound, your voice and the camera. Its editor cuts the ends, zooms in on clicks, puts the video on a background and makes GIFs. The Mac app doesn't have it yet. See [tools/screenmark/README.md](tools/screenmark/README.md).
 
 There's one tray icon, one Settings window and one sign-in entry for all of them, and any tool can be switched off.
 
@@ -52,6 +53,7 @@ Drawer.exe --version
 | `tools\cropmark\` | Cropmark, as a library Drawer runs: `src\`, `assets\app-icon-256.png` (its window icon), `examples\make_icon.rs`, `tests\scripts\` |
 | `tools\clipmark\` | Clipmark, as a library Drawer runs. See [tools/clipmark/README.md](tools/clipmark/README.md) |
 | `tools\typemark\` | Typemark, as a library Drawer runs. See [tools/typemark/README.md](tools/typemark/README.md) |
+| `tools\screenmark\` | Screenmark, as a library Drawer runs. See [tools/screenmark/README.md](tools/screenmark/README.md) |
 | `crates\win\` | `drawer-win`: Win32 helpers with no UI framework. Single instance and the message window, global shortcuts and the shortcut type, Windows' own Win+letter shortcuts (`winkeys`), registry (theme, link scheme, sign-in), the clipboard (writing, reading, change listener, private-content check), focus and typed shortcuts, watching what's typed and typing text (`typing`, for Typemark), whether the focus is a password field (`focus`), file drag-out, keeping windows out of captures, grabbing a tool's own window for harnesses, a scheduler |
 | `crates\shell\` | `drawer-shell`: the egui window host (one wgpu device shared by every tool's windows, rebuilt after a GPU reset), the Windows 11 look: design tokens (`style`: light and dark palettes) and widgets (cards, setting rows, switches, chips, keycaps, sidebar items), one theme and accent for every tool (set from Drawer's Settings), dark title bars and rounded popup corners, Settings widgets and the shortcut recorder, `Proxy` (how a tool's events reach Drawer's loop), `ToolRequest` (what a tool asks of Drawer), `PixelRect` |
 | `scripts\` | `build.ps1 [-Run]` (build and install), `release.ps1` (the release zip) |
@@ -63,6 +65,7 @@ Left- or right-click the drawer icon. Each tool that's on has a submenu, then co
 - **Cropmark** ▸ its five captures (with their shortcuts), Delayed Capture ▸ (area or full screen after 3 or 10 seconds), Close All Pins
 - **Clipmark** ▸ Show Clipboard History, Pause Clipboard History, Clear Clipboard History (keeps pins)
 - **Typemark** ▸ Edit Snippets…, Pause Snippets
+- **Screenmark** ▸ Record Area…, Record Full Screen… (Stop and Pause while recording), Edit a Recording…, Open Recordings Folder
 - Settings…, About Drawer, Quit Drawer
 
 A tool that's switched off has no submenu. Every line has the icon Settings' sidebar gives it (a power sign for Quit), drawn in the menu's text color at the screen's scale (`drawer\src\menu_icons.rs`).
@@ -121,7 +124,7 @@ Drawer registers the links under `HKCU\Software\Classes\cropmark` each time it s
 
 ## Settings
 
-Each tool keeps its own file: `%APPDATA%\Drawer\settings.json` (which tools are on, and the appearance), `%APPDATA%\Cropmark\settings.json`, `%APPDATA%\Clipmark\settings.json`, `%APPDATA%\Typemark\settings.json` (the snippets are next to it, in `snippets.json`).
+Each tool keeps its own file: `%APPDATA%\Drawer\settings.json` (which tools are on, and the appearance), `%APPDATA%\Cropmark\settings.json`, `%APPDATA%\Clipmark\settings.json`, `%APPDATA%\Typemark\settings.json` (the snippets are next to it, in `snippets.json`), `%APPDATA%\Screenmark\settings.json`.
 
 - **General:** open at login (a `Drawer` value under `HKCU\...\Run`), and which tools are on. A tool that's off has no shortcuts or menu items; Clipmark stops watching the clipboard and Typemark the keyboard. Settings, history and snippets are kept.
   - **Move to another device:** Export… saves settings, snippets, pinned clips and collections, and the rest of the history (each can be left out) in one `.drawer` file; a file with clips needs a password of 8 characters or more. Import… opens one from another PC or a Mac and lists what will and won't be imported before changing anything. It never deletes: settings are replaced, snippets and clips added. From a Mac, shortcuts, app lists and the save folder stay as they are. A save folder on a network share (`\\server\share`) isn't taken over, or even looked at: choose it again in Settings › Cropmark. The format is in [docs/modules/transfer.md](../docs/modules/transfer.md).
@@ -129,6 +132,7 @@ Each tool keeps its own file: `%APPDATA%\Drawer\settings.json` (which tools are 
 - **Cropmark:** what happens after a capture (open the editor, copy, save, copy and save, or pin), shutter sound, whether Copy closes the editor, the tool the editor starts with (Box by default), whether Split Rows keeps rows together as a collection (on by default; off sends each row into the history as an ordinary clip, first row on top), and the save folder (default `Pictures\Screenshots`).
 - **Clipmark:** keep history (off pauses it), hide from screenshots and screen sharing (on by default), fuzzy search (off by default), how many clips to keep, Clear History, and the apps whose copies are never kept.
 - **Typemark:** expand snippets (off pauses them), Edit snippets…, search snippets (with its shortcut), suggest snippets (off by default; sentences typed again and again, kept in memory only), when a snippet expands (after a space, Enter or punctuation, the default; or right away), and the apps where nothing expands (password managers by default).
+- **Screenmark:** what to record (computer sound, microphone, camera, pointer), what to show whoever watches (rings around clicks, shortcuts you press, off by default), zoom and polish afterwards, frames per second, countdown, and the save folder (default `Videos\Screen Recordings`).
 - **Shortcuts:** record your own, for every tool (Typemark's pause and search; none by default). A combination given to one row is taken from any other row, in either tool. A row shows a warning if another app or Windows already owns the combination, or if it's Print Screen while Windows' own Print Screen capture is on.
 - **About:** icon, name, version.
 
@@ -136,9 +140,10 @@ Each tool keeps its own file: `%APPDATA%\Drawer\settings.json` (which tools are 
 
 `Drawer.exe --debug-…` opens single parts of the app for testing. They use debug settings files or sample data, so your real settings and history stay untouched, and never register links, shortcuts or the login item. Always add `--quit-after N` so it closes itself.
 
-- `--debug-settings 0-6 [--grab-to out.png] [--theme light|dark] [--accent teal]`: the Settings window on General, Appearance, Cropmark, Clipmark, Typemark, Shortcuts or About, over default settings and a sample history. `--transfer export`, or `--transfer import --file f.drawer`, opens General's Export or Import panel (an import there changes only the samples). With `--lose-gpu-after S` it also checks that Settings shares the tools' graphics device (`GPU generation 0`) and recovers after a loss.
+- `--debug-settings 0-7 [--grab-to out.png] [--theme light|dark] [--accent teal]`: the Settings window on General, Appearance, Cropmark, Clipmark, Typemark, Screenmark, Shortcuts or About, over default settings and a sample history. `--transfer export`, or `--transfer import --file f.drawer`, opens General's Export or Import panel (an import there changes only the samples). With `--lose-gpu-after S` it also checks that Settings shares the tools' graphics device (`GPU generation 0`) and recovers after a loss.
 - Clipmark's: `--debug-popup`, `--debug-read` (see [tools/clipmark/README.md](tools/clipmark/README.md)).
 - Typemark's: `--debug-snippets`, `--debug-expand "typed text"`, `--debug-form ;reply`, `--debug-search` (see [tools/typemark/README.md](tools/typemark/README.md)). None watches the keyboard or types anywhere.
+- Screenmark's: `--debug-screenmark …`, `--debug-record-check`, `--debug-record`, `--debug-export`, `--debug-video` (see [tools/screenmark/README.md](tools/screenmark/README.md)). They record only a window Drawer draws, except `--debug-record`, which records the area it's given.
 - Cropmark's: `--debug-render img.png --out out.png`, `--debug-stitch tall.png --frame-height N --steps …`, `--debug-make-tall`, `--debug-ocr img.png`, `--debug-editor img.png [--zoom P] [--scroll f] [--script steps.txt] [--for-clip]` (`--for-clip`: as Clipmark's Edit opens an image, with Update Clip), `--debug-overlay img.png`, `--debug-pin img.png`, `--debug-toast`, `--debug-hello`, `--debug-exclusion`, `--debug-capture area|fullscreen|text|scrolling`.
 - `--debug-grab --hwnd N --out file.png` saves one Cropmark window. The windows are normally hidden from captures, so add `--show-in-captures` to the run that opens them. (`--grab-to` does the same for Settings and the clipboard history.)
 - `--lose-gpu-after S` (with the editor, overlay, pin, toast, hello and Settings flags) destroys the graphics device after S seconds, as a driver update would, to check that the windows come back on a new one. It prints `GPU_DESTROYED`, then `GPU generation N`.
@@ -187,3 +192,4 @@ Not yet checked on the installed copy, because it needs a person at the keyboard
 - [ ] Explorer shows the drawer icon on `Drawer.exe`, and Properties › Details shows the version from `drawer\assets\drawer.rc` (for example 1.2.0.0).
 - [ ] The clipboard history's own checklist in [tools/clipmark/README.md](tools/clipmark/README.md).
 - [ ] Typemark's own checklist in [tools/typemark/README.md](tools/typemark/README.md).
+- [ ] Screenmark's own checklist in [tools/screenmark/README.md](tools/screenmark/README.md).

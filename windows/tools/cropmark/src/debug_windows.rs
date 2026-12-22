@@ -354,7 +354,7 @@ pub fn exclusion() -> Result<(), String> {
             }
             let layered_rect = crate::PixelRect { x: 750, y: 300, w: 300, h: 200 };
             let window = layered.get_or_insert_with(|| {
-                let w = crate::ui::layered::LayeredWindow::new(7, layered_rect, true, h.proxy.clone());
+                let w = crate::ui::layered::open(7, layered_rect, true, h.proxy.clone());
                 w.update(&magenta_pixmap(300, 200), (layered_rect.x, layered_rect.y), 255);
                 w.show(false);
                 w

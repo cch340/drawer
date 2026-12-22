@@ -339,6 +339,11 @@ pub mod glyph {
     pub const ADD: char = '\u{E710}';
     pub const FONT: char = '\u{E8D2}';
     pub const SHIELD: char = '\u{EA18}';
+    pub const VIDEO: char = '\u{E714}';
+    pub const MICROPHONE: char = '\u{E720}';
+    pub const POINTER: char = '\u{E8B0}';
+    pub const TIMER: char = '\u{E916}';
+    pub const CAMERA: char = '\u{E960}';
 }
 
 #[cfg(test)]
