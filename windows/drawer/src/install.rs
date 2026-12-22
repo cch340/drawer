@@ -5,7 +5,8 @@
 //! 1. copies the exe to `C:\Program Files\Drawer\Drawer.new.exe` and marks its manifest
 //!    `uiAccess="true"`,
 //! 2. signs it with a certificate made here and trusted by this PC, then deletes the
-//!    certificate's private key, so nothing else can ever be signed with it,
+//!    certificate's private key, so nothing else can ever be signed with it (until then the
+//!    key is in the PC's own store, which only administrators can use, and can't be exported),
 //! 3. puts it in place as `Drawer.exe` (a copy still running there is renamed aside and
 //!    deleted at the next restart of Windows),
 //! 4. adds Drawer to the Start menu.
@@ -187,7 +188,13 @@ $subject = {subject}
 foreach ($store in 'Root', 'TrustedPublisher') {{
     Get-ChildItem "Cert:\LocalMachine\$store" | Where-Object {{ $_.Subject -eq $subject }} | Remove-Item
 }}
-$cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $subject -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(30) -KeyLength 3072 -HashAlgorithm SHA256
+# Keys left by an install that was stopped halfway (earlier versions used CurrentUser).
+foreach ($store in 'Cert:\LocalMachine\My', 'Cert:\CurrentUser\My') {{
+    Get-ChildItem $store | Where-Object {{ $_.Subject -eq $subject }} | ForEach-Object {{
+        Remove-Item -Path "$store\$($_.Thumbprint)" -DeleteKey -ErrorAction SilentlyContinue
+    }}
+}}
+$cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $subject -CertStoreLocation Cert:\LocalMachine\My -KeyExportPolicy NonExportable -NotAfter (Get-Date).AddYears(30) -KeyLength 3072 -HashAlgorithm SHA256
 try {{
     $public = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 (,$cert.RawData)
     foreach ($store in 'Root', 'TrustedPublisher') {{
@@ -197,7 +204,7 @@ try {{
     $signed = Set-AuthenticodeSignature -FilePath $exe -Certificate $cert -HashAlgorithm SHA256
     if ($signed.Status -ne 'Valid') {{ throw "Windows didn't accept the signature: $($signed.StatusMessage)" }}
 }} finally {{
-    Remove-Item -Path "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey
+    Remove-Item -Path "Cert:\LocalMachine\My\$($cert.Thumbprint)" -DeleteKey
 }}"#,
         exe = quoted(&exe.display().to_string()),
         subject = quoted(CERT_SUBJECT),
@@ -219,12 +226,21 @@ $link.Save()"#,
     )
 }
 
+/// Windows' own PowerShell, by its full path: this runs as administrator, and a bare
+/// `powershell.exe` would be looked for next to Drawer first (in Downloads, say).
+fn powershell_exe() -> Option<PathBuf> {
+    access::system_dir().map(|d| d.join(r"WindowsPowerShell\v1.0\powershell.exe"))
+}
+
 /// Runs `script` in Windows PowerShell, with no window. Its error output when it fails.
 fn powershell(script: &str) -> Result<(), String> {
+    // Only Windows' own modules: the usual list starts with a folder in the user's Documents,
+    // which any program can write to. Set before any command, since commands load modules.
     // Errors would come out as CLIXML: print just the message instead.
-    let script = format!("try {{\n{script}\n}} catch {{ [Console]::Out.Write($_.Exception.Message); exit 1 }}");
+    let script = format!("$env:PSModulePath = \"$PSHOME\\Modules\"\ntry {{\n{script}\n}} catch {{ [Console]::Out.Write($_.Exception.Message); exit 1 }}");
     let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    let output = std::process::Command::new("powershell.exe")
+    let exe = powershell_exe().ok_or("Windows didn't say where its system folder is")?;
+    let output = std::process::Command::new(exe)
         .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand"])
         .arg(crate::transfer::base64::encode(&utf16))
         .creation_flags(CREATE_NO_WINDOW)
@@ -261,6 +277,22 @@ mod tests {
         let script = sign_script(Path::new(r"C:\Program Files\Drawer\Drawer.new.exe"));
         assert!(script.contains(r"$exe = 'C:\Program Files\Drawer\Drawer.new.exe'"));
         assert!(script.contains("-DeleteKey"));
+    }
+
+    #[test]
+    fn the_signing_key_stays_with_administrators() {
+        let script = sign_script(Path::new(r"C:\x.exe"));
+        let made = script.lines().find(|l| l.contains("New-SelfSignedCertificate")).unwrap();
+        assert!(made.contains(r"-CertStoreLocation Cert:\LocalMachine\My -KeyExportPolicy NonExportable"), "{made}");
+        assert!(script.contains(r#"Remove-Item -Path "Cert:\LocalMachine\My\$($cert.Thumbprint)" -DeleteKey"#));
+    }
+
+    #[test]
+    fn powershell_is_windows_own_with_its_own_modules() {
+        let exe = powershell_exe().unwrap();
+        assert!(exe.is_absolute() && exe.is_file(), "{}", exe.display());
+        assert_eq!(powershell(r#"if ($env:PSModulePath -ne "$PSHOME\Modules") { throw $env:PSModulePath }"#), Ok(()));
+        assert_eq!(powershell("if (-not (Get-Command New-SelfSignedCertificate)) { throw 'not found' }"), Ok(()));
     }
 
     #[test]

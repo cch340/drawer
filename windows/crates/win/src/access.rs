@@ -5,7 +5,7 @@
 //! Files). These are the pieces Drawer uses to set that up: whether it has the permission,
 //! putting the mark in a copy's manifest, and starting programs the way that needs.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::{CloseHandle, FreeLibrary, HANDLE, HMODULE, WAIT_OBJECT_0};
 use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TokenUIAccess};
 use windows::Win32::System::LibraryLoader::{
@@ -87,6 +87,15 @@ fn manifest_languages(path: &HSTRING) -> Result<Vec<u16>, String> {
         languages.push(0);
     }
     Ok(languages)
+}
+
+/// Windows' system folder (`C:\Windows\System32`), from Windows itself rather than the
+/// environment, so programs started as administrator can be named by their full path.
+pub fn system_dir() -> Option<PathBuf> {
+    let mut buffer = [0u16; 260];
+    let len = unsafe { windows::Win32::System::SystemInformation::GetSystemDirectoryW(Some(&mut buffer)) } as usize;
+    // 0: it failed. More than the buffer holds: the size it would need.
+    (len > 0 && len < buffer.len()).then(|| PathBuf::from(String::from_utf16_lossy(&buffer[..len])))
 }
 
 /// Starts `exe` with `args` as administrator (Windows asks first) and waits for it to finish.
@@ -252,6 +261,12 @@ mod tests {
         assert_eq!(com_access_sddl("S-1-5-21-1"), "O:S-1-5-21-1G:S-1-5-21-1D:(A;;0x7;;;S-1-5-21-1)(A;;0x7;;;SY)S:(ML;;NX;;;ME)");
         // The only test that sets this process's COM security (it can be set once).
         assert_eq!(allow_com_calls_from_ordinary_apps(), Ok(()));
+    }
+
+    #[test]
+    fn the_system_folder_is_found() {
+        let dir = system_dir().unwrap();
+        assert!(dir.is_absolute() && dir.join("kernel32.dll").is_file(), "{}", dir.display());
     }
 
     #[test]
