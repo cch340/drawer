@@ -676,6 +676,11 @@ impl Popup {
                         events.push(ClipEvent::StartQueue { from });
                         ui.close();
                     }
+                    let again = ui.button("Read the text again").on_hover_text("For rows whose text was misread: searching finds them once it's right");
+                    if again.clicked() {
+                        events.push(ClipEvent::RereadCollection(id));
+                        ui.close();
+                    }
                     ui.separator();
                     let delete = egui::RichText::new(format!("Delete “{short}” and its {rows} row{}", if rows == 1 { "" } else { "s" })).color(Color32::from_rgb(0xC4, 0x2B, 0x1C));
                     if ui.button(delete).clicked() {

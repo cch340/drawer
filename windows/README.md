@@ -183,6 +183,7 @@ Not yet checked on the installed copy, because it needs a person at the keyboard
 - [ ] Open at login: turn it on, sign out, sign in, and check Drawer is in the tray.
 - [ ] Typing Chinese (Microsoft Pinyin) into a text annotation.
 - [ ] Split Rows on an Excel sheet and on a web table: the cut lines land between rows (move, add and remove a few), Repeat header puts the titles on each row, Send to Clipmark says how many rows it sent. Split a second page **Into** the same collection with the first row left out: the rows follow on in order. Paste a row into Telegram: it arrives as a photo.
+- [ ] Split Rows on a small-print web table with shortened hashes, and on an Excel sheet at 100%: searching the start of a hash or any cell's text in Clipmark finds its row.
 - [ ] Explorer shows the drawer icon on `Drawer.exe`, and Properties › Details shows the version from `drawer\assets\drawer.rc` (for example 1.2.0.0).
 - [ ] The clipboard history's own checklist in [tools/clipmark/README.md](tools/clipmark/README.md).
 - [ ] Typemark's own checklist in [tools/typemark/README.md](tools/typemark/README.md).

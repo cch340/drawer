@@ -592,6 +592,26 @@ impl Store {
         Ok(())
     }
 
+    /// Gives collection rows corrected text: clip id, the text it was corrected from, the new
+    /// text. A row deleted or changed since is left alone. Returns how many changed.
+    pub fn correct_rows(&mut self, rows: &[(i64, String, String)]) -> Result<usize, String> {
+        let current: Vec<(Clip, &String)> = rows
+            .iter()
+            .filter_map(|(id, old, new)| self.get(*id).filter(|c| c.collection.is_some() && c.text == *old).map(|c| (c, new)))
+            .collect();
+        let fail = |e: rusqlite::Error| format!("couldn't change the rows: {e}");
+        let tx = self.db.transaction().map_err(fail)?;
+        for (clip, text) in &current {
+            // A row's hash is its place in the collection, not its content: it stays.
+            tx.execute("UPDATE clips SET body = ?1 WHERE id = ?2", params![seal_body(&clip.source, text)?, clip.id]).map_err(fail)?;
+        }
+        tx.commit().map_err(fail)?;
+        for (clip, _) in &current {
+            self.bodies.borrow_mut().remove(&clip.id);
+        }
+        Ok(current.len())
+    }
+
     /// Before clip `id` takes `hash`: another history clip with that hash is deleted, its pin
     /// carried over. Collection rows keep their own keys, so they never clash.
     fn merge_duplicate(&self, id: i64, collection: Option<i64>, hash: i64) -> Result<(), String> {
@@ -918,6 +938,24 @@ mod tests {
         let row = s.get(row.id).unwrap();
         assert_eq!((row.text.as_str(), row.collection, row.position), ("INV-1\tAcme", Some(coll), 0));
         assert!(s.update_image(row.id + 1000, &img(3, 5)).is_err());
+    }
+
+    #[test]
+    fn corrected_rows_keep_their_place_and_picture() {
+        let mut s = Store::open_in_memory();
+        let id = s.add_collection("Orders", &[row("INV-l\tAcrne"), row("INV-2\tBolt"), row("INV-3\tCare")]).unwrap();
+        let Added::New(loose) = s.add(&NewClip::text("INV-l", "")).unwrap() else { panic!() };
+        let ids: Vec<i64> = s.list(10).into_iter().filter(|c| c.collection == Some(id)).map(|c| c.id).collect();
+        let fixes = [
+            (ids[0], "INV-l\tAcrne".to_string(), "INV-1\tAcme".to_string()),
+            (ids[2], "what it said before".into(), "INV-3\tCore".into()),
+            (loose, "INV-l".into(), "INV-1".into()),
+            (9999, "".into(), "gone".into()),
+        ];
+        assert_eq!(s.correct_rows(&fixes).unwrap(), 1, "only a row still as it was read");
+        let rows: Vec<(i64, String)> = s.list(10).into_iter().filter(|c| c.collection == Some(id)).map(|c| (c.position, c.text)).collect();
+        assert_eq!(rows, [(0, "INV-1\tAcme".to_string()), (1, "INV-2\tBolt".into()), (2, "INV-3\tCare".into())]);
+        assert_eq!(s.get(loose).unwrap().text, "INV-l", "history clips are left alone");
     }
 
     #[test]
