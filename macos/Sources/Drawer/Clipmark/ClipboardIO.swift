@@ -110,7 +110,10 @@ enum ClipboardIO {
         guard let src = CGImageSourceCreateWithData(png as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
         let properties = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
-        let scale = ((properties?[kCGImagePropertyDPIWidth] as? Double ?? 72) / 72).rounded()
+        let dpi = properties?[kCGImagePropertyDPIWidth] as? Double ?? 72
+        // A CGFloat before it's returned: the Swift on GitHub's release machine fails on a Double
+        // turned into one inside the optional tuple.
+        let scale = CGFloat((dpi / 72).rounded())
         return (image, (1...4).contains(scale) ? scale : 1)
     }
 
