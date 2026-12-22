@@ -101,6 +101,8 @@ pub struct App {
     menu_actions: HashMap<MenuId, TrayAction>,
     /// For Drawer (`take_requests`).
     requests: Vec<ToolRequest>,
+    /// Collections whose rows to read again (`take_rereads`).
+    rereads: Vec<i64>,
     /// Images to open in Cropmark's editor (`take_image_edits`).
     image_edits: Vec<(i64, image::RgbaImage)>,
     /// Text to make snippets of in Typemark (`take_snippet_saves`).
@@ -162,6 +164,7 @@ impl App {
             shortcuts_paused: false,
             menu_actions: HashMap::new(),
             requests: Vec::new(),
+            rereads: Vec::new(),
             image_edits: Vec::new(),
             snippet_saves: Vec::new(),
             quit_at: None,
@@ -459,6 +462,7 @@ impl App {
                     self.hide_popup(false);
                 }
             }
+            ClipEvent::RereadCollection(id) => self.rereads.push(id),
             ClipEvent::DeleteCollection(id) => {
                 let rows: Vec<i64> = self.shared.clips.iter().filter(|c| c.collection == Some(id)).map(|c| c.id).collect();
                 if self.queue.as_ref().is_some_and(|q| q.ids.iter().any(|r| rows.contains(r))) {
@@ -474,6 +478,26 @@ impl App {
     /// call. Drawer passes them on; the edited picture comes back through `replace_image`.
     pub fn take_image_edits(&mut self) -> Vec<(i64, image::RgbaImage)> {
         std::mem::take(&mut self.image_edits)
+    }
+
+    /// Collections whose rows to read again, asked for since the last call. Drawer has Cropmark
+    /// read them (`collection_pictures`); the text comes back through `correct_rows`.
+    pub fn take_rereads(&mut self) -> Vec<i64> {
+        std::mem::take(&mut self.rereads)
+    }
+
+    /// Each image row of collection `id`: its clip id, picture (PNG) and text.
+    pub fn collection_pictures(&self, id: i64) -> Vec<(i64, Vec<u8>, String)> {
+        let rows = self.shared.clips.iter().filter(|c| c.collection == Some(id) && c.kind == crate::model::Kind::Image);
+        rows.filter_map(|c| Some((c.id, self.shared.store.image_png(c.id)?, c.text.clone()))).collect()
+    }
+
+    /// Gives collection rows their corrected text (clip id, the text it was, the new text);
+    /// returns how many took it.
+    pub fn correct_rows(&mut self, rows: &[(i64, String, String)]) -> Result<usize, String> {
+        let n = self.shared.store.correct_rows(rows)?;
+        self.reload();
+        Ok(n)
     }
 
     /// Text clips to make Typemark snippets of, asked for since the last call.

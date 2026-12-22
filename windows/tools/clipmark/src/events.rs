@@ -46,6 +46,8 @@ pub enum ClipEvent {
     EditImage(i64),
     /// Make a Typemark snippet of text clip `id` (Drawer passes it on).
     SaveAsSnippet(i64),
+    /// Read the text of a collection's rows again (right-click on its chip; Cropmark does it).
+    RereadCollection(i64),
     /// Delete a collection and its rows (right-click on its chip).
     DeleteCollection(i64),
 }

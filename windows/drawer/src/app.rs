@@ -463,6 +463,25 @@ impl Drawer {
         self.share_collections();
     }
 
+    /// Clipmark's Read the text again: Cropmark reads the collection's pictures, and the
+    /// corrected text goes back to Clipmark.
+    fn hand_over_rereads(&mut self) {
+        use cropmark::ui::toast::{ToastContent, glyphs};
+        for collection in self.tools.clipmark.take_rereads() {
+            let Some(name) = self.tools.clipmark.collections().iter().find(|c| c.id == collection).map(|c| c.name.clone()) else { continue };
+            let rows = self.tools.clipmark.collection_pictures(collection);
+            self.tools.cropmark.reread_rows(cropmark::reread::Job { collection, name, rows });
+        }
+        for done in self.tools.cropmark.take_rereads() {
+            let toast = match self.tools.clipmark.correct_rows(&done.changed) {
+                Ok(0) => ToastContent::new(format!("Read “{}” again", done.name), glyphs::TEXT).detail("Nothing to correct"),
+                Ok(n) => ToastContent::new(format!("Read “{}” again", done.name), glyphs::TEXT).detail(format!("Corrected the text of {n} row{}", if n == 1 { "" } else { "s" })),
+                Err(e) => ToastContent::new("Couldn't correct the rows", glyphs::WARNING).detail(e),
+            };
+            self.tools.cropmark.toast(toast.duration(Duration::from_secs(4)));
+        }
+    }
+
     /// Clipmark's Edit on an image opens it in Cropmark's editor; the editor's Update Clip
     /// sends the finished picture back to replace the clip.
     fn hand_over_image_edits(&mut self) {
@@ -532,6 +551,7 @@ impl Drawer {
             self.take_requests(el);
             self.hand_over_rows();
             self.hand_over_image_edits();
+            self.hand_over_rereads();
             self.hand_over_snippets(el);
             if self.events.is_empty() {
                 break;

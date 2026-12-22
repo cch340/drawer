@@ -68,6 +68,10 @@ pub struct App {
     requests: Vec<ToolRequest>,
     /// Rows split from a table, for Drawer to hand to Clipmark (`take_row_batches`).
     row_batches: Vec<crate::split::RowBatch>,
+    /// Collections being read again (`reread_rows`), and those finished, for Drawer to hand
+    /// back (`take_rereads`).
+    rereading: Vec<i64>,
+    rereads: Vec<crate::reread::Reread>,
     /// Clipmark images edited in an editor, for Drawer to hand back (`take_clip_edits`).
     clip_edits: Vec<(i64, RgbaImage)>,
     /// Off in Drawer's Settings: no shortcuts, and links and menu items do nothing.
@@ -139,6 +143,8 @@ impl App {
             menu_actions: HashMap::new(),
             requests: Vec::new(),
             row_batches: Vec::new(),
+            rereading: Vec::new(),
+            rereads: Vec::new(),
             clip_edits: Vec::new(),
             enabled: true,
             shortcuts_paused: false,
@@ -205,6 +211,28 @@ impl App {
     /// Rows split from tables since the last call, for Clipmark.
     pub fn take_row_batches(&mut self) -> Vec<crate::split::RowBatch> {
         std::mem::take(&mut self.row_batches)
+    }
+
+    /// Reads a Clipmark collection's rows again on a worker thread; the corrected text comes
+    /// back through `take_rereads`. Does nothing while that collection is still being read.
+    pub fn reread_rows(&mut self, job: crate::reread::Job) {
+        if self.rereading.contains(&job.collection) {
+            return;
+        }
+        self.rereading.push(job.collection);
+        let n = job.rows.len();
+        let toast = ToastContent::new(format!("Reading {n} row{} again…", if n == 1 { "" } else { "s" }), glyphs::TEXT).detail("You can keep working");
+        self.toast(toast.duration(Duration::from_secs(3)));
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let done = crate::reread::run(job, crate::capture::ocr::recognize_words);
+            let _ = proxy.send_event(AppEvent::RowsReread(done));
+        });
+    }
+
+    /// Collections read again since the last call.
+    pub fn take_rereads(&mut self) -> Vec<crate::reread::Reread> {
+        std::mem::take(&mut self.rereads)
     }
 
     /// Clipmark images edited since the last call (clip id, finished picture).
@@ -383,6 +411,10 @@ impl App {
                 if let Some(w) = self.host.winit(window) {
                     crate::editor::window::apply_min_width(w, width);
                 }
+            }
+            AppEvent::RowsReread(done) => {
+                self.rereading.retain(|id| *id != done.collection);
+                self.rereads.push(done);
             }
             AppEvent::RowsReady(batch) => {
                 if self.debug.is_some() {

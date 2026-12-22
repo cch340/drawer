@@ -12,7 +12,9 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 
 ## Still to do
 
-Nothing: both apps have what they need from each other.
+- **Mac: Read the text again** on a collection's right-click menu (Windows has it), for rows whose text was misread when they were split. Windows' `reread.rs` has the rules: correct the saved text word by word, never touch a hash that was read whole.
+- **Mac: letters that can't be in a hash.** `TextRecognizer.zerosInNumbers` turns O into 0 in a `0x` word, but not l or I into 1, g or q into 9, s into 5, or z into 2, as Windows now does (`digits_in_numbers`). It gives up on the whole word when it meets one.
+- **Mac: check small text** in Split Rows and Copy Text: a web table at normal zoom, and one spreadsheet row under 40 px high. Windows' engine misread the first and found nothing in the second. Vision is a different engine, so it may do neither.
 
 Ideas for new tools are in [backlog.md](backlog.md).
 
@@ -56,6 +58,7 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | Encrypted history of text, images and files; ignored apps; pause; clear | Yes | Yes | Same. Key in the Keychain on the Mac, DPAPI on Windows |
 | Two-pane popup, filters, fuzzy search, pins, editing clips | Yes | Yes | Same |
 | Collections, table rows, paste in order | Yes | Yes | Same |
+| Read a collection's text again (right-click its chip) | No | Yes | Still to do on the Mac |
 | A search from All finds rows in collections | Yes | Yes | Same: ranked with the history's matches |
 | Save a clip as a snippet | Yes | Yes | Same |
 | Also opens with Win+V | No | Yes | By design: there's no such key on a Mac |
@@ -84,6 +87,9 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
+| 2026-12-22 | Windows | Clipmark: right-click a collection › Read the text again corrects rows whose text was misread, keeping their columns | Still to do on the Mac |
+| 2026-12-22 | Windows | Split Rows and Copy Text read small text far better (pictures are enlarged 1.5 times first), read rows under 40 px high (they gave no text at all), and put a shortened hash split at its dots back together. On 650 real rows, those with a whole hash went from 476 to 641 | Mac: to check, see Still to do |
+| 2026-12-22 | Windows | OCR: in a `0x` word, l and I are read as 1, g and q as 9, s as 5, z as 2, as O already was as 0 | Still to do on the Mac |
 | 2026-12-22 | Windows | Import no longer looks at a save folder on a network share (`\\server\share`), which could have Windows sign in to a server a file named. It says yours stays, to be chosen in Settings › Cropmark | Mac: nothing to do (its paths can't name a server) |
 | 2026-12-22 | Windows | Turn On… (working over administrator apps) runs Windows' own PowerShell by its full path with only its own modules, and makes the signing key where only administrators can use it, not exportable | Mac: nothing to do (no such install) |
 | 2026-12-22 | Mac | Clipmark: collection rows a search from All finds are ranked with the history's matches, without a heading | Windows had it first |

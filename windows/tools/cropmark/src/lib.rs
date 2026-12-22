@@ -14,6 +14,7 @@ pub mod debug_grab;
 pub mod debug_windows;
 pub mod editor;
 pub mod overlay;
+pub mod reread;
 pub mod screenshot;
 pub mod scrolling;
 pub mod settings;

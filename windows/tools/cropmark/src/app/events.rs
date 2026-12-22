@@ -59,6 +59,8 @@ pub enum AppEvent {
     ScrollFinish { keep: bool },
     /// Split into rows finished reading the rows: for Clipmark (through Drawer).
     RowsReady(crate::split::RowBatch),
+    /// A collection's rows were read again: for Clipmark (through Drawer).
+    RowsReread(crate::reread::Reread),
     /// An editor measured how wide it must be to show its whole toolbar and palette (points):
     /// its window may not be made narrower.
     EditorMinWidth { window: WindowId, width: f32 },

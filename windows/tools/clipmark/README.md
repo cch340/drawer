@@ -34,7 +34,7 @@ Press **Ctrl+Alt+V** in any app. The history opens in the middle of the screen t
 
 Double-clicking a row pastes it. The history closes when you click elsewhere.
 
-**Table rows from Cropmark.** Cropmark's editor can split a screenshot of a table (Excel, a web page) into one image per row (**Split Rows** in its toolbar). The rows arrive here as a **collection**: a chip on its own row under the filters. Choosing the chip lists its rows in table order, each titled by its text (a search there looks only in that collection); right-clicking it offers **Paste in order** and **Delete**. Collections are kept until you delete them (there, or in Settings › Clipmark): clipping limits and Clear History leave them alone. With Settings › Cropmark › Split Rows › **Keep rows together as a collection** off, rows arrive in the history as ordinary clips instead.
+**Table rows from Cropmark.** Cropmark's editor can split a screenshot of a table (Excel, a web page) into one image per row (**Split Rows** in its toolbar). The rows arrive here as a **collection**: a chip on its own row under the filters. Choosing the chip lists its rows in table order, each titled by its text (a search there looks only in that collection); right-clicking it offers **Paste in order**, **Read the text again** and **Delete**. Read the text again is for rows whose text was misread when they were split (by an older version, say): it corrects the misread words and leaves the pictures, the columns and what was right as they are. A message says how many rows it corrected. Collections are kept until you delete them (there, or in Settings › Clipmark): clipping limits and Clear History leave them alone. With Settings › Cropmark › Split Rows › **Keep rows together as a collection** off, rows arrive in the history as ordinary clips instead.
 
 | In a collection | Does |
 |---|---|
@@ -116,4 +116,5 @@ Not yet checked by hand, because it needs a person at the keyboard. Run `windows
 - [ ] Clicking outside the history closes it, and Esc gives the focus back to the app.
 - [ ] Win+V and Hide from screenshots, as in the [Drawer checklist](../../README.md#first-run-checklist).
 - [ ] Split a table into rows in Cropmark (Split Rows, then Send to Clipmark): the collection's chip appears with every row; searching a value in a row finds it; Enter pastes the row's image into a chat; with Settings › Clipmark › Table rows › As text, Enter pastes the columns into Excel's cells.
+- [ ] Right-click a collection made by an older version, Read the text again: a message says it's reading, another how many rows it corrected; a search for the start of a hash that was misread now finds its row, and the order and pictures are unchanged.
 - [ ] Paste in order: Ctrl+Enter on row 1, then in a chat press Ctrl+V and Enter repeatedly: each Ctrl+V pastes the next row, the panel counts along, Esc stops. Alt+Up and Alt+Down change the order first.
