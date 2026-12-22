@@ -36,7 +36,8 @@ else
 fi
 
 rm -rf "$STAGE"
-(cd "$DIST" && shasum -a 256 Drawer-* Cropmark-* > SHA256SUMS.txt)
+# The plugin is missing when it was skipped (always on GitHub's machines).
+(cd "$DIST" && shopt -s nullglob && shasum -a 256 Drawer-* Cropmark-* > SHA256SUMS.txt)
 echo
 echo "Release files for v$VERSION:"
 ls -lh "$DIST"
