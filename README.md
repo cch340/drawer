@@ -38,7 +38,7 @@ Press **⌃⌥V** in any app. The clipboard history opens in the middle of the s
 | ⌘⌫ | Delete the clip |
 | Esc | Close |
 
-**Table rows from Cropmark** arrive as a **collection**: a chip on a row of their own under the filters, listed in table order, each row titled by its text. Collections stay apart from the history while you browse it, but a search from All finds their rows too, listed under **In collections** after the history's matches. With a collection open, a search looks only in that one. They're kept until you delete them (right-click the chip, or Settings › Clipmark). To have each row land in the history as an ordinary clip instead, turn off **Keep rows together as a collection** in Settings › Cropmark.
+**Table rows from Cropmark** arrive as a **collection**: a chip on a row of their own under the filters, listed in table order, each row titled by its text. Collections stay apart from the history while you browse it, but a search from All finds their rows too, best match first. With a collection open, a search looks only in that one. They're kept until you delete them (right-click the chip, or Settings › Clipmark). To have each row land in the history as an ordinary clip instead, turn off **Keep rows together as a collection** in Settings › Cropmark.
 
 | In a collection | Does |
 |---|---|

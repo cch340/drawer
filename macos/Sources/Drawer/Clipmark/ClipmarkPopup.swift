@@ -154,13 +154,13 @@ final class ClipmarkPopupModel: ObservableObject {
             let rows = clips.indices.filter { clips[$0].collection == collection }
             matches = q.words.isEmpty ? rows : searchClips(rows.map { clips[$0] }, q).map { rows[$0] }
         } else {
-            func found(_ pool: [Int]) -> [Int] { searchClips(pool.map { clips[$0] }, q).map { pool[$0] } }
-            matches = found(clips.indices.filter { clips[$0].collection == nil })
             // The history doesn't list collection rows, but a search for words in All finds them
-            // too: after the history's matches, so a big table can't bury those.
-            if filter == .all, !q.words.isEmpty {
-                matches += found(clips.indices.filter { clips[$0].collection != nil })
-            }
+            // too, ranked with the history's matches by how well they match (on an equal match
+            // the history comes first).
+            let everywhere = filter == .all && !q.words.isEmpty
+            let pool = clips.indices.filter { clips[$0].collection == nil }
+                + (everywhere ? clips.indices.filter { clips[$0].collection != nil } : [])
+            matches = searchClips(pool.map { clips[$0] }, q).map { pool[$0] }
         }
         if let keepID, let at = matches.firstIndex(where: { clips[$0].id == keepID }) {
             selected = at
@@ -258,8 +258,8 @@ final class ClipmarkPopupModel: ObservableObject {
     }
 
     /// The list's lines: rows (positions in `matches`) and headings. Outside a collection the
-    /// clips are grouped by day while nothing is typed, and a search has one heading, over the
-    /// rows it found in collections.
+    /// clips are grouped by day while nothing is typed. A search lists by how well clips match,
+    /// so groups would cut it up.
     var lines: [PopupLine] {
         let grouped = !typed && inCollection == nil
         let todayStart = Int64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 * 1000)
@@ -269,9 +269,6 @@ final class ClipmarkPopupModel: ObservableObject {
             if grouped {
                 let g = Self.group(clips[index], todayStart: todayStart)
                 if g != last { out.append(.header(g)); last = g }
-            } else if inCollection == nil, clips[index].collection != nil, last == nil {
-                last = "In collections"
-                out.append(.header("In collections"))
             }
             out.append(.row(pos))
         }
