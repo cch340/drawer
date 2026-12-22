@@ -12,9 +12,7 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 
 ## Still to do
 
-| What | Missing on | Details |
-|---|---|---|
-| Clipmark: rows a search from All finds in collections are ranked with the history's matches, with no "In collections" heading | Mac | `rematch` and `lines` in `ClipmarkPopup.swift`, and the checks from "a search in All finds rows in collections" in `ClipmarkChecks.swift`; Windows: `rematch` in `windows/tools/clipmark/src/popup.rs` |
+Nothing: both apps have what they need from each other.
 
 Ideas for new tools are in [backlog.md](backlog.md).
 
@@ -58,7 +56,7 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | Encrypted history of text, images and files; ignored apps; pause; clear | Yes | Yes | Same. Key in the Keychain on the Mac, DPAPI on Windows |
 | Two-pane popup, filters, fuzzy search, pins, editing clips | Yes | Yes | Same |
 | Collections, table rows, paste in order | Yes | Yes | Same |
-| A search from All finds rows in collections | Yes | Yes | Windows ranks them with the history's matches; the Mac lists them after, under "In collections". To do on the Mac |
+| A search from All finds rows in collections | Yes | Yes | Same: ranked with the history's matches |
 | Save a clip as a snippet | Yes | Yes | Same |
 | Also opens with Win+V | No | Yes | By design: there's no such key on a Mac |
 
@@ -88,9 +86,10 @@ Newest first. One line per feature or fix: what changed for the person using it,
 |---|---|---|---|
 | 2026-12-22 | Windows | Import no longer looks at a save folder on a network share (`\\server\share`), which could have Windows sign in to a server a file named. It says yours stays, to be chosen in Settings › Cropmark | Mac: nothing to do (its paths can't name a server) |
 | 2026-12-22 | Windows | Turn On… (working over administrator apps) runs Windows' own PowerShell by its full path with only its own modules, and makes the signing key where only administrators can use it, not exportable | Mac: nothing to do (no such install) |
+| 2026-12-22 | Mac | Clipmark: collection rows a search from All finds are ranked with the history's matches, without a heading | Windows had it first |
 | 2026-12-21 | Windows | Uses about a third less memory: the graphics device now reserves memory in small blocks (wgpu `MemoryHints::MemoryUsage`) instead of the 128 MB / 64 MB blocks meant for games. Measured with Settings open: private working set 156 → 100 MB, video memory 185 → 65 MB, shared GPU memory 93 → 35 MB | Mac: nothing to do (draws with AppKit, no wgpu) |
 | 2026-12-21 | Windows | Settings › General › Permissions: "Work over administrator apps". Turn On… asks Windows once, installs Drawer in C:\Program Files\Drawer as an accessibility app (`uiAccess`, signed with a certificate made on that PC), adds it to Start and restarts it. Print Screen, Typemark and Clipmark then work while Task Manager or another administrator app is in front. Dragging a capture out works into Telegram but not WhatsApp (copy and paste still works there). `build.ps1` installs the same way | Mac: nothing to do (macOS has no such block) |
-| 2026-12-21 | Windows | Clipmark: collection rows a search from All finds are ranked with the history's matches, without a heading | **To do on the Mac** |
+| 2026-12-21 | Windows | Clipmark: collection rows a search from All finds are ranked with the history's matches, without a heading | Done on the Mac (above) |
 | 2026-12-21 | Windows | Export and Import in Settings › General, the Mac's `.drawer` file both ways | The Mac had it first |
 | 2026-12-21 | Windows | The tray menu has a submenu with an icon for each tool | The Mac had it first |
 | 2026-12-21 | Windows | Clipmark: a search from All finds rows in collections; Alt+Up/Alt+Down move a collection's rows again (egui's Up/Down took them first) | The Mac had the search first; its keys don't have that bug |

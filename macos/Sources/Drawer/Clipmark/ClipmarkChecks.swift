@@ -336,7 +336,7 @@ enum ClipmarkChecks {
         check(!m.lines.contains { if case .header = $0 { true } else { false } }, "a search isn't grouped")
 
         // Collections stay out of the history.
-        clips = [clip(1, .text, "invoice 1042"), clip(2, .text, "other"), clip(5, .files, "/x.txt")]
+        clips = [clip(1, .text, "invoice 1042"), clip(2, .text, "other"), clip(5, .files, "/x.txt"), clip(3, .text, "ref 21043")]
         for (i, text) in ["invoice 1042\tAcme", "invoice 1043\tBolt"].enumerated() {
             var row = clip(Int64(10 + i), .image, text)
             (row.collection, row.position) = (9, Int64(i))
@@ -345,14 +345,15 @@ enum ClipmarkChecks {
         let collections = [ClipStore.Collection(id: 9, name: "Invoices", created: 0, rows: 2)]
         m.load(clips: clips, collections: collections)
         m.reset()
-        eq(ids(), [1, 2, 5], "the history doesn't list collection rows")
+        eq(ids(), [1, 2, 5, 3], "the history doesn't list collection rows")
         m.query = "invoice"
-        eq(ids(), [1, 10, 11], "a search in All finds rows in collections, after the history")
-        eq(m.lines, [.row(0), .header("In collections"), .row(1), .row(2)], "under a heading of their own")
-        eq(m.selectedClip?.id, 1, "it starts at the history's best match")
+        eq(ids(), [1, 10, 11], "a search in All finds rows in collections; on an equal match the history comes first")
+        m.query = "1043"
+        eq(ids(), [11, 3], "a row that matches better comes before a history clip")
+        eq(m.lines, [.row(0), .row(1)], "with no heading")
+        eq(m.selectedClip?.id, 11, "it starts at the best match")
         m.query = "bolt"
         eq(ids(), [11], "a row is found when the history has no match")
-        eq(m.lines, [.header("In collections"), .row(0)])
         var sent = 0
         let onAction = m.onAction
         m.onAction = { _ in sent += 1 }
