@@ -491,6 +491,16 @@ fn without_tilde(path: &str) -> PathBuf {
     }
 }
 
+/// A save folder from a file, if it's on one of this PC's drives (`C:\…`, or `~`). Anything else
+/// (`\\server\share`, `\\?\…`) mustn't even be looked at: just asking whether a network folder
+/// exists has Windows sign in to that server, and the file may come from anyone.
+fn local_folder(path: &str) -> Option<PathBuf> {
+    use std::path::{Component, Prefix};
+    let path = without_tilde(path);
+    let on_a_drive = matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)));
+    (on_a_drive && path.is_absolute()).then_some(path)
+}
+
 pub fn settings(tools: &Tools) -> FileSettings {
     let (crop, clip, typ) = (tools.cropmark.settings(), tools.clipmark.settings(), tools.typemark.settings());
     let accent = match tools.settings.accent {
@@ -566,7 +576,7 @@ pub struct Preview {
     /// Tools the file's settings switch on or off here.
     pub turns_on: Vec<&'static str>,
     pub turns_off: Vec<&'static str>,
-    /// The other PC's save folder, when this one doesn't have it.
+    /// The other PC's save folder, when this one doesn't have it or it's not on a drive here.
     pub missing_folder: Option<String>,
     pub unpinned_here: usize,
 }
@@ -592,7 +602,7 @@ pub fn preview(file: &TransferFile, tools: &Tools) -> Preview {
     }
     if let Some(folder) = file.settings.as_ref().and_then(|s| s.windows.as_ref()).map(|w| &w.save_folder)
         && !folder.is_empty()
-        && !without_tilde(folder).is_dir()
+        && local_folder(folder).is_none_or(|f| !f.is_dir())
     {
         p.missing_folder = Some(folder.clone());
     }
@@ -643,6 +653,9 @@ pub fn left_out(file: &TransferFile, parts: Parts, p: &Preview) -> Vec<Note> {
         let settings = file.settings.as_ref();
         match (settings.and_then(|s| s.windows.as_ref()), &p.missing_folder) {
             (None, _) => notes.push(note("Shortcuts, app lists and save folder", "They're different on a Mac. Yours stay as they are.")),
+            (Some(_), Some(folder)) if local_folder(folder).is_none() => {
+                notes.push(note("Save folder", format!("“{folder}” isn't on this PC's drives. Yours stays; you can choose it in Settings › Cropmark.")));
+            }
             (Some(_), Some(folder)) => notes.push(note("Save folder", format!("This PC doesn't have “{folder}”. Yours stays."))),
             _ => {}
         }
@@ -802,11 +815,8 @@ fn apply_settings(s: &FileSettings, tools: &mut Tools) {
         let crop = tools.cropmark.settings_mut();
         let shortcuts: BTreeMap<Command, Shortcut> = w.cropmark_shortcuts.clone();
         set(&mut crop.shortcuts, Some(Some(shortcuts)));
-        let folder = without_tilde(&w.save_folder);
         // Only if this PC has it: otherwise the folder here stays.
-        if !w.save_folder.is_empty() && folder.is_dir() {
-            set(&mut crop.save_folder, Some(folder));
-        }
+        set(&mut crop.save_folder, local_folder(&w.save_folder).filter(|f| f.is_dir()));
         let clip = tools.clipmark.settings_mut();
         set(&mut clip.shortcut, Some(w.clipmark_shortcut));
         set(&mut clip.ignored_apps, Some(w.ignored_apps.clone()));
@@ -993,6 +1003,37 @@ mod tests {
         let dir = std::env::temp_dir().join("drawer-tests").join(format!("transfer-{}-{:?}", std::process::id(), std::thread::current().id()));
         let _ = std::fs::remove_dir_all(&dir);
         crate::app::harness_tools(Default::default(), &dir)
+    }
+
+    #[test]
+    fn only_folders_on_this_pcs_drives_are_looked_at() {
+        assert_eq!(local_folder(r"D:\Shots"), Some(PathBuf::from(r"D:\Shots")));
+        assert_eq!(local_folder("~"), home());
+        assert_eq!(local_folder(r"~\Pictures"), home().map(|h| h.join("Pictures")));
+        for path in [
+            r"\\server\share", "//server/share", r"\/server\share", r"\\?\UNC\server\share", r"\\.\UNC\server\share",
+            r"\\?\C:\Shots", r"\??\UNC\server\share", r"\Shots", "C:Shots", "Shots", "",
+        ] {
+            assert_eq!(local_folder(path), None, "{path}");
+        }
+        // "~" can't be used to get to one.
+        assert!(local_folder(r"~\\server\share").is_none_or(|p| p.starts_with(home().unwrap())));
+    }
+
+    #[test]
+    fn a_network_save_folder_is_left_out() {
+        let mut here = tools();
+        let mut file = gather(Parts { settings: true, ..Default::default() }, &here);
+        // No such server: if it were looked at, nothing would come of it but a wait.
+        let network = r"\\drawer-test.invalid\share";
+        file.settings.as_mut().unwrap().windows.as_mut().unwrap().save_folder = network.into();
+        let p = preview(&file, &here);
+        assert_eq!(p.missing_folder.as_deref(), Some(network));
+        let notes = left_out(&file, Parts { settings: true, ..Default::default() }, &p);
+        assert!(notes[0].title == "Save folder" && notes[0].why.contains("isn't on this PC's drives"));
+        let folder = here.cropmark.settings().save_folder.clone();
+        apply(&file, Parts { settings: true, ..Default::default() }, &mut here).unwrap();
+        assert_eq!(here.cropmark.settings().save_folder, folder);
     }
 
     #[test]
