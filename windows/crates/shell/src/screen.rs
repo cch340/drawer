@@ -50,7 +50,7 @@ pub fn monitors() -> Vec<MonitorInfo> {
     list
 }
 
-pub(crate) fn rect_from(r: windows::Win32::Foundation::RECT) -> PixelRect {
+pub fn rect_from(r: windows::Win32::Foundation::RECT) -> PixelRect {
     PixelRect::from_corners((r.left, r.top), (r.right, r.bottom))
 }
 

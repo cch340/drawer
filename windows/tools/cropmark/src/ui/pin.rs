@@ -334,7 +334,7 @@ impl Pin {
             h,
         };
         // Not click-through: a click gives it focus, so Esc reaches it.
-        let window = LayeredWindow::new(id, rect, false, proxy);
+        let window = crate::ui::layered::open(id, rect, false, proxy);
         let mut pin = Pin { id, window, image: shot.image, scale: monitor.scale, model, base: BaseCache::default() };
         pin.draw();
         pin

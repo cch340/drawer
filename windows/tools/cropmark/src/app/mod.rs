@@ -494,7 +494,7 @@ impl App {
         let margin = border::margin_px(m.scale) as i32;
         let pixmap = border::render_border((area.w, area.h), m.scale);
         let at = (area.x - margin, area.y - margin);
-        let layered = crate::ui::layered::LayeredWindow::new(
+        let layered = crate::ui::layered::open(
             SCROLL_BORDER_ID,
             crate::PixelRect { x: at.0, y: at.1, w: pixmap.width(), h: pixmap.height() },
             true,

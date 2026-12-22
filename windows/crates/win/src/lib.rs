@@ -4,6 +4,7 @@
 
 pub mod access;
 pub mod clipboard;
+pub mod combos;
 pub mod console;
 pub mod crypto;
 pub mod drag;

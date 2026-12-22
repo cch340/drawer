@@ -8,6 +8,7 @@ A set of small utility apps for macOS and Windows, in one menu bar (or tray) app
 - **Clipmark** keeps what you copy and pastes it back from a searchable list.
 - **Typemark** turns abbreviations into text as you type, in any app.
 - **Tilemark** (Mac only) moves and resizes windows with shortcuts.
+- **Screenmark** (Windows only so far) records the screen, then cuts, zooms and turns recordings into GIFs. See [its page](windows/tools/screenmark/README.md).
 
 Each can be switched off in Settings › General. What the Mac and Windows apps each have is in [docs/platforms.md](docs/platforms.md).
 

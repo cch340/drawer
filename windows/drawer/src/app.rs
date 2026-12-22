@@ -5,7 +5,7 @@
 //! the graphics device (`GpuPool`), single-instance handling and links, the tray, and Settings.
 //! After every event Drawer lets each tool catch up (`update`) and takes the tools' requests.
 
-use crate::events::{AppEvent, ClipEvent, DrawerEvent, ShellEvent, TypeEvent};
+use crate::events::{AppEvent, ClipEvent, DrawerEvent, RecEvent, ShellEvent, TypeEvent};
 use crate::host::{Host, LoginStore, Tools, WindowKind, WindowSpec, new_host};
 use crate::migrate::{self, MUTEX, WINDOW_CLASS};
 use crate::settings::DrawerSettings;
@@ -97,8 +97,9 @@ fn live_tools(proxy: &EventLoopProxy<DrawerEvent>, pool: &GpuPool) -> (Tools, Op
         }
     };
     let typemark = typemark::app::App::open(Proxy::mapped(proxy.clone(), DrawerEvent::Typemark), pool.clone());
+    let screenmark = screenmark::app::App::open(Proxy::mapped(proxy.clone(), DrawerEvent::Screenmark), pool.clone());
     let settings = DrawerSettings::load(&DrawerSettings::path(false));
-    (Tools { cropmark, clipmark, typemark, settings, login: LoginStore::Registry }, problem)
+    (Tools { cropmark, clipmark, typemark, screenmark, settings, login: LoginStore::Registry }, problem)
 }
 
 /// Tools for the harness and tests: Cropmark's and Typemark's settings in `dir`, a sample
@@ -108,20 +109,22 @@ pub(crate) fn harness_tools_with(
     crop: Proxy<AppEvent>,
     clip: Proxy<ClipEvent>,
     typ: Proxy<TypeEvent>,
+    rec: Proxy<RecEvent>,
     pool: GpuPool,
     settings: DrawerSettings,
     dir: &Path,
 ) -> Tools {
     let cropmark = cropmark::app::App::with_settings(crop, pool.clone(), dir.join("cropmark.json"));
     let clipmark = clipmark::app::App::new(clip, pool.clone(), clipmark::debug::sample_store(), dir.join("clipmark.json"), false);
-    let typemark = typemark::app::App::new(typ, pool, dir.join("typemark.json"), dir.join("snippets.json"), false);
-    Tools { cropmark, clipmark, typemark, settings, login: LoginStore::Local(false) }
+    let typemark = typemark::app::App::new(typ, pool.clone(), dir.join("typemark.json"), dir.join("snippets.json"), false);
+    let screenmark = screenmark::app::App::new(rec, pool, dir.join("screenmark.json"), false);
+    Tools { cropmark, clipmark, typemark, screenmark, settings, login: LoginStore::Local(false) }
 }
 
 /// [`harness_tools_with`] for tests, with no event loop to send to.
 #[cfg(test)]
 pub(crate) fn harness_tools(settings: DrawerSettings, dir: &Path) -> Tools {
-    harness_tools_with(Proxy::from_fn(|_| true), Proxy::from_fn(|_| true), Proxy::from_fn(|_| true), GpuPool::default(), settings, dir)
+    harness_tools_with(Proxy::from_fn(|_| true), Proxy::from_fn(|_| true), Proxy::from_fn(|_| true), Proxy::from_fn(|_| true), GpuPool::default(), settings, dir)
 }
 
 pub struct Drawer {
@@ -172,9 +175,10 @@ impl Drawer {
             let crop = Proxy::mapped(proxy.clone(), DrawerEvent::Cropmark);
             let clip = Proxy::mapped(proxy.clone(), DrawerEvent::Clipmark);
             let typ = Proxy::mapped(proxy.clone(), DrawerEvent::Typemark);
+            let rec = Proxy::mapped(proxy.clone(), DrawerEvent::Screenmark);
             let dir = std::env::temp_dir().join("drawer-harness");
             let _ = std::fs::remove_dir_all(&dir);
-            (harness_tools_with(crop, clip, typ, pool.clone(), DrawerSettings::default(), &dir), None)
+            (harness_tools_with(crop, clip, typ, rec, pool.clone(), DrawerSettings::default(), &dir), None)
         };
         // Before any window is styled.
         drawer_shell::theme::set_appearance(tools.settings.appearance());
@@ -221,6 +225,7 @@ impl Drawer {
         drawer.tools.cropmark.set_enabled(crop);
         drawer.tools.clipmark.set_enabled(clip);
         drawer.tools.typemark.set_enabled(drawer.tools.settings.typemark);
+        drawer.tools.screenmark.set_enabled(drawer.tools.settings.screenmark);
         drawer
     }
 
@@ -229,6 +234,7 @@ impl Drawer {
         self.tools.cropmark.start();
         self.tools.clipmark.start();
         self.tools.typemark.start();
+        self.tools.screenmark.start();
         if self.live {
             match Tray::new(&mut self.tools, registry::taskbar_is_light()) {
                 Ok(tray) => self.tray = Some(tray),
@@ -285,7 +291,8 @@ impl Drawer {
                 None => {
                     self.tools.cropmark.push(AppEvent::Menu(id.clone()));
                     self.tools.clipmark.push(ClipEvent::Menu(id.clone()));
-                    self.tools.typemark.push(TypeEvent::Menu(id));
+                    self.tools.typemark.push(TypeEvent::Menu(id.clone()));
+                    self.tools.screenmark.push(RecEvent::Menu(id));
                 }
             },
             ShellEvent::Link(link) => self.route_link(link),
@@ -301,7 +308,7 @@ impl Drawer {
                 if self.host.is_open(window)
                     && let Some(win) = self.host.content_mut::<SettingsWindow>(window)
                 {
-                    win.folder_picked(path, self.tools.cropmark.settings_mut());
+                    win.folder_picked(path, &mut self.tools);
                     self.host.request_repaint(window);
                 }
             }
@@ -420,6 +427,7 @@ impl Drawer {
         self.tools.cropmark.restyle();
         self.tools.clipmark.restyle();
         self.tools.typemark.restyle();
+        self.tools.screenmark.restyle();
     }
 
     /// Rows Cropmark split from a table go to Clipmark as a collection, or into its history
@@ -513,6 +521,14 @@ impl Drawer {
         }
     }
 
+    /// What Screenmark has to say shows as a toast.
+    fn show_messages(&mut self) {
+        use cropmark::ui::toast::{ToastContent, glyphs};
+        for m in self.tools.screenmark.take_messages() {
+            self.tools.cropmark.toast(ToastContent::new(m.title, glyphs::WARNING).detail(m.detail).duration(Duration::from_secs(5)));
+        }
+    }
+
     /// Tells Cropmark's Split into rows which collections it can add to.
     fn share_collections(&mut self) {
         let list: Vec<cropmark::split::Collection> = if self.tools.settings.clipmark {
@@ -530,7 +546,8 @@ impl Drawer {
         let crop = self.tools.cropmark.take_requests().into_iter().map(|r| (r, Page::Cropmark));
         let clip: Vec<_> = self.tools.clipmark.take_requests().into_iter().map(|r| (r, Page::Clipmark)).collect();
         let typ: Vec<_> = self.tools.typemark.take_requests().into_iter().map(|r| (r, Page::Typemark)).collect();
-        for (request, page) in crop.collect::<Vec<_>>().into_iter().chain(clip).chain(typ) {
+        let rec: Vec<_> = self.tools.screenmark.take_requests().into_iter().map(|r| (r, Page::Screenmark)).collect();
+        for (request, page) in crop.collect::<Vec<_>>().into_iter().chain(clip).chain(typ).chain(rec) {
             match request {
                 ToolRequest::OpenSettings => self.open_settings(page, None, el),
                 ToolRequest::MenuChanged => self.menu_dirty = true,
@@ -539,7 +556,7 @@ impl Drawer {
     }
 
     fn after(&mut self, el: &ActiveEventLoop) {
-        let mut tool_wake = [None, None, None];
+        let mut tool_wake = [None; 4];
         // Handling one side's events can queue the other's; a few rounds settle it.
         for _ in 0..8 {
             let due = self.scheduler.pop_due(Instant::now());
@@ -547,12 +564,13 @@ impl Drawer {
             for event in std::mem::take(&mut self.events) {
                 self.handle(event, el);
             }
-            tool_wake = [self.tools.cropmark.update(el), self.tools.clipmark.update(el), self.tools.typemark.update(el)];
+            tool_wake = [self.tools.cropmark.update(el), self.tools.clipmark.update(el), self.tools.typemark.update(el), self.tools.screenmark.update(el)];
             self.take_requests(el);
             self.hand_over_rows();
             self.hand_over_image_edits();
             self.hand_over_rereads();
             self.hand_over_snippets(el);
+            self.show_messages();
             if self.events.is_empty() {
                 break;
             }
@@ -659,6 +677,8 @@ impl ApplicationHandler<DrawerEvent> for Drawer {
             self.tools.cropmark.window_event(id, event);
         } else if self.tools.typemark.owns(id) {
             self.tools.typemark.window_event(id, event);
+        } else if self.tools.screenmark.owns(id) {
+            self.tools.screenmark.window_event(id, event);
         } else if self.tools.clipmark.owns(id) {
             self.tools.clipmark.window_event(id, event);
         } else {
@@ -672,6 +692,7 @@ impl ApplicationHandler<DrawerEvent> for Drawer {
             DrawerEvent::Cropmark(e) => self.tools.cropmark.push(e),
             DrawerEvent::Clipmark(e) => self.tools.clipmark.push(e),
             DrawerEvent::Typemark(e) => self.tools.typemark.push(e),
+            DrawerEvent::Screenmark(e) => self.tools.screenmark.push(e),
             DrawerEvent::Shell(e) => self.events.push(e),
         }
         self.after(el);
@@ -700,6 +721,8 @@ mod tests {
         assert!(tools.typemark.enabled(), "Typemark is on by default");
         tools.set_typemark_enabled(false);
         assert!(!tools.typemark.enabled() && !tools.settings.typemark);
+        tools.set_screenmark_enabled(false);
+        assert!(!tools.screenmark.enabled() && !tools.settings.screenmark);
     }
 
     #[test]

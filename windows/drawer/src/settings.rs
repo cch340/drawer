@@ -17,6 +17,8 @@ pub struct DrawerSettings {
     pub clipmark: bool,
     /// Typemark is on: it watches the keyboard for abbreviations, and its menu items work.
     pub typemark: bool,
+    /// Screenmark is on: its shortcuts and menu items work.
+    pub screenmark: bool,
     /// Light, dark, or as Windows has it.
     pub theme: ThemeChoice,
     /// The one accent color for every tool.
@@ -25,7 +27,7 @@ pub struct DrawerSettings {
 
 impl Default for DrawerSettings {
     fn default() -> Self {
-        DrawerSettings { cropmark: true, clipmark: true, typemark: true, theme: ThemeChoice::System, accent: AccentChoice::Magenta }
+        DrawerSettings { cropmark: true, clipmark: true, typemark: true, screenmark: true, theme: ThemeChoice::System, accent: AccentChoice::Magenta }
     }
 }
 

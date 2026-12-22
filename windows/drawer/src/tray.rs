@@ -1,5 +1,5 @@
 //! Drawer's tray icon and menu: a submenu for each tool that's on (Cropmark's captures,
-//! Clipmark's history, Typemark's snippets), then Settings, About and Quit, each with the icon
+//! Clipmark's history, Typemark's snippets, Screenmark's recording), then Settings, About and Quit, each with the icon
 //! Settings' sidebar gives it. The menu is built again whenever a tool's items change.
 
 use crate::host::Tools;
@@ -92,10 +92,10 @@ impl Entry {
     }
 }
 
-/// The menu's lines, given which tools are on (Cropmark, Clipmark, Typemark): a submenu for
+/// The menu's lines, given which tools are on (Cropmark, Clipmark, Typemark, Screenmark): a submenu for
 /// each tool that's on, a line under them when there are any, then Drawer's own items.
-fn entries(on: [bool; 3]) -> Vec<Entry> {
-    let mut list: Vec<Entry> = [Page::Cropmark, Page::Clipmark, Page::Typemark].into_iter().zip(on).filter(|(_, on)| *on).map(|(page, _)| Entry::Tool(page)).collect();
+fn entries(on: [bool; 4]) -> Vec<Entry> {
+    let mut list: Vec<Entry> = [Page::Cropmark, Page::Clipmark, Page::Typemark, Page::Screenmark].into_iter().zip(on).filter(|(_, on)| *on).map(|(page, _)| Entry::Tool(page)).collect();
     if !list.is_empty() {
         list.push(Entry::Separator);
     }
@@ -106,14 +106,15 @@ fn entries(on: [bool; 3]) -> Vec<Entry> {
 fn build_menu(tools: &mut Tools) -> (Menu, HashMap<MenuId, TrayAction>, MenuIcons) {
     let menu = Menu::new();
     let mut actions = HashMap::new();
-    let lines = entries([tools.cropmark.enabled(), tools.clipmark.enabled(), tools.typemark.enabled()]);
+    let lines = entries([tools.cropmark.enabled(), tools.clipmark.enabled(), tools.typemark.enabled(), tools.screenmark.enabled()]);
     // A tool that's off is given an empty submenu, so it forgets its old items.
-    for page in [Page::Cropmark, Page::Clipmark, Page::Typemark] {
+    for page in [Page::Cropmark, Page::Clipmark, Page::Typemark, Page::Screenmark] {
         let submenu = Submenu::new(page.title(), true);
         match page {
             Page::Cropmark => tools.cropmark.append_menu(&submenu),
             Page::Clipmark => tools.clipmark.append_menu(&submenu),
-            _ => tools.typemark.append_menu(&submenu),
+            Page::Typemark => tools.typemark.append_menu(&submenu),
+            _ => tools.screenmark.append_menu(&submenu),
         }
         if lines.contains(&Entry::Tool(page)) {
             let _ = menu.append(&submenu);
@@ -150,10 +151,10 @@ mod tests {
     fn a_submenu_for_each_tool_that_is_on_then_drawers_items() {
         use Entry::*;
         let drawer = [Action(TrayAction::Settings), Action(TrayAction::About), Action(TrayAction::Quit)];
-        assert_eq!(entries([true; 3]), [&[Tool(Page::Cropmark), Tool(Page::Clipmark), Tool(Page::Typemark), Separator][..], &drawer].concat());
-        assert_eq!(entries([false, true, false]), [&[Tool(Page::Clipmark), Separator][..], &drawer].concat());
-        assert_eq!(entries([false; 3]), drawer, "no line above Settings… with every tool off");
-        assert_eq!(entries([true; 3]).iter().map(|e| e.title()).collect::<Vec<_>>(), ["Cropmark", "Clipmark", "Typemark", "", "Settings…", "About Drawer", "Quit Drawer"]);
-        assert!(entries([true; 3]).iter().all(|e| (*e == Separator) == e.glyph().is_none()), "everything but the line has an icon");
+        assert_eq!(entries([true; 4]), [&[Tool(Page::Cropmark), Tool(Page::Clipmark), Tool(Page::Typemark), Tool(Page::Screenmark), Separator][..], &drawer].concat());
+        assert_eq!(entries([false, true, false, false]), [&[Tool(Page::Clipmark), Separator][..], &drawer].concat());
+        assert_eq!(entries([false; 4]), drawer, "no line above Settings… with every tool off");
+        assert_eq!(entries([true; 4]).iter().map(|e| e.title()).collect::<Vec<_>>(), ["Cropmark", "Clipmark", "Typemark", "Screenmark", "", "Settings…", "About Drawer", "Quit Drawer"]);
+        assert!(entries([true; 4]).iter().all(|e| (*e == Separator) == e.glyph().is_none()), "everything but the line has an icon");
     }
 }

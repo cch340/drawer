@@ -211,7 +211,7 @@ impl Toasts {
         let y = monitor.work.y + (36.0 * monitor.scale) as i32 - margin;
         let rect = crate::PixelRect { x, y, w: pixmap.width(), h: pixmap.height() };
         // Replacing the current toast destroys its window.
-        let window = LayeredWindow::new(Self::ID, rect, true, proxy.clone());
+        let window = crate::ui::layered::open(Self::ID, rect, true, proxy.clone());
         window.update(&pixmap, (x, y), 0);
         window.show(false);
         window.set_timer(16);

@@ -218,7 +218,7 @@ fn shortcut_script(lnk: &Path, exe: &Path) -> String {
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut({lnk})
 $link.TargetPath = {exe}
 $link.WorkingDirectory = {dir}
-$link.Description = 'Drawer: Cropmark, Clipmark and Typemark'
+$link.Description = 'Drawer: Cropmark, Clipmark, Typemark and Screenmark'
 $link.Save()"#,
         lnk = quoted(&lnk.display().to_string()),
         exe = quoted(&exe.display().to_string()),
