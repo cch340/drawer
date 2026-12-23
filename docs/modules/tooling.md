@@ -16,6 +16,8 @@ How the Mac app, Drawer, is built, signed, released and checked.
 | `CONFIG` | `release` | `debug` compiles faster but makes scrolling-capture matching about 50 × slower |
 | `UNIVERSAL` | – | `1` builds for Apple silicon and Intel Macs. Otherwise only for this Mac's kind |
 | `OUT_DIR` | `build` | Where the `.app` goes |
+| `UPDATES` | – | `1` keeps `SUFeedURL`, so the app updates itself from GitHub's releases. Only `release.sh` sets it (see [Updates](updates.md)) |
+| `SIGN_KEYCHAIN` | – | The keychain `SIGN_IDENTITY` is in, set by `scripts/with-signing.sh` |
 | `SIGN_IDENTITY` | First valid "Apple Development" certificate, else `-` | Code-signing identity; `-` means ad hoc |
 
 **Why signing matters.** macOS ties the Screen Recording and Accessibility permissions to the app's code signature.
@@ -27,14 +29,16 @@ How the Mac app, Drawer, is built, signed, released and checked.
 
 Empties `dist/` at the repo root (ignored by git), then writes these into it:
 - `Drawer-macOS-<version>.dmg`: the installer, for Apple silicon and Intel Macs (see below). (Up to 1.2.0 it was a zip.)
+- `appcast.xml`: what copies of Drawer read to find this version (see [Updates](updates.md)).
 - `Cropmark-Logi-Plugin-<version>.lplug4`: only if the .NET SDK and LogiPluginTool are installed.
 - `SHA256SUMS.txt`.
 
 The version is `CFBundleShortVersionString` in `Resources/Info.plist`.
 
-The release app is built into `dist/stage` and **signed ad hoc on purpose**:
-- A personal Apple Development certificate isn't trusted on other Macs anyway.
-- It would embed the certificate's name, an email address, in the app.
+The release app is built into `dist/stage` and **signed with a certificate of our own**, not an Apple one (see [Updates](updates.md) for the keys):
+- It's the same for every release, so permissions and Keychain access survive an update.
+- A personal Apple Development certificate isn't trusted on other Macs either.
+- The Apple one would embed the certificate's name, an email address, in the app.
 - Building into `dist/stage` leaves the everyday `build/Drawer.app` and its permission alone.
 
 The app isn't notarized, so first-time users need System Settings → Privacy & Security → Open Anyway (the README explains this).
@@ -51,7 +55,7 @@ A disk image whose window shows Drawer, an arrow and the Applications folder, wi
 1. Set the version in `Info.plist` (`CFBundleShortVersionString`, and bump `CFBundleVersion`). Also set it in `integrations/CropmarkPlugin/src/package/metadata/LoupedeckPackage.yaml`.
 2. Run `macos/scripts/release.sh`.
 3. Commit, then `git tag -a vX.Y.Z -m "Drawer X.Y.Z"` and push the commit and the tag.
-4. Create the GitHub release from the tag and attach the three files from `dist/`.
+4. Create the GitHub release from the tag and attach the files from `dist/`, `appcast.xml` too. (Pushing the tag does this by itself on GitHub.)
 
 ## App icon (`scripts/make-icon.swift`)
 

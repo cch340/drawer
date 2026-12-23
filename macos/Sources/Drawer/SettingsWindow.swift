@@ -103,6 +103,41 @@ private struct PermissionsSection: View {
     }
 }
 
+/// Check for Updates, and whether Drawer looks once a day by itself.
+private struct UpdatesSection: View {
+    @ObservedObject private var updater = Updater.shared
+
+    var body: some View {
+        Section("Updates") {
+            if updater.isOn {
+                Toggle(isOn: $updater.checksDaily) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Check for updates once a day")
+                        Text("Asks GitHub for the newest version and sends nothing about you. Drawer always asks before it installs one.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                .tint(Brand.accent)
+                LabeledContent {
+                    Button(updater.available == nil ? "Check for Updates…" : "Update…") { updater.check() }
+                        .disabled(!updater.canCheck)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(updater.available.map { "Drawer \($0) is available" } ?? "Drawer \(AboutSettings.shortVersion)")
+                        if let date = updater.lastCheck {
+                            Text("Last checked \(date.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } else {
+                Text("This copy was built from source, so it doesn't update itself.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
 private struct GeneralSettings: View {
     @ObservedObject private var prefs = Preferences.shared
 
@@ -756,11 +791,13 @@ private struct ShortcutRecorder: View {
 }
 
 private struct AboutSettings: View {
+    static var shortVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+    }
+
     private var version: String {
-        let info = Bundle.main.infoDictionary
-        let short = info?["CFBundleShortVersionString"] as? String ?? "dev"
-        let build = info?["CFBundleVersion"] as? String ?? "0"
-        return "Version \(short) (\(build))"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
+        return "Version \(Self.shortVersion) (\(build))"
     }
 
     var body: some View {
@@ -780,8 +817,13 @@ private struct AboutSettings: View {
                 }
             }
             .padding(.top, 4)
+            Form { UpdatesSection() }
+                .formStyle(.grouped)
+                .scrollDisabled(true)
+                .scrollContentBackground(.hidden)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.vertical, 28)
+        .padding(.top, 28)
         .frame(width: formWidth)
     }
 }

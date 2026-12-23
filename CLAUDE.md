@@ -29,7 +29,8 @@ Run the Mac commands from `macos/` (the scripts themselves work from any folder)
 scripts/build.sh run            # release build → build/Drawer.app, signed, then relaunch it
 CONFIG=debug scripts/build.sh   # faster compile
 swift build                     # compile check only (debug), output in .build/debug/Drawer
-scripts/release.sh              # empties ../dist, then makes Drawer-macOS-<version>.dmg (Apple silicon + Intel) + Logi plugin .lplug4 + SHA256SUMS.txt
+scripts/release.sh              # empties ../dist, then makes Drawer-macOS-<version>.dmg (Apple silicon + Intel) + appcast.xml + Logi plugin .lplug4 + SHA256SUMS.txt. Needs the release keys in ~/.drawer-release
+scripts/check-updater.sh        # updates a throwaway copy for real, and checks that tampered updates are refused (20 s, no windows)
 scripts/make-dmg.sh Drawer.app out.dmg   # just the installer, from an app already built
 swift scripts/make-dmg-background.swift  # redraw dmg/background.tiff, the picture in the installer's window
 swift scripts/make-icon.swift   # redraw Resources/AppIcon.icns (+ AppIcon-preview.png)
@@ -47,7 +48,7 @@ There's no test suite and no linter. Check changes with `DebugHarness` (`macos/S
 - Clipmark: `--debug-clipmark-checks` (store, search, model and clipboard rules; prints PASS/FAIL per check), `--debug-read` (what Clipmark would keep from the clipboard as it is; reads only, prints no content), `--debug-popup [--query text] [--filter images] [--edit] [--show-in-captures]` (the history over sample clips in an in-memory store; `--filter invoices` opens the sample collection, `--edit` starts with the selected clip being edited). The popup takes the keyboard, so what the person is typing lands in it: open it only when needed, one at a time.
 - Typemark: `--debug-typemark-checks`, `--debug-expand "Today ;date, ok"`, `--debug-snippets [--select ";reply"]`, `--debug-form ";reply"`, `--debug-search`. None watches the keyboard or types; the real app does both, so don't run it unattended with Typemark on.
 - Export and Import: `--debug-transfer-checks`, `--debug-settings 0 --transfer export|import|windows|password` (that sheet over the samples).
-- `--debug-menu [cropmark,tilemark]`: the menu bar menu as text; opens nothing.
+- `--debug-menu [cropmark,tilemark] [--update 1.3.0]`: the menu bar menu as text; opens nothing. `--debug-settings 8 --updates [--update 1.3.0]`: About, with its Updates as in a release.
 - Tilemark: `--debug-tilemark-checks` (pure), `--debug-tilemark-live` (moves two windows of its own through Accessibility, no others).
 - Screenmark: `--debug-screenmark-checks` (pure), `--debug-record-check --out f.mp4 [--pause-at S --pause-for S]` and `--debug-screenmark flow|polish --out folder` (record a small window the harness draws, for real; the computer's sound is in it, and with `--full` the whole screen: delete the files after), `--debug-screenmark ready|counting|recording|paused|saving|done`, `--debug-screenmark editor --file f.mp4`, `--debug-export f.mp4 --out out.mp4|out.gif`. One recording check at a time. More in `docs/modules/screenmark.md`.
 - Split Rows: `--debug-split-checks` (finding rows, row text, the real OCR on a drawn table), `--debug-split-rows [img.png] [--out dir]` (the cuts, columns and each row's text; no UI), `--debug-split [img.png] [--into]` (the editor in Split Rows over a sample Clipmark; the sample table when no image), `--debug-queue` (the paste-in-order panel).
@@ -113,6 +114,8 @@ Each area has a deeper write-up in `docs/modules/` (index: `docs/modules/README.
 - Editing a clip: text is edited in the popup (`ClipmarkPopupModel.editing`, `ClipStore.updateText`). An image goes the other way across the tools: `ClipmarkController.onEditImage`, which `AppDelegate.editClip` points at Cropmark's editor in clip mode (`EditorWindowController.ClipEdit`), and Update Clip comes back through `replaceImage`.
 - Details in `docs/modules/clipmark.md`, `docs/modules/typemark.md`, `docs/modules/tilemark.md`, `docs/modules/screenmark.md` and `docs/modules/editor.md`.
 
+**Updates** (`Updater.swift`, Sparkle): only in a release (`UPDATES=1`); `build.sh` leaves `SUFeedURL` out of any other build. Releases are signed with our own certificate and update key from `~/.drawer-release`: never commit, print or replace them. Read `docs/modules/updates.md` before changing signing, `Info.plist`'s `SU…` keys or the release files.
+
 **Look and feel.** `Brand.swift` has:
 - the accent, `Brand.accentColor` / `Brand.accent`: the color chosen in Settings → Appearance (`Preferences.accent`, magenta `#E0218A` by default). Use it for chrome; annotations are content and keep `Brand.magenta` as just one palette color. `NSApp.appearance` follows `Preferences.appearance`.
 - `CropMarks`: the corner-mark motif used for selections, crop and the scrolling border
@@ -133,7 +136,7 @@ Keep the accent for the one primary or selected thing in each place.
 - **Signing and permission.**
   - `build.sh` signs with the first "Apple Development" certificate so macOS keeps the Screen Recording permission across rebuilds.
   - Changing the bundle ID (`local.cropmark`) or ad-hoc signing `macos/build/Drawer.app` resets that permission. The bundle ID stayed `local.cropmark` when the app became Drawer, on purpose, so permissions and settings carried over.
-  - `release.sh` signs ad hoc into `dist/stage` on purpose. Downloads then don't embed the certificate's email, and the everyday `macos/build/` app keeps its signature.
+  - `release.sh` signs with our own certificate (`scripts/with-signing.sh`), the same for every release, so an update keeps its permissions and Keychain access. Downloads don't embed the Apple certificate's email, and the everyday `macos/build/` app keeps its signature.
 - **Shortcuts store only the key code and Carbon modifiers.** Key names come from the keyboard layout (`KeyboardLayout`, via `UCKeyTranslate`). Don't use `charactersIgnoringModifiers`: it applies Shift, which turns ⌘⇧4 into "⌘⇧$".
 - **Logi plugin.**
   - The installed Logi Plugin Service is 6.4.x, and its `PluginApi.dll` targets .NET 10, so the plugin must target `net10.0`. Building it needs the .NET 10+ SDK.

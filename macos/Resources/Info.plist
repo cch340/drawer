@@ -37,5 +37,15 @@
 	<string>Screenmark can show your camera in a screen recording, when you switch it on.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Screenmark can record your voice with the screen, when you switch the microphone on.</string>
+	<key>SUAllowsAutomaticUpdates</key>
+	<false/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/cch340/drawer/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>IFpX4LZ610My2EyVkxhD2f++cIEwHAtC2IT9rQC3wDI=</string>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
 </dict>
 </plist>
