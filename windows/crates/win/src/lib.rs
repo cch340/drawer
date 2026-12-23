@@ -14,6 +14,7 @@ pub mod files;
 pub mod focus;
 pub mod grab;
 pub mod hotkeys;
+pub mod http;
 pub mod input;
 pub mod instance;
 pub mod keyhook;

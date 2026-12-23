@@ -15,7 +15,7 @@ use windows::Win32::System::LibraryLoader::{
 use windows::Win32::System::Threading::{
     GetCurrentProcess, GetExitCodeProcess, OpenProcess, OpenProcessToken, PROCESS_SYNCHRONIZE, WaitForSingleObject,
 };
-use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
+use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows::Win32::UI::WindowsAndMessaging::{RT_MANIFEST, SW_SHOWNORMAL};
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
@@ -135,6 +135,9 @@ pub fn start(exe: &Path, args: &str) -> Result<(), String> {
     let params = HSTRING::from(args);
     let mut info = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        // It has started once this returns. Otherwise it may not have, and never does if this
+        // process ends right after, as it does to make room for a new version.
+        fMask: SEE_MASK_NOASYNC,
         lpVerb: w!("open"),
         lpFile: PCWSTR(file.as_ptr()),
         lpParameters: PCWSTR(params.as_ptr()),

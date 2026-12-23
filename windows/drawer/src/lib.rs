@@ -10,24 +10,29 @@ pub mod icon;
 pub mod install;
 pub mod menu_icons;
 pub mod migrate;
+pub mod sandbox;
 pub mod settings;
 pub mod settings_window;
 pub mod transfer;
 pub mod transfer_ui;
 pub mod tray;
+pub mod updates;
 
 /// Entry point for the binary.
 pub fn run(args: Vec<String>) -> i32 {
     init_process();
     if args.iter().any(|a| a == "--version") {
-        println!("Drawer {}", env!("CARGO_PKG_VERSION"));
+        println!("Drawer {}{}", env!("CARGO_PKG_VERSION"), if sandbox::dir().is_some() { " (sandbox)" } else { "" });
         return 0;
     }
-    if args.iter().any(|a| a == install::SET_UP_FLAG) {
-        return install::set_up(&args);
+    if let Some(code) = install::run(&args) {
+        return code;
     }
     if args.iter().any(|a| a.starts_with("--debug-")) {
         return debug::run(&args);
+    }
+    if sandbox::dir().is_some() {
+        return sandbox::run(&args);
     }
     app::run(&args)
 }

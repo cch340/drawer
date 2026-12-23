@@ -13,7 +13,10 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 /// Drawer's own menu items (the tools handle theirs).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TrayAction {
+    /// A new version is there: open Settings › About, which installs it.
+    Update,
     Settings,
+    CheckForUpdates,
     About,
     Quit,
 }
@@ -75,7 +78,10 @@ impl Entry {
         match self {
             Entry::Tool(page) => page.title(),
             Entry::Separator => "",
+            // build_menu puts the version in.
+            Entry::Action(TrayAction::Update) => "Update…",
             Entry::Action(TrayAction::Settings) => "Settings…",
+            Entry::Action(TrayAction::CheckForUpdates) => "Check for Updates…",
             Entry::Action(TrayAction::About) => "About Drawer",
             Entry::Action(TrayAction::Quit) => "Quit Drawer",
         }
@@ -85,7 +91,9 @@ impl Entry {
         match self {
             Entry::Tool(page) => Some(page.glyph()),
             Entry::Separator => None,
+            Entry::Action(TrayAction::Update) => Some(glyph::DOWNLOAD),
             Entry::Action(TrayAction::Settings) => Some(Page::General.glyph()),
+            Entry::Action(TrayAction::CheckForUpdates) => Some(glyph::SYNC),
             Entry::Action(TrayAction::About) => Some(Page::About.glyph()),
             Entry::Action(TrayAction::Quit) => Some(glyph::POWER),
         }
@@ -93,21 +101,32 @@ impl Entry {
 }
 
 /// The menu's lines, given which tools are on (Cropmark, Clipmark, Typemark, Screenmark): a submenu for
-/// each tool that's on, a line under them when there are any, then Drawer's own items.
-fn entries(on: [bool; 4]) -> Vec<Entry> {
-    let mut list: Vec<Entry> = [Page::Cropmark, Page::Clipmark, Page::Typemark, Page::Screenmark].into_iter().zip(on).filter(|(_, on)| *on).map(|(page, _)| Entry::Tool(page)).collect();
-    if !list.is_empty() {
+/// each tool that's on, a line under them when there are any, then Drawer's own items. `updates`:
+/// this copy updates itself; `waiting`: there's a new version, which goes on top.
+fn entries(on: [bool; 4], updates: bool, waiting: bool) -> Vec<Entry> {
+    let mut list = Vec::new();
+    if updates && waiting {
+        list.extend([Entry::Action(TrayAction::Update), Entry::Separator]);
+    }
+    let tools: Vec<Entry> = [Page::Cropmark, Page::Clipmark, Page::Typemark, Page::Screenmark].into_iter().zip(on).filter(|(_, on)| *on).map(|(page, _)| Entry::Tool(page)).collect();
+    if !tools.is_empty() {
+        list.extend(tools);
         list.push(Entry::Separator);
     }
-    list.extend([TrayAction::Settings, TrayAction::About, TrayAction::Quit].map(Entry::Action));
+    list.push(Entry::Action(TrayAction::Settings));
+    if updates {
+        list.push(Entry::Action(TrayAction::CheckForUpdates));
+    }
+    list.extend([TrayAction::About, TrayAction::Quit].map(Entry::Action));
     list
 }
 
 fn build_menu(tools: &mut Tools) -> (Menu, HashMap<MenuId, TrayAction>, MenuIcons) {
     let menu = Menu::new();
     let mut actions = HashMap::new();
-    let lines = entries([tools.cropmark.enabled(), tools.clipmark.enabled(), tools.typemark.enabled(), tools.screenmark.enabled()]);
+    let lines = entries([tools.cropmark.enabled(), tools.clipmark.enabled(), tools.typemark.enabled(), tools.screenmark.enabled()], tools.updates.on, tools.updates.available.is_some());
     // A tool that's off is given an empty submenu, so it forgets its old items.
+    let mut submenus = Vec::new();
     for page in [Page::Cropmark, Page::Clipmark, Page::Typemark, Page::Screenmark] {
         let submenu = Submenu::new(page.title(), true);
         match page {
@@ -116,18 +135,24 @@ fn build_menu(tools: &mut Tools) -> (Menu, HashMap<MenuId, TrayAction>, MenuIcon
             Page::Typemark => tools.typemark.append_menu(&submenu),
             _ => tools.screenmark.append_menu(&submenu),
         }
-        if lines.contains(&Entry::Tool(page)) {
-            let _ = menu.append(&submenu);
-        }
+        submenus.push((page, submenu));
     }
     for line in &lines {
         match *line {
-            Entry::Tool(_) => {}
+            Entry::Tool(page) => {
+                if let Some((_, submenu)) = submenus.iter().find(|(p, _)| *p == page) {
+                    let _ = menu.append(submenu);
+                }
+            }
             Entry::Separator => {
                 let _ = menu.append(&PredefinedMenuItem::separator());
             }
             Entry::Action(action) => {
-                let item = MenuItem::new(line.title(), true, None);
+                let title = match (&tools.updates.available, action) {
+                    (Some(offer), TrayAction::Update) => format!("Update to {}…", offer.update.version),
+                    _ => line.title().to_string(),
+                };
+                let item = MenuItem::new(title, true, None);
                 actions.insert(item.id().clone(), action);
                 let _ = menu.append(&item);
             }
@@ -151,10 +176,13 @@ mod tests {
     fn a_submenu_for_each_tool_that_is_on_then_drawers_items() {
         use Entry::*;
         let drawer = [Action(TrayAction::Settings), Action(TrayAction::About), Action(TrayAction::Quit)];
-        assert_eq!(entries([true; 4]), [&[Tool(Page::Cropmark), Tool(Page::Clipmark), Tool(Page::Typemark), Tool(Page::Screenmark), Separator][..], &drawer].concat());
-        assert_eq!(entries([false, true, false, false]), [&[Tool(Page::Clipmark), Separator][..], &drawer].concat());
-        assert_eq!(entries([false; 4]), drawer, "no line above Settings… with every tool off");
-        assert_eq!(entries([true; 4]).iter().map(|e| e.title()).collect::<Vec<_>>(), ["Cropmark", "Clipmark", "Typemark", "Screenmark", "", "Settings…", "About Drawer", "Quit Drawer"]);
-        assert!(entries([true; 4]).iter().all(|e| (*e == Separator) == e.glyph().is_none()), "everything but the line has an icon");
+        assert_eq!(entries([true; 4], false, false), [&[Tool(Page::Cropmark), Tool(Page::Clipmark), Tool(Page::Typemark), Tool(Page::Screenmark), Separator][..], &drawer].concat());
+        assert_eq!(entries([false, true, false, false], false, false), [&[Tool(Page::Clipmark), Separator][..], &drawer].concat());
+        assert_eq!(entries([false; 4], false, true), drawer, "no line above Settings… with every tool off");
+        assert_eq!(
+            entries([true; 4], true, true).iter().map(|e| e.title()).collect::<Vec<_>>(),
+            ["Update…", "", "Cropmark", "Clipmark", "Typemark", "Screenmark", "", "Settings…", "Check for Updates…", "About Drawer", "Quit Drawer"]
+        );
+        assert!(entries([true; 4], true, true).iter().all(|e| (*e == Separator) == e.glyph().is_none()), "everything but the line has an icon");
     }
 }

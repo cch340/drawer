@@ -17,6 +17,7 @@ use windows::core::HSTRING;
 
 const COPY_LINK: usize = 1;
 const COPY_ALREADY_RUNNING: usize = 2;
+const COPY_QUIT: usize = 3;
 
 /// What the message window passes on.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -27,6 +28,8 @@ pub enum ShellMessage {
     Link(String),
     /// The tool was opened again, with no link.
     AlreadyRunning,
+    /// An installer or uninstaller asks the tool to quit.
+    Quit,
     /// Windows switched between light and dark.
     ThemeChanged,
     /// The clipboard changed (only after `crate::clipboard::add_listener` for this window).
@@ -81,6 +84,30 @@ pub fn forward_to_primary(window_class: &str, link: Option<&str>) -> bool {
         SendMessageW(hwnd, WM_COPYDATA, None, Some(LPARAM(&data as *const _ as isize)));
         true
     }
+}
+
+/// Asks the running instance to quit, as from its menu, and waits up to `ms` milliseconds for it.
+/// True once none is running (or none was). A version from before this message only opens its
+/// Settings, so it stays.
+pub fn quit_primary(window_class: &str, mutex_name: &str, ms: u32) -> bool {
+    let mut pid = 0u32;
+    unsafe {
+        if let Ok(hwnd) = FindWindowW(&HSTRING::from(window_class), None) {
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            let data = COPYDATASTRUCT { dwData: COPY_QUIT, cbData: 0, lpData: std::ptr::null_mut() };
+            // One that has stopped answering mustn't keep Setup waiting for good.
+            SendMessageTimeoutW(hwnd, WM_COPYDATA, WPARAM(0), LPARAM(&data as *const _ as isize), SMTO_ABORTIFHUNG, ms.min(5000), None);
+        }
+    }
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(ms.into());
+    while matches!(acquire(mutex_name), Instance::Secondary) {
+        if std::time::Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    // Its name is free a moment before its exe is.
+    pid == 0 || crate::access::wait_for_exit(pid, 5000)
 }
 
 pub struct MessageWindow {
@@ -172,6 +199,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
                         let units = std::slice::from_raw_parts(data.lpData as *const u16, data.cbData as usize / 2);
                         ShellMessage::Link(String::from_utf16_lossy(units))
                     }
+                    COPY_QUIT => ShellMessage::Quit,
                     _ => ShellMessage::AlreadyRunning,
                 };
                 handler(message);
@@ -210,6 +238,17 @@ mod tests {
         assert!(matches!(acquire(&name), Instance::Secondary));
         drop(first);
         assert!(matches!(acquire(&name), Instance::Primary(_)), "free again once the first is gone");
+    }
+
+    #[test]
+    fn quitting_waits_for_the_running_copy() {
+        let id = std::process::id();
+        let (class, name) = (format!("DrawerWinTestQuit{id}"), format!(r"Local\DrawerWinTestQuit.{id}"));
+        assert!(quit_primary(&class, &name, 0), "none is running");
+        let held = acquire(&name);
+        assert!(!quit_primary(&class, &name, 150), "one that doesn't listen stays");
+        drop(held);
+        assert!(quit_primary(&class, &name, 0));
     }
 
     #[test]

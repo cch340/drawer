@@ -52,6 +52,21 @@ pub enum ShellEvent {
     SetUpAccess,
     /// That install finished: `Err(None)` when the person said no to Windows.
     AccessSetUp(Result<(), Option<String>>),
+    /// Setup or the uninstaller asks Drawer to quit.
+    Quit,
+    /// Look for a new version now: the menu's or Settings' button.
+    CheckForUpdates,
+    /// See whether the daily look is due.
+    DailyCheck,
+    /// The person was asked about looking once a day.
+    DailyUpdates(bool),
+    UpdateChecked { daily: bool, result: Box<Result<Option<crate::updates::Offer>, String>> },
+    /// Settings: download and install the version that's available.
+    InstallUpdate,
+    /// How far the download is, from 0 to 1.
+    UpdateProgress(f32),
+    /// It's in place and starting: `Err(None)` when the person said no to Windows.
+    UpdateInstalled(Result<(), Option<String>>),
 }
 
 impl From<HostSignal> for ShellEvent {
