@@ -663,6 +663,9 @@ pub fn left_out(file: &TransferFile, parts: Parts, p: &Preview) -> Vec<Note> {
             (Some(_), Some(folder)) => notes.push(note("Save folder", format!("This PC doesn't have “{folder}”. Yours stays."))),
             _ => {}
         }
+        if settings.and_then(|s| s.windows.as_ref()).and_then(|w| w.screenmark.as_ref()).is_some_and(|r| r.microphone || r.camera || r.keys) {
+            notes.push(note("Screenmark's microphone, camera and shortcuts you press", "Yours stay as they are. Switch them on here if you want them recorded."));
+        }
         let tilemark = settings.and_then(|s| s.tools.as_ref()).is_some_and(|t| t.contains_key("tilemark"))
             || settings.and_then(|s| s.mac.as_ref()).is_some_and(|m| m.get("tilemarkCycles").is_some());
         if tilemark {
@@ -833,7 +836,10 @@ fn apply_settings(s: &FileSettings, tools: &mut Tools) {
             let folder = local_folder(&rec.save_folder.to_string_lossy()).filter(|f| f.is_dir());
             let here = tools.screenmark.settings_mut();
             let save_folder = folder.unwrap_or_else(|| here.save_folder.clone());
-            *here = screenmark::settings::Settings { save_folder, ..rec.clone() }.tidied();
+            // The microphone, the camera and showing shortcuts are switched on here, by the person,
+            // never by a file. `left_out` says so.
+            let (microphone, camera, keys) = (here.microphone, here.camera, here.keys);
+            *here = screenmark::settings::Settings { save_folder, microphone, camera, keys, ..rec.clone() }.tidied();
         }
         if tools.clipmark.settings().win_v != w.win_v
             && let Err(e) = tools.clipmark.set_win_v(w.win_v)
@@ -1061,7 +1067,7 @@ mod tests {
         other.settings.accent = AccentChoice::Windows;
         other.settings.typemark = false;
         other.typemark.settings_mut().suggest = true;
-        *other.screenmark.settings_mut() = screenmark::settings::Settings { fps: 30, microphone: true, countdown: 5, save_folder: r"\\server\share".into(), ..Default::default() };
+        *other.screenmark.settings_mut() = screenmark::settings::Settings { fps: 30, microphone: true, camera: true, keys: true, countdown: 5, save_folder: r"\\server\share".into(), ..Default::default() };
         let mut file = gather(Parts { settings: true, snippets: true, ..Default::default() }, &other);
         file.settings.as_mut().unwrap().windows.as_mut().unwrap().save_folder = r"C:\no\such\folder".into();
         assert_eq!(file.settings.as_ref().unwrap().accent.as_deref(), Some("system"), "Windows' accent is the system's");
@@ -1069,7 +1075,9 @@ mod tests {
 
         let p = preview(&file, &here);
         assert_eq!((p.turns_off.clone(), p.missing_folder.clone()), (vec!["Typemark"], Some(r"C:\no\such\folder".to_string())));
-        assert_eq!(left_out(&file, Parts { settings: true, ..Default::default() }, &p)[0].title, "Save folder");
+        let notes = left_out(&file, Parts { settings: true, ..Default::default() }, &p);
+        assert_eq!(notes[0].title, "Save folder");
+        assert!(notes.iter().any(|n| n.title.contains("microphone")), "says that it doesn't");
         let folder = here.cropmark.settings().save_folder.clone();
         let unpinned = here.clipmark.store().unpinned_count();
         let result = apply(&file, Parts::ALL, &mut here).unwrap();
@@ -1081,9 +1089,19 @@ mod tests {
         assert_eq!(here.clipmark.settings().max_clips, clips_to_keep(100, unpinned), "a smaller limit deletes nothing");
         assert!(here.typemark.settings().suggest && here.settings.accent == AccentChoice::Windows && !here.settings.typemark);
         let rec = here.screenmark.settings();
-        assert_eq!((rec.fps, rec.microphone, rec.countdown), (30, true, 5));
+        assert_eq!((rec.fps, rec.countdown), (30, 5));
+        assert!(!rec.microphone && !rec.camera && !rec.keys, "a file never switches these on");
         assert_eq!(rec.save_folder, screenmark::settings::default_save_folder(), "a folder on a network is left out");
         assert_eq!(here.cropmark.settings().save_folder, folder, "a missing folder is left out");
+
+        // Nor does one switch them off.
+        let mut quiet = file.clone();
+        *quiet.settings.as_mut().unwrap().windows.as_mut().unwrap().screenmark.as_mut().unwrap() = Default::default();
+        here.screenmark.settings_mut().microphone = true;
+        apply(&quiet, Parts { settings: true, ..Default::default() }, &mut here).unwrap();
+        assert!(here.screenmark.settings().microphone);
+        let p = preview(&quiet, &here);
+        assert!(!left_out(&quiet, Parts { settings: true, ..Default::default() }, &p).iter().any(|n| n.title.contains("microphone")));
 
         // From a Mac: no shortcuts or app lists, names a Mac uses, values from the future.
         let mut s = file.settings.clone().unwrap();

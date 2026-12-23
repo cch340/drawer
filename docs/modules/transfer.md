@@ -61,6 +61,7 @@ With a password, the file is `DRAWERX1`, the PBKDF2 rounds (4 bytes, big-endian)
 - `accent`: Windows' own accent color is `system` in the file.
 - `html`: Windows' clipboard header (`Version:0.9…`) is taken off on export and made again on import (`plain_html`, `clipboard_html`).
 - A snippet group's `onlyIn` from a Mac gets `.exe` added (`Library::merge`); the Mac takes it off.
+- Screenmark's microphone, camera and showing shortcuts are never taken from a file, as on the Mac.
 - From a Mac, "Won't be imported" also lists Tilemark (Windows has Snap). Windows needs no permissions, so that note is "Open at login and pausing".
 - Clips are added with `Store::restore`, in one transaction.
 

@@ -15,8 +15,8 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 - **Mac: Read the text again** on a collection's right-click menu (Windows has it), for rows whose text was misread when they were split. Windows' `reread.rs` has the rules: correct the saved text word by word, never touch a hash that was read whole.
 - **Mac: letters that can't be in a hash.** `TextRecognizer.zerosInNumbers` turns O into 0 in a `0x` word, but not l or I into 1, g or q into 9, s into 5, or z into 2, as Windows now does (`digits_in_numbers`). It gives up on the whole word when it meets one.
 - **Mac: check small text** in Split Rows and Copy Text: a web table at normal zoom, and one spreadsheet row under 40 px high. Windows' engine misread the first and found nothing in the second. Vision is a different engine, so it may do neither.
+- **Mac: one frame from a pause.** Found by reading the code, not seen yet. `ScreenRecorder.tick` repeats a still screen's picture for a moment 0.1 s ago, but uses `latest`. If the screen was still for a while and changes within 0.1 s after Pause, that frame shows the change. `close` already uses `recorded` while paused; `tick` should too.
 - **Windows: updating itself.** The Mac does (`docs/modules/updates.md`). Windows needs its own updater, the same rule that only updates signed with our key are accepted, and the administrator prompt for copies in `C:\Program Files\Drawer`.
-- **Windows: importing a `.drawer` file** can switch on Screenmark's microphone, camera and shortcuts without saying so (`transfer.rs`, `apply`). The Mac leaves them as they are and says so.
 
 Ideas for new tools are in [backlog.md](backlog.md).
 
@@ -101,6 +101,8 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
+| 2026-12-23 | Windows | Importing a `.drawer` file never switches on Screenmark's microphone, camera or showing shortcuts, and says so | The Mac had it first |
+| 2026-12-23 | Windows | Screenmark: on a busy PC, the last frames before a pause or the end could show what came on the screen after it. They no longer do | Mac: a smaller version of it is still to do |
 | 2026-12-23 | Mac | Clipmark: an update no longer has macOS ask for the login password to read the history. The old version passes its key to the new one. Moving from 1.2.0 or earlier still asks once | Windows: not needed (DPAPI goes by the account, not the app) |
 | 2026-12-23 | Mac | Drawer updates itself: Check for Updates… in the menu, a daily check that adds a menu item, and one click to install. Permissions stay as they were. Only updates signed with our key are accepted | Windows: still to do |
 | 2026-12-23 | Mac | The download is an installer (`.dmg`): open it and drag Drawer to Applications. It works on Intel Macs too. macOS still blocks the first launch until Open Anyway, as before | Windows: still a zip; Turn On… under Permissions installs it |
