@@ -132,7 +132,7 @@ Full page capture (⌃⇧6), Clipmark's paste, Typemark, Tilemark and showing sh
 2. Open Drawer from Start. It lives in the notification area (tray), by the clock.
 3. If you want it to work while Task Manager or another app running as administrator is in front, open **Settings › General** and click **Turn On…** under Permissions. Windows asks once, then Drawer moves to `C:\Program Files\Drawer`.
 
-Updates work as on the Mac, with **Check for Updates…** in the tray menu. In Program Files, Windows asks for an administrator's approval each time. To update from version 1.2.0 or earlier, run the new Setup. To uninstall, use Windows' **Settings › Apps › Installed apps**; it asks whether to delete your settings and history too.
+Updates work as on the Mac, with **Check for Updates…** in the tray menu. In Program Files, Windows asks for an administrator's approval each time. To update from version 1.2.0 or earlier, quit Drawer (right-click its tray icon → Quit Drawer), then run the new Setup. To uninstall, use Windows' **Settings › Apps › Installed apps**; it asks whether to delete your settings and history too.
 
 There's also `Drawer-Windows-<version>.zip`, with `Drawer.exe` by itself, to run without installing. See [windows/README.md](windows/README.md).
 
