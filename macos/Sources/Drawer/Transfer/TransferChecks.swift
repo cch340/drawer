@@ -160,6 +160,9 @@ enum TransferChecks {
         s.mac = nil
         let fromWindows = TransferFile(platform: "windows", exported: 0, settings: s)
         check(Transfer.leftOut(fromWindows, .settings, .init()).first?.title == "Shortcuts, app lists and save folder", "says Windows' shortcuts stay out")
+        var recording = TransferFile(exported: 0)
+        recording.settings = .init(mac: .init(screenmark: .init(microphone: true)))
+        check(Transfer.leftOut(recording, .settings, .init()).contains { $0.title.contains("microphone") }, "a file can't switch the microphone on")
         check(Transfer.leftOut(fromWindows, [], .init()).isEmpty, "nothing picked, nothing to say")
         let shortcuts = prefs.shortcuts
         _ = try Transfer.apply(TransferFile(platform: "windows", exported: 0, settings: s), .settings, typemark: nil, clipmark: nil)

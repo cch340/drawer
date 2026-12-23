@@ -4,7 +4,7 @@ import ServiceManagement
 
 /// Drawer's tools. Each can be switched off in Settings › General.
 enum DrawerTool: String, CaseIterable {
-    case cropmark, clipmark, typemark, tilemark
+    case cropmark, clipmark, typemark, tilemark, screenmark
 
     var title: String {
         switch self {
@@ -12,6 +12,7 @@ enum DrawerTool: String, CaseIterable {
         case .clipmark: "Clipmark"
         case .typemark: "Typemark"
         case .tilemark: "Tilemark"
+        case .screenmark: "Screenmark"
         }
     }
 
@@ -22,6 +23,7 @@ enum DrawerTool: String, CaseIterable {
         case .clipmark: "list.clipboard"
         case .typemark: "text.cursor"
         case .tilemark: "rectangle.split.2x1"
+        case .screenmark: "record.circle"
         }
     }
 
@@ -31,16 +33,18 @@ enum DrawerTool: String, CaseIterable {
         case .clipmark: "Clipboard history: keeps what you copy, pastes it back"
         case .typemark: "Snippets: type an abbreviation in any app, get its text"
         case .tilemark: "Windows: halves, thirds, maximize, next display, with a shortcut"
+        case .screenmark: "Screen recording: an area, a window or the full screen, with sound"
         }
     }
 }
 
 /// The commands that can have a global shortcut: Cropmark's captures, Clipmark's history,
-/// Typemark's search and pause, and Tilemark's layouts.
+/// Typemark's search and pause, Screenmark's recording, and Tilemark's layouts.
 enum CommandID: String, CaseIterable, Codable {
     case area, fullScreen, text, scrolling, fullPage, lastArea
     case clipboardHistory
     case searchSnippets, pauseSnippets
+    case recordArea, recordScreen, pauseRecording
     // Tilemark's: `TileAction` has the same names, and their titles and shortcuts.
     case leftHalf, rightHalf, topHalf, bottomHalf
     case topLeft, topRight, bottomLeft, bottomRight
@@ -56,6 +60,7 @@ enum CommandID: String, CaseIterable, Codable {
         case .area, .fullScreen, .text, .scrolling, .fullPage, .lastArea: .cropmark
         case .clipboardHistory: .clipmark
         case .searchSnippets, .pauseSnippets: .typemark
+        case .recordArea, .recordScreen, .pauseRecording: .screenmark
         default: .tilemark
         }
     }
@@ -74,6 +79,9 @@ enum CommandID: String, CaseIterable, Codable {
         case .lastArea: "Capture Last Area"
         case .searchSnippets: "Search Snippets"
         case .pauseSnippets: "Pause Snippets"
+        case .recordArea: "Record Area or Window, or Stop"
+        case .recordScreen: "Record Full Screen, or Stop"
+        case .pauseRecording: "Pause or Resume Recording"
         default: tile?.title ?? rawValue
         }
     }
@@ -91,6 +99,9 @@ enum CommandID: String, CaseIterable, Codable {
         // ⌃⌥V, as Ctrl+Alt+V on Windows. ⇧⌘V and ⌥⌘V are left alone: apps use them for pasting.
         case .clipboardHistory: Shortcut(keyCode: kVK_ANSI_V, carbonModifiers: controlKey | optionKey)
         case .searchSnippets, .pauseSnippets: nil
+        case .recordArea: Shortcut(keyCode: kVK_ANSI_7, carbonModifiers: ctrlShift)
+        case .recordScreen: Shortcut(keyCode: kVK_ANSI_8, carbonModifiers: ctrlShift)
+        case .pauseRecording: Shortcut(keyCode: kVK_ANSI_9, carbonModifiers: ctrlShift)
         default: tile?.defaultShortcut
         }
     }
@@ -309,6 +320,9 @@ final class Preferences: ObservableObject {
     @Published var tilemarkEnabled: Bool {
         didSet { defaults.set(tilemarkEnabled, forKey: "tilemarkEnabled") }
     }
+    @Published var screenmarkEnabled: Bool {
+        didSet { defaults.set(screenmarkEnabled, forKey: "screenmarkEnabled") }
+    }
     /// Pressing a half again makes it two thirds, then one third.
     @Published var tilemarkCycles: Bool {
         didSet { defaults.set(tilemarkCycles, forKey: "tilemark.cycles") }
@@ -320,6 +334,7 @@ final class Preferences: ObservableObject {
         case .clipmark: clipmarkEnabled
         case .typemark: typemarkEnabled
         case .tilemark: tilemarkEnabled
+        case .screenmark: screenmarkEnabled
         }
     }
     /// A command with no entry has no shortcut.
@@ -347,6 +362,7 @@ final class Preferences: ObservableObject {
         clipmarkEnabled = defaults.object(forKey: "clipmarkEnabled") as? Bool ?? true
         typemarkEnabled = defaults.bool(forKey: "typemarkEnabled")
         tilemarkEnabled = defaults.bool(forKey: "tilemarkEnabled")
+        screenmarkEnabled = defaults.object(forKey: "screenmarkEnabled") as? Bool ?? true
         tilemarkCycles = defaults.object(forKey: "tilemark.cycles") as? Bool ?? true
 
         if let data = defaults.data(forKey: "shortcuts"),

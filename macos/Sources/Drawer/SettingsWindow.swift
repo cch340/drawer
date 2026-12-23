@@ -6,7 +6,7 @@ import SwiftUI
 final class SettingsWindowController: NSWindowController {
     static let shared = SettingsWindowController()
 
-    enum Tab: Int { case general, appearance, cropmark, clipmark, typemark, tilemark, shortcuts, about }
+    enum Tab: Int { case general, appearance, cropmark, clipmark, typemark, tilemark, screenmark, shortcuts, about }
 
     /// For the Clipmark tab's Clear History (nil when the history couldn't be opened).
     static var clipmark: ClipmarkController?
@@ -28,6 +28,7 @@ final class SettingsWindowController: NSWindowController {
             add(TypemarkSettingsView(controller: typemark, model: typemark.model), title: "Typemark", symbol: DrawerTool.typemark.symbol)
         }
         add(TilemarkSettingsView(), title: "Tilemark", symbol: DrawerTool.tilemark.symbol)
+        add(ScreenmarkSettingsView(), title: "Screenmark", symbol: DrawerTool.screenmark.symbol)
         add(ShortcutSettings(), title: "Shortcuts", symbol: "command")
         add(AboutSettings(), title: "About", symbol: "info.circle")
 
@@ -129,6 +130,7 @@ private struct GeneralSettings: View {
                             case .clipmark: prefs.clipmarkEnabled = on
                             case .typemark: prefs.typemarkEnabled = on
                             case .tilemark: prefs.tilemarkEnabled = on
+                            case .screenmark: prefs.screenmarkEnabled = on
                             }
                         })) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -141,7 +143,7 @@ private struct GeneralSettings: View {
             } header: {
                 Text("Tools")
             } footer: {
-                Text("A tool that's off has no shortcuts or menu items, Clipmark stops watching the clipboard and Typemark the keyboard. Settings, history and snippets are kept.")
+                Text("A tool that's off has no shortcuts or menu items, Clipmark stops watching the clipboard and Typemark the keyboard, and a recording that's running is saved. Settings, history and snippets are kept.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -525,6 +527,80 @@ private struct TilemarkSettingsView: View {
         }
         .formStyle(.grouped)
         .frame(width: formWidth, height: 600) // the list scrolls
+    }
+}
+
+private struct ScreenmarkSettingsView: View {
+    @ObservedObject private var settings = ScreenmarkSettings.shared
+
+    var body: some View {
+        Form {
+            Section {
+                toggle("Computer sound", "What the Mac plays", $settings.computerSound)
+                toggle("Microphone", "Your voice, or whatever it hears", $settings.microphone)
+                toggle("Mouse pointer", "Shown in the video", $settings.pointer)
+            } header: {
+                Text("What to record")
+            } footer: {
+                note("The bar that shows before a recording has these too. Changing them there changes them here.")
+            }
+            Section("For whoever watches") {
+                toggle("Rings around clicks", "Shows where the mouse is clicked", $settings.clicks)
+                toggle("Shortcuts you press", "Like ⌘C, at the bottom of the video. What you type is never shown or kept.", $settings.keys)
+                toggle("Camera", "In a round picture you can move and resize", $settings.camera)
+                toggle("Zoom and polish afterwards", "The recording opens in the editor, which zooms in on clicks and draws the pointer. The video itself has no pointer.", $settings.polish)
+            }
+            Section("Video") {
+                Picker(selection: $settings.fps) {
+                    ForEach(ScreenmarkSettings.fpsChoices, id: \.self) { Text("\($0)").tag($0) }
+                } label: {
+                    label("Frames per second", "60 is smoother, 30 makes smaller files")
+                }
+                .pickerStyle(.segmented)
+                Picker(selection: $settings.countdown) {
+                    ForEach(ScreenmarkSettings.countdownChoices, id: \.self) { Text($0 == 0 ? "Off" : "\($0) s").tag($0) }
+                } label: {
+                    label("Countdown", "Time to get ready before it starts")
+                }
+                .pickerStyle(.segmented)
+            }
+            Section("Save recordings to") {
+                HStack {
+                    // It's made with the first recording.
+                    Image(nsImage: FileManager.default.fileExists(atPath: settings.saveFolderPath)
+                        ? NSWorkspace.shared.icon(forFile: settings.saveFolderPath) : NSWorkspace.shared.icon(for: .folder)).resizable().frame(width: 20, height: 20)
+                    Text(settings.saveFolder.lastPathComponent).help(settings.saveFolderPath)
+                    Spacer()
+                    Button("Choose…", action: chooseFolder)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: formWidth)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func label(_ title: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(detail).font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    private func note(_ text: String) -> some View { Text(text).font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
+
+    private func toggle(_ title: String, _ detail: String, _ on: Binding<Bool>) -> some View {
+        Toggle(isOn: on) { label(title, detail) }.tint(Brand.accent)
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.directoryURL = settings.saveFolder
+        panel.prompt = "Choose"
+        if panel.runModal() == .OK, let url = panel.url { settings.saveFolderPath = url.path }
     }
 }
 

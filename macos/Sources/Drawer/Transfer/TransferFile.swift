@@ -68,6 +68,22 @@ struct TransferFile: Codable, Sendable {
         var ignoredApps: [String]?
         var excludedApps: [String]?
         var tilemarkCycles: Bool?
+        var screenmark: Screenmark?
+    }
+
+    /// Screenmark's settings.
+    struct Screenmark: Codable, Equatable, Sendable {
+        var fps: Int?
+        var computerSound: Bool?
+        var microphone: Bool?
+        var camera: Bool?
+        var pointer: Bool?
+        var clicks: Bool?
+        var keys: Bool?
+        var polish: Bool?
+        var countdown: Int?
+        /// With `~` for the home folder.
+        var saveFolder: String?
     }
 
     // MARK: - What's in it

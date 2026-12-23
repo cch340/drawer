@@ -2,7 +2,7 @@
 
 **Files:** `Preferences.swift`, `SettingsWindow.swift`
 
-Stored settings, the shortcut model, and Drawer's Settings window (one for every tool). Clipmark's own settings are in [Clipmark](clipmark.md), Typemark's in [Typemark](typemark.md), Tilemark's in [Tilemark](tilemark.md).
+Stored settings, the shortcut model, and Drawer's Settings window (one for every tool). Clipmark's own settings are in [Clipmark](clipmark.md), Typemark's in [Typemark](typemark.md), Tilemark's in [Tilemark](tilemark.md), Screenmark's in [Screenmark](screenmark.md).
 
 ## `Preferences` (stored settings)
 
@@ -16,8 +16,8 @@ Stored settings, the shortcut model, and Drawer's Settings window (one for every
 | `defaultTool` | `defaultTool` (the tool's name, `Tool.storedName`) | `.box` (one of `Tool.starting`: all but Crop and Ruler) |
 | `rowsIntoCollection` | `rowsIntoCollection` | `true` (off, Split Rows sends rows to the clipboard history) |
 | `saveFolderPath` | `saveFolder` | Desktop |
-| `shortcuts` | `shortcuts` (JSON `[String: Shortcut]`), plus `shortcutCommands` (the commands that existed when it was saved) | `CommandID.defaultShortcut` (⌃⇧1…6, ⌃⌥V for the clipboard history, none for Typemark's two, Rectangle's for Tilemark's) |
-| `cropmarkEnabled`, `clipmarkEnabled` | the same | `true` (which `DrawerTool`s are on; `isEnabled(_:)`) |
+| `shortcuts` | `shortcuts` (JSON `[String: Shortcut]`), plus `shortcutCommands` (the commands that existed when it was saved) | `CommandID.defaultShortcut` (⌃⇧1…6, ⌃⌥V for the clipboard history, none for Typemark's two, Rectangle's for Tilemark's, ⌃⇧7…9 for Screenmark's) |
+| `cropmarkEnabled`, `clipmarkEnabled`, `screenmarkEnabled` | the same | `true` (which `DrawerTool`s are on; `isEnabled(_:)`) |
 | `typemarkEnabled` | the same | `false`: it watches the keyboard, and macOS has text replacement of its own |
 | `tilemarkEnabled` | the same | `false`: macOS tiles windows too, and another window manager may have the same shortcuts |
 | `tilemarkCycles` | `tilemark.cycles` | `true` (a half pressed again changes size) |
@@ -67,8 +67,9 @@ Stores only `keyCode` (a physical key) and `carbonModifiers` (`cmdKey | shiftKey
 | 3 Clipmark | `ClipmarkSettingsView`: keep clipboard history (`!paused`), hide from screenshots, clips to keep, Clear History… (asks first), ignored apps (a `TextEditor`, one per line); an orange note when the history couldn't open |
 | 4 Typemark | `TypemarkSettingsView`: expand snippets (`!paused`), the status (with Turn On… when the permission is missing), Edit Snippets…, when to expand, excluded apps |
 | 5 Tilemark | `TilemarkSettingsView`: change a half's size when pressed again, and a `ShortcutRecorder` per layout (nineteen, so the tab scrolls) |
-| 6 Shortcuts | A `ShortcutRecorder` per command of the other tools, grouped by tool, warnings, a button to System Settings' Keyboard pane, restore defaults |
-| 7 About | Icon, name, version from `Info.plist` |
+| 6 Screenmark | `ScreenmarkSettingsView`: what to record, what to show whoever watches, frames per second, countdown, save folder (the bar changes the same settings) |
+| 7 Shortcuts | A `ShortcutRecorder` per command of the other tools, grouped by tool, warnings, a button to System Settings' Keyboard pane, restore defaults |
+| 8 About | Icon, name, version from `Info.plist` |
 
 `SettingsWindowController.Tab` has the same order. `SettingsWindowController.clipmark` is set by `AppDelegate` so the Clipmark tab can clear and count the history, and `SettingsWindowController.typemark` for the Typemark tab (set it before the window is first shown).
 
@@ -94,4 +95,4 @@ Each row shows an orange note when its shortcut won't reach Drawer: either `clas
 ## Checking changes
 
 - `--debug-keys` prints the display name, menu key and macOS clash result for a few sample shortcuts.
-- `--debug-settings 0-7` opens a tab (General, Appearance, Cropmark, Clipmark, Typemark, Tilemark, Shortcuts, About); `--missing-permissions` shows General as if nothing was allowed; `--transfer export|import|windows|password` opens that sheet on General; `--theme dark --accent teal` work with it and every other window flag. Test data can go in the debug-only domain: `defaults write Drawer shortcuts -data <hex>`.
+- `--debug-settings 0-8` opens a tab (General, Appearance, Cropmark, Clipmark, Typemark, Tilemark, Screenmark, Shortcuts, About); `--missing-permissions` shows General as if nothing was allowed; `--transfer export|import|windows|password` opens that sheet on General; `--theme dark --accent teal` work with it and every other window flag. Test data can go in the debug-only domain: `defaults write Drawer shortcuts -data <hex>`.

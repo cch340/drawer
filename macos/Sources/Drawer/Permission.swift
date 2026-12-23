@@ -22,8 +22,8 @@ enum Permission: CaseIterable {
     /// What doesn't work without it.
     var uses: String {
         switch self {
-        case .screenRecording: "Needed for every screenshot, Copy Text, and scrolling and full page capture."
-        case .accessibility: "Needed for Clipmark to paste for you, paste in order, Typemark, Tilemark, and full page capture."
+        case .screenRecording: "Needed for every screenshot, Copy Text, scrolling and full page capture, and screen recording."
+        case .accessibility: "Needed for Clipmark to paste for you, paste in order, Typemark, Tilemark, full page capture, and showing the shortcuts you press in a recording."
         }
     }
 
@@ -37,13 +37,13 @@ enum Permission: CaseIterable {
 
     /// Whether a tool that's on uses it. (Cropmark's full page capture, Clipmark,
     /// Typemark and Tilemark all need Accessibility.)
-    static func needed(cropmark: Bool, clipmark: Bool, typemark: Bool = false, tilemark: Bool = false) -> [Permission] {
-        (cropmark ? [.screenRecording] : []) + (cropmark || clipmark || typemark || tilemark ? [.accessibility] : [])
+    static func needed(cropmark: Bool, clipmark: Bool, typemark: Bool = false, tilemark: Bool = false, screenmark: Bool = false) -> [Permission] {
+        (cropmark || screenmark ? [.screenRecording] : []) + (cropmark || clipmark || typemark || tilemark ? [.accessibility] : [])
     }
 
     static var anyMissing: Bool {
         needed(cropmark: Preferences.shared.cropmarkEnabled, clipmark: Preferences.shared.clipmarkEnabled,
-               typemark: Preferences.shared.typemarkEnabled, tilemark: Preferences.shared.tilemarkEnabled).contains { !$0.granted }
+               typemark: Preferences.shared.typemarkEnabled, tilemark: Preferences.shared.tilemarkEnabled, screenmark: Preferences.shared.screenmarkEnabled).contains { !$0.granted }
     }
 
     /// Opens its page in System Settings. Asking macOS first puts this build (its current

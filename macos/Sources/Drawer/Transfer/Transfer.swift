@@ -55,7 +55,7 @@ enum Transfer {
     }
 
     static func settings() -> TransferFile.Settings {
-        let prefs = Preferences.shared, clip = ClipmarkSettings.shared, type = TypemarkSettings.shared
+        let prefs = Preferences.shared, clip = ClipmarkSettings.shared, type = TypemarkSettings.shared, record = ScreenmarkSettings.shared
         let size = UserDefaults.standard.object(forKey: "annotationSize") as? Int
         return .init(
             appearance: prefs.appearance.rawValue, accent: prefs.accent.rawValue,
@@ -69,7 +69,10 @@ enum Transfer {
             mac: .init(shortcuts: Dictionary(uniqueKeysWithValues: prefs.shortcuts.map { ($0.key.rawValue, $0.value) }),
                        commands: CommandID.allCases.map(\.rawValue),
                        saveFolder: (prefs.saveFolderPath as NSString).abbreviatingWithTildeInPath,
-                       ignoredApps: clip.ignoredApps, excludedApps: type.excludedApps, tilemarkCycles: prefs.tilemarkCycles))
+                       ignoredApps: clip.ignoredApps, excludedApps: type.excludedApps, tilemarkCycles: prefs.tilemarkCycles,
+                       screenmark: .init(fps: record.fps, computerSound: record.computerSound, microphone: record.microphone, camera: record.camera,
+                                         pointer: record.pointer, clicks: record.clicks, keys: record.keys, polish: record.polish,
+                                         countdown: record.countdown, saveFolder: (record.saveFolderPath as NSString).abbreviatingWithTildeInPath)))
     }
 
     // MARK: - Before importing
@@ -139,6 +142,14 @@ enum Transfer {
                 notes.append(Note(title: "Shortcuts, app lists and save folder", why: "They're different on Windows. Yours stay as they are."))
             } else if let folder = p.missingFolder {
                 notes.append(Note(title: "Save folder", why: "This Mac doesn't have “\(folder)”. Yours stays."))
+            }
+            if let r = file.settings?.mac?.screenmark {
+                if r.microphone == true || r.camera == true || r.keys == true {
+                    notes.append(Note(title: "Screenmark's microphone, camera and shortcuts you press", why: "Yours stay as they are. Switch them on here if you want them recorded."))
+                }
+                if let folder = r.saveFolder, folderHere(folder) == nil {
+                    notes.append(Note(title: "Folder for recordings", why: "This Mac doesn't have “\(folder)”. Yours stays."))
+                }
             }
             notes.append(Note(title: "Permissions, open at login and pausing", why: "Each device has its own. macOS may ask for permissions here."))
         }
@@ -227,22 +238,36 @@ enum Transfer {
             if let shortcuts = mac.shortcuts {
                 set(prefs, \.shortcuts, merged(shortcuts, commands: mac.commands ?? [], into: prefs.shortcuts))
             }
-            if let folder = mac.saveFolder.map({ ($0 as NSString).expandingTildeInPath }) {
-                var isFolder: ObjCBool = false
-                // Only if this Mac has it: otherwise the folder here stays.
-                if FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue {
-                    set(prefs, \.saveFolderPath, folder)
-                }
-            }
+            set(prefs, \.saveFolderPath, folderHere(mac.saveFolder))
             set(clip, \.ignoredApps, mac.ignoredApps)
             set(type, \.excludedApps, mac.excludedApps)
             set(prefs, \.tilemarkCycles, mac.tilemarkCycles)
+            if let r = mac.screenmark {
+                let record = ScreenmarkSettings.shared
+                set(record, \.fps, r.fps.flatMap { ScreenmarkSettings.fpsChoices.contains($0) ? $0 : nil })
+                set(record, \.countdown, r.countdown.flatMap { ScreenmarkSettings.countdownChoices.contains($0) ? $0 : nil })
+                set(record, \.computerSound, r.computerSound)
+                set(record, \.pointer, r.pointer)
+                set(record, \.clicks, r.clicks)
+                set(record, \.polish, r.polish)
+                set(record, \.saveFolderPath, folderHere(r.saveFolder))
+                // Never the microphone, the camera or the shortcuts: those are switched on here, by
+                // the person, not by a file. `leftOut` says so.
+            }
         }
         // Last: switching one on may ask for a permission.
         set(prefs, \.cropmarkEnabled, s.tools?["cropmark"])
         set(prefs, \.clipmarkEnabled, s.tools?["clipmark"])
         set(prefs, \.typemarkEnabled, s.tools?["typemark"])
         set(prefs, \.tilemarkEnabled, s.tools?["tilemark"])
+        set(prefs, \.screenmarkEnabled, s.tools?["screenmark"])
+    }
+
+    /// A folder from the file, if this Mac has it: otherwise the one here stays.
+    private static func folderHere(_ path: String?) -> String? {
+        guard let folder = path.map({ ($0 as NSString).expandingTildeInPath }) else { return nil }
+        var isFolder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder) && isFolder.boolValue ? folder : nil
     }
 
     /// The file's shortcuts over `current`'s. A command the other Drawer had but gave no shortcut

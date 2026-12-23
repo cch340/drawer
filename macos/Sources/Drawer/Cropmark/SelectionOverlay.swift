@@ -17,7 +17,8 @@ final class SelectionOverlayController {
     private let onFinish: (Result?) -> Void
 
     /// `windowRects`: on-screen app windows, front to back, in global top-left coordinates.
-    init(captures: [(NSScreen, CGImage)], windowRects: [CGRect], hint: String,
+    /// `wholeScreen`: Return takes all of the display the keyboard is on (Screenmark).
+    init(captures: [(NSScreen, CGImage)], windowRects: [CGRect], hint: String, wholeScreen: Bool = false,
          onFinish: @escaping (Result?) -> Void) {
         self.onFinish = onFinish
         for (screen, image) in captures {
@@ -43,6 +44,7 @@ final class SelectionOverlayController {
             // Dimming, selection, window highlight and magnifier, redrawn as the pointer moves.
             let selection = SelectionView(frame: content.bounds, image: image, windowRects: local)
             selection.autoresizingMask = [.width, .height]
+            selection.returnTakesAll = wholeScreen
             selection.onComplete = { [weak self] cropped, scale, rect in
                 self?.finish(Result(image: cropped, scale: scale, displayID: displayID, rect: rect))
             }
@@ -55,7 +57,7 @@ final class SelectionOverlayController {
             content.addSubview(selection)
 
             // Glass hint bar along the bottom; it steps aside while dragging.
-            let hintBar = PassthroughHostingView(rootView: OverlayHint(action: hint))
+            let hintBar = PassthroughHostingView(rootView: OverlayHint(action: hint, wholeScreen: wholeScreen))
             let size = hintBar.fittingSize
             hintBar.frame = NSRect(x: (content.bounds.width - size.width) / 2, y: 56, width: size.width, height: size.height)
             hintBar.autoresizingMask = [.minXMargin, .maxXMargin, .maxYMargin]
@@ -93,6 +95,7 @@ final class SelectionOverlayController {
 /// The bottom hint: what to do, plus the keys that matter.
 private struct OverlayHint: View {
     let action: String
+    var wholeScreen = false
 
     var body: some View {
         HStack(spacing: 14) {
@@ -100,6 +103,7 @@ private struct OverlayHint: View {
                 .font(.system(size: 13, weight: .semibold))
             Divider().frame(height: 14)
             HStack(spacing: 6) { Keycap(label: "Click"); Text("Window") }
+            if wholeScreen { HStack(spacing: 6) { Keycap(label: "↩"); Text("Full screen") } }
             HStack(spacing: 6) { Keycap(label: "C"); Text("Copy color") }
             HStack(spacing: 6) { Keycap(label: "esc"); Text("Cancel") }
         }
@@ -140,6 +144,7 @@ final class SelectionView: NSView {
     var onCancel: (() -> Void)?
     var onColorPicked: ((String) -> Void)?
     var onDraggingChanged: ((Bool) -> Void)?
+    var returnTakesAll = false
 
     private let image: CGImage
     private let windowRects: [CGRect]
@@ -418,6 +423,8 @@ final class SelectionView: NSView {
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 { // Esc
             onCancel?()
+        } else if returnTakesAll, event.keyCode == 36 || event.keyCode == 76 { // Return, Enter
+            onComplete?(image, pixelScale, bounds)
         } else if event.charactersIgnoringModifiers?.lowercased() == "c", let p = pointer, let pixels {
             let s = pixelScale
             onColorPicked?(pixels.color(x: Int(p.x * s), y: Int(p.y * s)).hex)

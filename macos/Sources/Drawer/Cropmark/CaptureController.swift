@@ -20,7 +20,7 @@ final class CaptureController {
     /// `delay` lets a just-clicked menu fade out; `countdown` shows seconds ticking down first.
     func start(_ mode: Mode, delay: TimeInterval = 0, countdown: Int = 0) {
         guard !isCapturing, overlay == nil, scrolling == nil else { return }
-        guard ensurePermission() else { return }
+        guard Self.ensurePermission() else { return }
         // Full page capture scrolls other apps, which needs Accessibility permission too.
         if mode == .fullPage, !FullPageCapture.ensurePermission() { return }
         isCapturing = true
@@ -36,7 +36,7 @@ final class CaptureController {
     }
 
     private func run(_ mode: Mode) async {
-        guard let shots = await captureAllDisplays() else { return }
+        guard let shots = await Self.captureAllDisplays() else { return }
 
         switch mode {
         case .fullScreen:
@@ -83,7 +83,7 @@ final class CaptureController {
         }
     }
 
-    private func captureAllDisplays() async -> [DisplayShot]? {
+    static func captureAllDisplays() async -> [DisplayShot]? {
         var scales: [CGDirectDisplayID: CGFloat] = [:]
         for screen in NSScreen.screens {
             if let id = screen.displayID { scales[id] = screen.backingScaleFactor }
@@ -116,7 +116,7 @@ final class CaptureController {
     }
 
     /// Frames of normal app windows on screen, front to back, in global top-left coordinates.
-    private static func onScreenWindowRects() -> [CGRect] {
+    static func onScreenWindowRects() -> [CGRect] {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] else { return [] }
         let ownPID = ProcessInfo.processInfo.processIdentifier
@@ -233,7 +233,8 @@ final class CaptureController {
 
     // MARK: - Permission
 
-    private func ensurePermission() -> Bool {
+    /// Whether the screen can be seen, asking for the permission if not. Screenmark's too.
+    static func ensurePermission() -> Bool {
         if ScreenCapturer.hasPermission { return true }
 
         // Ask macOS every time. The first time it shows its own prompt; after that it shows
@@ -264,7 +265,7 @@ final class CaptureController {
         return false
     }
 
-    private func showAlert(title: String, message: String) {
+    private static func showAlert(title: String, message: String) {
         NSApp.activate()
         let alert = NSAlert()
         alert.messageText = title

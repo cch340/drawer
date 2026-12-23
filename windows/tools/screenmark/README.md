@@ -1,6 +1,6 @@
 # Screenmark
 
-Screen recording for Windows, inside Drawer. Record an area, a window or the full screen with the computer's sound and your voice, then copy it, cut it, zoom into it or turn it into a GIF. Everything stays on this PC. The Mac app doesn't have it yet.
+Screen recording for Windows, inside Drawer. Record an area, a window or the full screen with the computer's sound and your voice, then copy it, cut it, zoom into it or turn it into a GIF. Everything stays on this PC. The Mac app has it too ([how it works there](../../../docs/modules/screenmark.md)).
 
 ## Recording
 
