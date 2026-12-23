@@ -332,6 +332,7 @@ pub mod glyph {
     pub const SOUND: char = '\u{E767}';
     pub const FOLDER: char = '\u{E8B7}';
     pub const EDIT: char = '\u{E70F}';
+    pub const COPY: char = '\u{E8C8}';
     pub const SEARCH: char = '\u{E721}';
     pub const PIN: char = '\u{E718}';
     pub const WARNING: char = '\u{E7BA}';

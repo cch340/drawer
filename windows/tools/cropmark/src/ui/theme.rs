@@ -18,6 +18,6 @@ pub fn install(ctx: &egui::Context) {
         .map(String::from)
         .collect();
     fonts.families.insert(FontFamily::Name(ANNOTATION_FAMILY.into()), annotation);
-    ctx.set_fonts(fonts);
+    shared::set_fonts(ctx, fonts);
     shared::apply_style(ctx);
 }

@@ -35,7 +35,8 @@ impl Default for Group {
 pub struct Snippet {
     pub id: u64,
     /// What's typed (`;addr`). Lowercase letters match any case, and the text follows it:
-    /// `;Addr` capitalizes, `;ADDR` types it in capitals.
+    /// `;Addr` capitalizes, `;ADDR` types it in capitals. Empty: the snippet is only kept, to
+    /// copy or to put in with the search.
     pub abbreviation: String,
     /// What it becomes, with variables (`{date}`, `{cursor}`… see `render`).
     pub text: String,
@@ -55,7 +56,6 @@ pub struct Snippet {
 /// Why a snippet won't expand, to show next to it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Problem {
-    Empty,
     HasSpaces,
     /// Another snippet that's on has the same abbreviation (any case).
     Duplicate,
@@ -68,7 +68,6 @@ pub enum Problem {
 impl Problem {
     pub fn message(self) -> &'static str {
         match self {
-            Problem::Empty => "Type an abbreviation to use this snippet",
             Problem::HasSpaces => "An abbreviation can't have spaces",
             Problem::Duplicate => "Another snippet has this abbreviation; only one of them expands",
             Problem::BadPattern => "This isn't a pattern Typemark can read (a regular expression)",
@@ -171,12 +170,12 @@ impl Library {
         self.groups.iter().flat_map(|g| g.snippets.iter().map(move |s| (g, s)))
     }
 
-    /// Why `id` won't expand, if it won't.
+    /// Why `id` won't expand, if it should: one without an abbreviation isn't meant to.
     pub fn problem(&self, id: u64) -> Option<Problem> {
         let s = self.snippet(id)?;
         let a = s.abbreviation.as_str();
         if a.is_empty() {
-            return Some(Problem::Empty);
+            return None;
         }
         if s.pattern {
             return match regex::Regex::new(a) {
@@ -195,7 +194,7 @@ impl Library {
 
     /// The snippet with this abbreviation: exactly as written, or else in any case.
     pub fn by_abbreviation(&self, abbreviation: &str) -> Option<&Snippet> {
-        let plain = || self.all().map(|(_, s)| s).filter(|s| !s.pattern);
+        let plain = || self.all().map(|(_, s)| s).filter(|s| !s.pattern && !s.abbreviation.is_empty());
         plain().find(|s| s.abbreviation == abbreviation).or_else(|| plain().find(|s| s.abbreviation.to_lowercase() == abbreviation.to_lowercase()))
     }
 
@@ -261,7 +260,8 @@ mod tests {
         let g = lib.add_group("A");
         let a = lib.add_snippet(g);
         let b = lib.add_snippet(g);
-        assert_eq!(lib.problem(a), Some(Problem::Empty));
+        assert_eq!(lib.problem(a), None, "no abbreviation: only kept");
+        assert!(lib.by_abbreviation("").is_none());
         lib.snippet_mut(a).unwrap().abbreviation = "my addr".into();
         assert_eq!(lib.problem(a), Some(Problem::HasSpaces));
         lib.snippet_mut(a).unwrap().abbreviation = ";addr".into();

@@ -30,12 +30,12 @@ pub struct SearchPopup {
 
 /// The snippets that can be picked for `query`, best first: those whose abbreviation starts
 /// with it, then those whose abbreviation, text or group has it (any case). Snippets in
-/// groups that are off, and patterns, aren't listed.
+/// groups that are off, patterns, and empty ones aren't listed.
 pub fn matches(library: &Library, query: &str) -> Vec<u64> {
     let q = query.trim().to_lowercase();
     let mut found: Vec<(u8, u64)> = library
         .all()
-        .filter(|(g, s)| g.enabled && !s.pattern && !s.abbreviation.is_empty())
+        .filter(|(g, s)| g.enabled && !s.pattern && !(s.abbreviation.is_empty() && s.text.trim().is_empty()))
         .filter_map(|(g, s)| {
             let a = s.abbreviation.to_lowercase();
             let rank = if q.is_empty() || a.starts_with(&q) {
@@ -118,7 +118,9 @@ impl UiWindow<Typemark> for SearchPopup {
                     let mut row = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(10.0, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
                     row.allocate_ui_with_layout(vec2(KEY_W, ROW_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         ui.set_min_width(KEY_W);
-                        keycap(ui, &s.abbreviation, 22.0);
+                        if !s.abbreviation.is_empty() {
+                            keycap(ui, &s.abbreviation, 22.0);
+                        }
                     });
                     let first = s.text.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
                     row.add(egui::Label::new(RichText::new(first).color(p.text)).truncate());
@@ -194,5 +196,9 @@ mod tests {
         assert_eq!(abbreviations("ANKS")[0], ";thanks");
         assert_eq!(abbreviations("regards"), [";thanks", ";reply"], "the text is searched too");
         assert_eq!(abbreviations("").len(), 5);
+        let kept = lib.add_snippet(lib.groups[0].id);
+        assert!(!matches(&lib, "").contains(&kept), "nothing in it yet");
+        lib.snippet_mut(kept).unwrap().text = "Claim form".into();
+        assert_eq!(matches(&lib, "claim"), [kept], "found by its text when it has no abbreviation");
     }
 }

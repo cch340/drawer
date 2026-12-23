@@ -2,6 +2,7 @@
 //! expands. One text box or drop-down per blank, in the order they appear, and what the text
 //! will read as. Enter (or Insert) fills them in, Esc (or Cancel) leaves the abbreviation as
 //! it was typed. Clicking another window cancels too, without going back to it.
+//! The Snippets window's Copy asks with the same form, and Enter copies.
 
 use crate::events::TypeEvent;
 use crate::host::{TypeCtx, Typemark, UiWindow};
@@ -33,14 +34,17 @@ pub struct FillForm {
     dark: bool,
     /// What a pattern caught, for the preview.
     captured: HashMap<String, String>,
+    /// The text is copied rather than put in.
+    copy: bool,
 }
 
 impl FillForm {
     /// The form for `template`'s blanks; `captured` is what a pattern abbreviation caught.
-    pub fn new(abbreviation: &str, template: &str, captured: HashMap<String, String>) -> FillForm {
+    /// `copy`: it's for copying the text, not putting it in.
+    pub fn new(abbreviation: &str, template: &str, captured: HashMap<String, String>, copy: bool) -> FillForm {
         let fields = fields(template);
         let values = fields.iter().map(|f| f.default.clone()).collect();
-        FillForm { abbreviation: abbreviation.into(), template: template.into(), height: estimated_height(fields.len()), fields, values, focus_first: true, answered: false, dark: false, captured }
+        FillForm { abbreviation: abbreviation.into(), template: template.into(), height: estimated_height(fields.len()), fields, values, focus_first: true, answered: false, dark: false, captured, copy }
     }
 
     /// The values entered, keyed as `render` wants them.
@@ -73,8 +77,10 @@ impl UiWindow<Typemark> for FillForm {
             ui.spacing_mut().item_spacing.y = 10.0;
             ui.horizontal(|ui| {
                 ui.label(semibold("Fill in", 16.0).color(p.text));
-                ui.add_space(4.0);
-                keycap(ui, &self.abbreviation, 22.0);
+                if !self.abbreviation.is_empty() {
+                    ui.add_space(4.0);
+                    keycap(ui, &self.abbreviation, 22.0);
+                }
             });
             let mut first = None;
             for (i, field) in self.fields.iter().enumerate() {
@@ -123,9 +129,9 @@ impl UiWindow<Typemark> for FillForm {
             let mut insert = false;
             let mut cancel = false;
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Enter to insert · Esc to cancel").size(12.0).color(p.text_secondary));
+                ui.label(RichText::new(if self.copy { "Enter to copy · Esc to cancel" } else { "Enter to insert · Esc to cancel" }).size(12.0).color(p.text_secondary));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    insert = accent_button(ui, None, "Insert").clicked();
+                    insert = accent_button(ui, None, if self.copy { "Copy" } else { "Insert" }).clicked();
                     cancel = button(ui, None, "Cancel").clicked();
                 });
             });
@@ -172,7 +178,7 @@ mod tests {
 
     #[test]
     fn the_form_starts_with_the_defaults_and_answers_once() {
-        let mut form = FillForm::new(";r", "{ask:Name=Sir} {ask:Status=sent|late} {ask:name}", HashMap::new());
+        let mut form = FillForm::new(";r", "{ask:Name=Sir} {ask:Status=sent|late} {ask:name}", HashMap::new(), false);
         assert_eq!(form.values, ["Sir", "sent"], "one box per name");
         form.values[0] = "Ana".into();
         let mut events = Vec::new();

@@ -30,7 +30,7 @@ Settings › General › Move to another device: Export… writes one `.drawer` 
 
 - **Nothing here is deleted.** `clipsToKeep` raises Clips to keep when the file's limit would prune clips (up to the largest choice, 5000).
 - **Clips first**, in one transaction (`ClipStore.restore`), so a failure leaves everything as it was. A clip that's here already isn't added again; it's pinned if either was. A collection with the same name and time is skipped, so importing twice adds nothing.
-- **Snippets** go into the group of the same name. An abbreviation already used here is left out. The untouched examples of a new Drawer (`SnippetLibrary.starter()`) make way.
+- **Snippets** go into the group of the same name. An abbreviation already used here is left out. One without an abbreviation (Windows) comes in unless the same text is here; the Mac leaves it out for now. The untouched examples of a new Drawer (`SnippetLibrary.starter()`) make way.
 - **Settings** replace the ones here. Values this version doesn't know are left out. The save folder is used only if this Mac has it. Tools are switched on last, since that may ask for a permission.
 - **Shortcuts and app lists** are in `settings.mac` (and `settings.windows` from a PC), because key codes and app names differ between systems. A file without the Mac's leaves them alone. A command the other Drawer didn't know keeps its shortcut unless another command took it.
 

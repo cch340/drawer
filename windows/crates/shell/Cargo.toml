@@ -8,6 +8,7 @@ description = "The egui window host and look shared by Drawer's Windows tools"
 [dependencies]
 drawer-win.workspace = true
 egui.workspace = true
+epaint.workspace = true
 egui-winit.workspace = true
 egui-wgpu.workspace = true
 winit.workspace = true

@@ -3,6 +3,9 @@
 //! its text with the variables to insert, when it expands, its group and what it types now),
 //! or a group's settings. A box at the bottom tries snippets out as they're typed.
 //!
+//! A snippet without an abbreviation is only kept here: Copy, on each row and by its text, puts
+//! any snippet on the clipboard.
+//!
 //! Every change goes straight into the library; the app saves it a moment later.
 
 use crate::events::TypeEvent;
@@ -14,12 +17,15 @@ use drawer_shell::style::{Palette, accent_soft, palette};
 use drawer_shell::theme::{accent, dark_mode, semibold};
 use drawer_shell::widgets::{accent_button, button, chip, glyph, icon_font, note, switch};
 use egui::{Align2, Color32, FontId, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use std::time::{Duration, Instant};
 
 /// Client size in points when it opens, and the smallest it can be made.
 pub const SIZE: (f32, f32) = (920.0, 700.0);
 pub const MIN_SIZE: (f32, f32) = (760.0, 500.0);
 const LIST_W: f32 = 340.0;
 const ROW_H: f32 = 48.0;
+/// How long Copy says Copied.
+const COPIED_FOR: Duration = Duration::from_millis(1500);
 /// The group suggestions made into snippets go to.
 const SUGGESTED: &str = "Suggested";
 
@@ -50,6 +56,8 @@ pub struct SnippetsWindow {
     beeftext: bool,
     /// What the last import or export did.
     notice: Option<String>,
+    /// The snippet just copied, and when.
+    copied: Option<(u64, Instant)>,
 }
 
 impl Default for SnippetsWindow {
@@ -71,6 +79,7 @@ impl SnippetsWindow {
             try_text: String::new(),
             beeftext: crate::import::beeftext_file().is_some(),
             notice: None,
+            copied: None,
         }
     }
 
@@ -89,6 +98,21 @@ impl SnippetsWindow {
     /// Says what the last import or export did, under the buttons.
     pub fn set_notice(&mut self, notice: String) {
         self.notice = Some(notice);
+    }
+
+    /// Says that snippet `id` was copied, for a moment.
+    pub fn set_copied(&mut self, id: u64) {
+        self.copied = Some((id, Instant::now()));
+    }
+
+    /// Whether `id` was copied just now. Comes back to it when that's over.
+    fn just_copied(&self, ui: &Ui, id: u64) -> bool {
+        let Some((_, at)) = self.copied.filter(|(copied, _)| *copied == id) else { return false };
+        let left = COPIED_FOR.saturating_sub(at.elapsed());
+        if !left.is_zero() {
+            ui.ctx().request_repaint_after(left);
+        }
+        !left.is_zero()
     }
 
     /// The sentences typed again and again, each with Make a snippet and Dismiss.
@@ -244,7 +268,7 @@ impl SnippetsWindow {
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             for id in listed {
-                self.row(ui, &shared.library, id, p);
+                self.row(ui, &shared.library, events, id, p);
             }
         });
     }
@@ -315,44 +339,68 @@ impl SnippetsWindow {
         self.confirm_delete_group = false;
     }
 
-    /// One snippet: its abbreviation as a key, the first line of its text, its group in All.
-    fn row(&mut self, ui: &mut Ui, library: &Library, id: u64, p: &Palette) {
+    /// One snippet: its abbreviation (if it has one) as a key, the first line of its text, its
+    /// group in All, and Copy instead of the group while the mouse is over it.
+    fn row(&mut self, ui: &mut Ui, library: &Library, events: &mut Vec<TypeEvent>, id: u64, p: &Palette) {
         let Some(snippet) = library.snippet(id) else { return };
         let group = library.group_of(id).and_then(|g| library.group(g));
         let off = group.is_some_and(|g| !g.enabled);
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
         let selected = self.pane == Pane::Snippet(id);
+        let copied = self.just_copied(ui, id);
+        // Not `response.hovered()`: over the Copy button, that's the button's.
+        let over = ui.rect_contains_pointer(rect);
+        let copy = ((over || copied) && !snippet.text.is_empty()).then(|| {
+            let at = Rect::from_center_size(pos2(rect.right() - 24.0, rect.center().y), vec2(32.0, 32.0));
+            (at, ui.interact(at, response.id.with("copy"), Sense::click()).on_hover_text(if copied { "Copied" } else { "Copy" }))
+        });
         let painter = ui.painter();
         if selected {
             painter.rect_filled(rect, 6.0, accent_soft(accent(), dark_mode()));
-        } else if response.hovered() {
+        } else if over {
             painter.rect_filled(rect, 6.0, p.hover);
         }
         let text_color = if off { p.text_disabled } else { p.text };
-        let abbreviation = if snippet.abbreviation.is_empty() { "(no abbreviation)" } else { &snippet.abbreviation };
-        let key = painter.layout_no_wrap(abbreviation.to_string(), FontId::monospace(13.0), text_color);
-        let key_w = key.size().x.min(130.0);
-        let key_rect = Rect::from_min_size(pos2(rect.left() + 10.0, rect.center().y - 12.0), vec2(key_w + 16.0, 24.0));
-        painter.rect(key_rect, 4.0, p.keycap, Stroke::new(1.0, p.keycap_border), StrokeKind::Inside);
-        painter.with_clip_rect(key_rect.shrink(4.0)).galley(pos2(key_rect.left() + 8.0, key_rect.center().y - key.size().y / 2.0), key, text_color);
+        let keyed = !snippet.abbreviation.is_empty();
+        let mut x = rect.left() + 10.0;
+        if keyed {
+            let key = painter.layout_no_wrap(snippet.abbreviation.clone(), FontId::monospace(13.0), text_color);
+            let key_w = key.size().x.min(130.0);
+            let key_rect = Rect::from_min_size(pos2(x, rect.center().y - 12.0), vec2(key_w + 16.0, 24.0));
+            painter.rect(key_rect, 4.0, p.keycap, Stroke::new(1.0, p.keycap_border), StrokeKind::Inside);
+            painter.with_clip_rect(key_rect.shrink(4.0)).galley(pos2(key_rect.left() + 8.0, key_rect.center().y - key.size().y / 2.0), key, text_color);
+            x = key_rect.right() + 10.0;
+        }
         let right = if self.group.is_none() { group.map(|g| g.name.as_str()).unwrap_or("") } else { "" };
-        let right_w = if right.is_empty() { 0.0 } else { 90.0 };
-        if !right.is_empty() {
+        let right_w = match (&copy, right.is_empty()) {
+            (_, false) => 90.0,
+            (Some(_), true) => 34.0,
+            (None, true) => 0.0,
+        };
+        if let Some((at, button)) = &copy {
+            if button.hovered() {
+                painter.rect_filled(*at, 4.0, p.control_hover);
+            }
+            let (mark, color) = if copied { (glyph::CHECK, accent()) } else { (glyph::COPY, p.text) };
+            painter.text(at.center(), Align2::CENTER_CENTER, mark.to_string(), icon_font(15.0), color);
+        } else if !right.is_empty() {
             let g = painter.layout_no_wrap(right.to_string(), FontId::proportional(11.0), p.text_secondary);
             let clip = Rect::from_min_max(pos2(rect.right() - right_w, rect.top()), pos2(rect.right() - 10.0, rect.bottom()));
             painter.with_clip_rect(clip).galley(pos2((rect.right() - 10.0 - g.size().x).max(clip.left()), rect.center().y - g.size().y / 2.0), g, p.text_secondary);
         }
         let first_line = snippet.text.lines().next().unwrap_or("").to_string();
         let preview = if first_line.is_empty() { "(empty)".to_string() } else { first_line };
-        let x = key_rect.right() + 10.0;
         let problem = library.problem(id).is_some();
-        let galley = painter.layout_no_wrap(preview, FontId::proportional(13.0), if off { p.text_disabled } else { p.text_secondary });
+        // Without an abbreviation, the text is what it goes by.
+        let galley = painter.layout_no_wrap(preview, FontId::proportional(13.0), if keyed && !off { p.text_secondary } else { text_color });
         let clip = Rect::from_min_max(pos2(x, rect.top()), pos2(rect.right() - right_w - 10.0 - if problem { 22.0 } else { 0.0 }, rect.bottom()));
         painter.with_clip_rect(clip).galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, p.text_secondary);
         if problem {
             painter.text(pos2(clip.right() + 11.0, rect.center().y), Align2::CENTER_CENTER, glyph::WARNING.to_string(), icon_font(13.0), p.warning);
         }
-        if response.clicked() {
+        if copy.is_some_and(|(_, button)| button.clicked()) {
+            events.push(TypeEvent::Copy(id));
+        } else if response.clicked() {
             self.pane = Pane::Snippet(id);
             self.text_cursor = None;
         }
@@ -360,14 +408,14 @@ impl SnippetsWindow {
 
     // ---- right pane ----
 
-    fn right(&mut self, ui: &mut Ui, shared: &mut Shared, p: &Palette) {
+    fn right(&mut self, ui: &mut Ui, shared: &mut Shared, events: &mut Vec<TypeEvent>, p: &Palette) {
         // The try-it box keeps its place at the bottom.
         egui::Panel::bottom("try it").exact_size(78.0).show_separator_line(false).frame(egui::Frame::NONE).show(ui, |ui| self.try_box(ui, shared, p));
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_max_width(ui.available_width() - 8.0);
                 match self.pane {
-                    Pane::Snippet(id) if shared.library.snippet(id).is_some() => self.snippet_editor(ui, shared, id, p),
+                    Pane::Snippet(id) if shared.library.snippet(id).is_some() => self.snippet_editor(ui, shared, events, id, p),
                     Pane::Group(id) if shared.library.group(id).is_some() => self.group_editor(ui, &mut shared.library, id, p),
                     Pane::Suggestions if !shared.suggestions.is_empty() => self.suggestions(ui, shared, p),
                     _ => self.empty(ui, p),
@@ -382,7 +430,8 @@ impl SnippetsWindow {
         ui.add_space(2.0);
     }
 
-    fn snippet_editor(&mut self, ui: &mut Ui, shared: &mut Shared, id: u64, p: &Palette) {
+    fn snippet_editor(&mut self, ui: &mut Ui, shared: &mut Shared, events: &mut Vec<TypeEvent>, id: u64, p: &Palette) {
+        let copied = self.just_copied(ui, id);
         let problem = shared.library.problem(id);
         let groups: Vec<(u64, String)> = shared.library.groups.iter().map(|g| (g.id, g.name.clone())).collect();
         let current_group = shared.library.group_of(id).unwrap_or(0);
@@ -398,8 +447,21 @@ impl SnippetsWindow {
             }
         };
         let Some(snippet) = shared.library.snippet_mut(id) else { return };
-        ui.label(semibold(if snippet.abbreviation.is_empty() { "New snippet" } else { &snippet.abbreviation }, 22.0).color(p.text));
-        Self::label(ui, "Abbreviation", p);
+        let keyed = !snippet.abbreviation.is_empty();
+        let title = if keyed { &snippet.abbreviation } else { snippet.text.lines().find(|l| !l.trim().is_empty()).unwrap_or("New snippet") };
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let (mark, label) = if copied { (glyph::CHECK, "Copied") } else { (glyph::COPY, "Copy") };
+                let copy = ui.add_enabled_ui(!snippet.text.is_empty(), |ui| button(ui, Some(mark), label).on_hover_text("Copy its text")).inner;
+                if copy.clicked() {
+                    events.push(TypeEvent::Copy(id));
+                }
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(egui::Label::new(semibold(title, 22.0).color(p.text)).truncate());
+                });
+            });
+        });
+        Self::label(ui, "Abbreviation (optional)", p);
         let field = egui::TextEdit::singleline(&mut snippet.abbreviation).hint_text(";addr").font(FontId::monospace(15.0)).desired_width(260.0);
         let response = ui.add(field);
         if std::mem::take(&mut self.focus_abbreviation) {
@@ -409,6 +471,7 @@ impl SnippetsWindow {
             Some(problem) => {
                 ui.label(RichText::new(problem.message()).size(12.0).color(p.warning));
             }
+            None if !keyed => note(ui, "Without one, the snippet is only kept: copy it here, or put it in an app with Search snippets."),
             None if snippet.pattern => note(ui, r"A pattern for what's typed (a regular expression), like #(\d+) for #123. {match:1} types what its first ( ) caught. Case counts unless it starts with (?i)."),
             None => note(ui, "Lowercase letters match any case: ;Addr starts the text with a capital, ;ADDR types it in capitals."),
         }
@@ -416,7 +479,7 @@ impl SnippetsWindow {
             switch(ui, &mut snippet.pattern, accent());
             ui.label(RichText::new("The abbreviation is a pattern").size(13.0).color(p.text));
         });
-        Self::label(ui, "Expands to", p);
+        Self::label(ui, if keyed { "Expands to" } else { "Text" }, p);
         let text_id = egui::Id::unique(("typemark snippet text", id));
         let output = egui::TextEdit::multiline(&mut snippet.text).id(text_id).desired_rows(5).desired_width(f32::INFINITY).font(FontId::proportional(14.0)).show(ui);
         if let Some(range) = output.cursor_range {
@@ -485,7 +548,7 @@ impl SnippetsWindow {
                 }
             }
         });
-        Self::label(ui, "Types now", p);
+        Self::label(ui, if keyed { "Types now" } else { "Copies now" }, p);
         egui::Frame::new().fill(p.card).stroke(Stroke::new(1.0, p.card_border)).corner_radius(6).inner_margin(10).show(ui, |ui| {
             ui.set_width(ui.available_width());
             let text = if preview.is_empty() { "(nothing)".to_string() } else { preview.clone() };
@@ -558,7 +621,7 @@ impl SnippetsWindow {
         ui.add_space(6.0);
         for line in [
             "Type an abbreviation in any app and Typemark replaces it with its text.",
-            "Choose a snippet on the left, or make a new one.",
+            "Choose a snippet on the left, or make a new one. One without an abbreviation is kept here to copy.",
             "",
             "In the text, {date} and {time} type now, {clipboard} the copied text, and {cursor} leaves the text cursor there.",
         ] {
@@ -598,7 +661,7 @@ impl UiWindow<Typemark> for SnippetsWindow {
             .show(ui, |ui| self.left(ui, app.shared, app.events, p));
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(p.popup).stroke(Stroke::new(1.0, p.card_border)).inner_margin(egui::Margin { left: 24, right: 20, top: 16, bottom: 12 }))
-            .show(ui, |ui| self.right(ui, app.shared, p));
+            .show(ui, |ui| self.right(ui, app.shared, app.events, p));
     }
 }
 
@@ -622,6 +685,40 @@ mod tests {
         assert_eq!(w.listed(&lib), [id], "the text is searched too, any case");
         w.query = ";da".into();
         assert_eq!(w.listed(&lib).len(), 1);
+    }
+
+    #[test]
+    fn copy_on_a_row_copies_it_and_a_click_beside_it_chooses_it() {
+        let mut lib = Library::default();
+        let id = lib.add_snippet(0);
+        lib.snippet_mut(id).unwrap().text = "🔵 Claim form".into();
+        let mut w = SnippetsWindow::new();
+        let mut events = Vec::new();
+        let ctx = egui::Context::default();
+        drawer_shell::theme::install(&ctx);
+        let click = |w: &mut SnippetsWindow, events: &mut Vec<TypeEvent>, from_right: f32| {
+            let mut at = egui::Pos2::ZERO;
+            let button = |pressed, pos| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            for step in 0..5 {
+                let input = match step {
+                    0 => vec![],
+                    1 | 2 => vec![egui::Event::PointerMoved(at)],
+                    3 => vec![button(true, at)],
+                    _ => vec![button(false, at)],
+                };
+                let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(340.0, 200.0));
+                let mut output = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), events: input, ..Default::default() }, |ui| {
+                    at = pos2(ui.max_rect().right() - from_right, ui.cursor().top() + ROW_H / 2.0);
+                    w.row(ui, &lib, events, id, palette(ui));
+                });
+                output.textures_delta.clear();
+            }
+        };
+        click(&mut w, &mut events, 24.0);
+        assert!(matches!(events.as_slice(), [TypeEvent::Copy(copied)] if *copied == id), "{events:?}");
+        assert_eq!(w.pane, Pane::Nothing, "Copy doesn't choose it");
+        click(&mut w, &mut events, 200.0);
+        assert_eq!((events.len(), w.pane), (1, Pane::Snippet(id)));
     }
 
     #[test]

@@ -590,7 +590,7 @@ pub fn preview(file: &TransferFile, tools: &Tools) -> Preview {
     if let Some(library) = &file.snippets {
         let mut here = tools.typemark.library().to_import_into();
         let taken: std::collections::HashSet<String> = here.all().map(|(_, s)| s.abbreviation.to_lowercase()).collect();
-        p.taken_abbreviations = library.all().map(|(_, s)| s.abbreviation.clone()).filter(|a| taken.contains(&a.to_lowercase())).collect();
+        p.taken_abbreviations = library.all().map(|(_, s)| s.abbreviation.clone()).filter(|a| !a.is_empty() && taken.contains(&a.to_lowercase())).collect();
         p.new_snippets = here.merge(library).added;
     }
     count_clips(file, tools.clipmark.store(), &mut p);
