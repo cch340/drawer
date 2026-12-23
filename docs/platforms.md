@@ -16,6 +16,7 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 - **Mac: letters that can't be in a hash.** `TextRecognizer.zerosInNumbers` turns O into 0 in a `0x` word, but not l or I into 1, g or q into 9, s into 5, or z into 2, as Windows now does (`digits_in_numbers`). It gives up on the whole word when it meets one.
 - **Mac: check small text** in Split Rows and Copy Text: a web table at normal zoom, and one spreadsheet row under 40 px high. Windows' engine misread the first and found nothing in the second. Vision is a different engine, so it may do neither.
 - **Mac: one frame from a pause.** Found by reading the code, not seen yet. `ScreenRecorder.tick` repeats a still screen's picture for a moment 0.1 s ago, but uses `latest`. If the screen was still for a while and changes within 0.1 s after Pause, that frame shows the change. `close` already uses `recorded` while paused; `tick` should too.
+- **Mac: snippets kept without an abbreviation** (Windows has them): no warning on one, a Copy button in the list and by the text (through the form when it has blanks), and brought in by Import. Until then the Mac's Import leaves them out of a `.drawer` file or `snippets.json` from Windows (`SnippetLibrary.Problem.empty` and `add` in `SnippetImport.swift` treat an empty abbreviation as a mistake). Its search finds them already.
 
 Ideas for new tools are in [backlog.md](backlog.md).
 
@@ -74,6 +75,7 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | On at first | No | Yes | By design: macOS has text replacement of its own, and Typemark needs a permission there |
 | Expanding, variables, blanks, `{if}`, formatted text, patterns, groups, search | Yes | Yes | Same, and `snippets.json` is the same file |
 | A private copy isn't put back on the clipboard after a paste | Yes | Yes | Same |
+| Snippets without an abbreviation, kept to copy; a Copy button on every snippet | No | Yes | Still to do on the Mac |
 | Pictures (`{image:…}`) | No | Yes | By design: Clipmark's pinned clips do it |
 | Suggestions from what you type often | No | Yes | By design: the Mac app promises to keep nothing typed |
 | Import | macOS replacements, `snippets.json`, CSV | Beeftext, Espanso, CSV | By design: what's found on each system |
@@ -102,6 +104,8 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
+| 2026-12-23 | Windows | Typemark: a snippet doesn't need an abbreviation. One without is kept in the Snippets window, with a Copy button (every snippet has one), and the search finds it. Imports bring them in | Mac: still to do |
+| 2026-12-23 | Windows | Emoji show in color in Drawer's windows (snippets, clips, the search) instead of as boxes. Not in Cropmark's text annotations, which still can't draw them | Mac: not needed, macOS draws them |
 | 2026-12-23 | Windows | Drawer updates itself: Check for Updates… in the tray menu, a daily check (it asks first) that adds a menu item, and one click to install. Only updates signed with our key are accepted | The Mac had it first |
 | 2026-12-23 | Windows | The download is an installer, `Drawer-Setup-<version>.exe`: no administrator needed, adds Drawer to Start, and uninstalls from Installed apps. The copy in Program Files can be uninstalled from there too. The zip is still there | The Mac has a `.dmg` |
 | 2026-12-23 | Windows | Importing a `.drawer` file never switches on Screenmark's microphone, camera or showing shortcuts, and says so | The Mac had it first |

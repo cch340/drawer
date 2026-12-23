@@ -1,7 +1,8 @@
 //! The egui look shared by Drawer's tools: Windows 11 fonts (Segoe UI Variable, Microsoft
-//! YaHei for Chinese), Segoe Fluent Icons, light or dark (following Windows unless the user
+//! YaHei for Chinese, Segoe UI Emoji), Segoe Fluent Icons, light or dark (following Windows unless the user
 //! picks one), and one accent color for every tool, chosen in Drawer's Settings.
 
+use egui::epaint::text::{FallbackRequest, FontInsert, FontTweak};
 use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, RichText, TextStyle};
 use std::sync::{Arc, OnceLock};
 
@@ -30,11 +31,15 @@ struct FontFiles {
     yahei_bold: Option<&'static [u8]>,
 }
 
+/// A font file from Windows' Fonts folder, kept for as long as the process runs.
+fn read(name: &str) -> Option<&'static [u8]> {
+    let dir = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into())).join("Fonts");
+    std::fs::read(dir.join(name)).ok().map(|v| &*Box::leak(v.into_boxed_slice()))
+}
+
 fn font_files() -> &'static FontFiles {
     static FILES: OnceLock<FontFiles> = OnceLock::new();
     FILES.get_or_init(|| {
-        let dir = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into())).join("Fonts");
-        let read = |name: &str| std::fs::read(dir.join(name)).ok().map(|v| &*Box::leak(v.into_boxed_slice()));
         FontFiles {
             ui: read("SegUIVar.ttf"),
             segoe: read("segoeui.ttf"),
@@ -76,6 +81,31 @@ pub fn font_definitions() -> FontDefinitions {
     let semibold: Vec<String> = [SEMIBOLD, YAHEI_BOLD, UI, SEGOE].into_iter().filter(|n| fonts.font_data.contains_key(*n)).map(String::from).collect();
     fonts.families.insert(FontFamily::Name(SEMIBOLD_FAMILY.into()), semibold);
     fonts
+}
+
+/// Segoe UI Emoji, for a character none of the other fonts has. It's 13 MB, so it's read the
+/// first time one turns up. Only for the families here: a tool's own family may be for text it
+/// also draws without egui, where there are no emoji (Cropmark's annotations).
+fn emoji_font(request: &FallbackRequest<'_>) -> Option<FontInsert> {
+    static EMOJI: OnceLock<Option<&'static [u8]>> = OnceLock::new();
+    let for_text = match request.family {
+        FontFamily::Proportional | FontFamily::Monospace => true,
+        FontFamily::Name(name) => &**name == SEMIBOLD_FAMILY,
+    };
+    if !for_text {
+        return None;
+    }
+    let bytes = (*EMOJI.get_or_init(|| read("seguiemj.ttf")))?;
+    // Lowered to the middle of the capitals next to them; egui sets them higher than Windows does.
+    let data = FontData::from_static(bytes).tweak(FontTweak { y_offset_factor: 0.18, ..Default::default() });
+    Some(FontInsert::new("segoe-ui-emoji", data, Vec::new()))
+}
+
+/// Gives a window's egui context `fonts` ([`font_definitions`], or those and a tool's own
+/// families), and emoji.
+pub fn set_fonts(ctx: &egui::Context, fonts: FontDefinitions) {
+    ctx.set_fonts(fonts);
+    ctx.set_font_providers(vec![Arc::new(emoji_font)]);
 }
 
 /// Light or dark as the appearance says (Windows' choice by default), rounded corners, text
@@ -130,7 +160,7 @@ pub fn apply_style(ctx: &egui::Context) {
 
 /// Fonts, text sizes and colors for one window's egui context.
 pub fn install(ctx: &egui::Context) {
-    ctx.set_fonts(font_definitions());
+    set_fonts(ctx, font_definitions());
     apply_style(ctx);
 }
 
@@ -206,5 +236,21 @@ mod tests {
         }
         // Every Windows 11 machine has Segoe UI.
         assert!(fonts.font_data.contains_key(font_names::SEGOE));
+    }
+
+    #[test]
+    fn emoji_are_drawn_in_color_in_text_only() {
+        let ctx = egui::Context::default();
+        install(&ctx);
+        let mut seen = Vec::new();
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            for family in [FontFamily::Proportional, FontFamily::Name(SEMIBOLD_FAMILY.into()), FontFamily::Name(ICON_FAMILY.into())] {
+                let galley = ui.painter().layout_no_wrap("a🔵🍜🏘📊💰📍📎⏱\u{FE0F}".into(), FontId::new(14.0, family), Color32::WHITE);
+                seen.push(galley.rows[0].glyphs.iter().filter(|g| g.is_color).count());
+            }
+        });
+        // Nothing is drawn here, and egui checks that nobody forgot to.
+        output.textures_delta.clear();
+        assert_eq!(seen[..3], [8, 8, 0], "each emoji but not the letter, and none among the icons");
     }
 }

@@ -4,10 +4,19 @@
 # that needs no entry isn't nagged about. Git and sh only, so it runs in Git Bash on Windows too.
 #
 # Run by hand: sh .claude/hooks/platform-doc.sh; echo $?   (0: nothing to do, 2: the doc needs a look)
-cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
-cd "$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
-
 doc=docs/platforms.md
+
+# The checkout the session works in, from the "cwd" Claude Code sends: usually a worktree, while
+# CLAUDE_PROJECT_DIR stays the folder it was started in. That one is used if there's no such doc.
+cwd=
+[ -t 0 ] || cwd=$(sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1 | sed 's/\\\\/\//g')
+top=
+[ -n "$cwd" ] && top=$(cd "$cwd" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)
+if [ -z "$top" ] || [ ! -f "$top/$doc" ]; then
+    top=$(cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)
+fi
+[ -n "$top" ] && cd "$top" || exit 0
+
 state=$(git rev-parse --git-path platform-doc-state)
 
 # This branch's changes: everything since it left main, committed or not.

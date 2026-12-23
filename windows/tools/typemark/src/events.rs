@@ -38,6 +38,8 @@ pub enum TypeEvent {
     /// The search popup was answered: the snippet chosen, or `None` (closed). `refocus`: go
     /// back to the app that was in front (false when another window was clicked).
     Picked { id: Option<u64>, refocus: bool },
+    /// Snippets window: copy this snippet's text, after asking for its blanks.
+    Copy(u64),
     /// The app the abbreviation was typed in has the focus again: finish what the form began.
     FinishFill,
     /// Put back what was on the clipboard before a snippet was pasted.

@@ -8,6 +8,8 @@
 //! - A snippet with blanks (`{ask:…}`) opens the fill-in form first (`form`). Its answer
 //!   gives the focus back to the app it was typed in, and the text goes in a moment later
 //!   (`FinishFill`), once that app has the focus.
+//! - The Snippets window copies a snippet too (`Copy`), blanks and all: the way to use one kept
+//!   without an abbreviation.
 //!
 //! Typemark runs inside Drawer: Drawer owns the event loop, the tray icon (Typemark adds its
 //! items, `append_menu`) and the Settings window, and passes Typemark its events.
@@ -72,6 +74,8 @@ struct Fill {
     formatted: bool,
     /// What the form said: the values, or `None` to leave the abbreviation as typed.
     values: Option<HashMap<String, String>>,
+    /// Copied to the clipboard, rather than put in where `pending` says.
+    copy: bool,
 }
 
 /// The shortcuts Typemark registers.
@@ -411,6 +415,7 @@ impl App {
             TypeEvent::Expand(pending) => self.expand(pending, el),
             TypeEvent::FormDone { values, refocus } => self.form_done(values, refocus),
             TypeEvent::FinishFill => self.finish_fill(),
+            TypeEvent::Copy(id) => self.copy_snippet(el, id),
             TypeEvent::TypingIn { app, chars, resets } => {
                 let here = if app == own_app() {
                     "every snippet applies (Drawer's own window)".to_string()
@@ -455,7 +460,7 @@ impl App {
     /// Puts `snippet` in where `pending` says: right away, or after the fill-in form when it
     /// has blanks.
     fn use_snippet(&mut self, el: &ActiveEventLoop, pending: Pending, snippet: &Snippet) {
-        let fill = Fill { window: None, pending, name: snippet.abbreviation.clone(), text: self.shared.library.full_text(snippet), formatted: snippet.formatted, values: None };
+        let fill = self.fill_for(snippet, pending, false);
         if fields(&fill.text).is_empty() {
             self.insert(&fill, &HashMap::new());
         } else if self.fill.is_some() {
@@ -464,6 +469,66 @@ impl App {
         } else {
             self.log(format_args!("found {:?}: asking for its blanks", fill.name));
             self.open_form(el, fill, None);
+        }
+    }
+
+    fn fill_for(&self, snippet: &Snippet, pending: Pending, copy: bool) -> Fill {
+        Fill { window: None, pending, name: snippet.abbreviation.clone(), text: self.shared.library.full_text(snippet), formatted: snippet.formatted, values: None, copy }
+    }
+
+    /// Copies a snippet's text (the Snippets window's Copy), first asking for its blanks if it
+    /// has any.
+    fn copy_snippet(&mut self, el: &ActiveEventLoop, id: u64) {
+        if self.fill.is_some() {
+            return;
+        }
+        let Some(snippet) = self.shared.library.snippet(id).cloned() else { return };
+        let fill = self.fill_for(&snippet, chosen(id, 0), true);
+        if fields(&fill.text).is_empty() {
+            self.copy(&fill, &HashMap::new());
+        } else {
+            self.open_form(el, fill, None);
+        }
+    }
+
+    /// Puts the text on the clipboard as an ordinary copy, so Clipmark keeps it like any other.
+    fn copy(&mut self, fill: &Fill, values: &HashMap<String, String>) {
+        let id = fill.pending.found.snippet;
+        // The harness leaves the clipboard alone.
+        let done = if self.live {
+            let text = render(&fill.text, &LocalTime::now(), &self.shared.formats, &mut || clipboard::read(None, 0).ok().and_then(|s| s.text), values).text;
+            if let Some(path) = rich::only_image(&text) {
+                image::open(&path).map_err(|e| format!("{}: {e}", path.display())).and_then(|img| clipboard::copy_image(&img.to_rgba8(), 1.0))
+            } else if fill.formatted {
+                clipboard::write(&[Data::Text(&rich::to_plain(&text)), Data::Named(HTML_FORMAT, &rich::cf_html(&rich::to_html(&text)))])
+            } else if rich::has_image(&text) {
+                clipboard::write(&[Data::Text(&rich::strip_images(&text)), Data::Named(HTML_FORMAT, &rich::cf_html(&rich::plain_to_html(&text)))])
+            } else {
+                clipboard::copy_text(&text)
+            }
+        } else {
+            println!("COPIED {id}");
+            Ok(())
+        };
+        match done {
+            Ok(()) => {
+                if let Some(window) = self.manager {
+                    if let Some(content) = self.host.content_mut::<SnippetsWindow>(window) {
+                        content.set_copied(id);
+                    }
+                    self.host.request_repaint(window);
+                }
+            }
+            Err(e) => self.tell_manager(format!("Couldn't copy: {e}")),
+        }
+    }
+
+    /// Harness: a snippet with emoji and no abbreviation.
+    pub(crate) fn sample_kept(&mut self) {
+        let library = &mut self.shared.library;
+        let id = library.add_snippet(library.groups.first().map_or(0, |g| g.id));
+        if let Some(s) = library.snippet_mut(id) {
+            s.text = "🔵CLAIM FORM🔵\n\n🍜 Claim application\n\n🏘 1.\nDate: {date}\n\n📊 2.（For checking sales)\n💰 Total：\n• Food:\n📍 Address\n\n📎 Attach the receipts.\n⏱️ Takes 5–7 days. 👍🏽 👨‍👩‍👧 ❤️".into();
         }
     }
 
@@ -533,7 +598,7 @@ impl App {
                 let plural = |n: usize| if n == 1 { "" } else { "s" };
                 let mut notice = format!("Imported {} snippet{} from {source}", result.added, plural(result.added));
                 if result.skipped > 0 {
-                    notice.push_str(&format!("; {} left out (the abbreviation is already used, or empty)", result.skipped));
+                    notice.push_str(&format!("; {} left out (already here, or empty)", result.skipped));
                 }
                 self.log(format_args!("imported {} snippets from {source}, {} left out", result.added, result.skipped));
                 notice
@@ -600,7 +665,7 @@ impl App {
         self.host.close(window);
         let snippet = id.and_then(|id| self.shared.library.snippet(id)).cloned();
         if !self.live {
-            println!("PICKED {}", snippet.as_ref().map_or("nothing", |s| s.abbreviation.as_str()));
+            println!("PICKED {}", snippet.as_ref().map_or("nothing", |s| if s.abbreviation.is_empty() { "one without an abbreviation" } else { &s.abbreviation }));
             return;
         }
         let back_to = windows::Win32::Foundation::HWND(target as *mut _);
@@ -614,8 +679,7 @@ impl App {
             self.log(format_args!("{:?} not put in: no window to put it in", snippet.abbreviation));
             return;
         }
-        let found = crate::matcher::Match { snippet: snippet.id, chars: 0, separator: None, case: crate::matcher::Case::AsIs, captures: Vec::new() };
-        let fill = Fill { window: None, pending: Pending { found, held: None, window: target }, name: snippet.abbreviation.clone(), text: self.shared.library.full_text(&snippet), formatted: snippet.formatted, values: None };
+        let fill = self.fill_for(&snippet, chosen(snippet.id, target), false);
         self.log(format_args!("chose {:?} in the search popup", fill.name));
         if fields(&fill.text).is_empty() {
             self.refocus_then_finish(Fill { values: Some(HashMap::new()), ..fill });
@@ -640,7 +704,7 @@ impl App {
             PixelRect { x: left, y: top, w: w as u32, h: h as u32 }
         });
         let spec = WindowSpec { title: "Typemark: fill in".into(), rect, kind: WindowKind::Panel, focus: true };
-        let content = FillForm::new(&fill.name, &fill.text, fill.pending.found.capture_values());
+        let content = FillForm::new(&fill.name, &fill.text, fill.pending.found.capture_values(), fill.copy);
         match self.host.open(el, spec, Box::new(content), &mut self.shared, &mut self.events) {
             Ok(id) => {
                 if self.live
@@ -667,6 +731,15 @@ impl App {
         }
         if !self.live {
             println!("FORM {} {}", fill.name, values.as_ref().map_or("cancelled".to_string(), |v| format!("{:?}", values_sorted(v))));
+            return;
+        }
+        if fill.copy {
+            if let Some(values) = values {
+                self.copy(&fill, &values);
+            }
+            if refocus && let Some(hwnd) = self.manager.and_then(|id| self.host.hwnd(id)) {
+                input::bring_to_front(hwnd);
+            }
             return;
         }
         if !refocus {
@@ -853,6 +926,8 @@ impl App {
         if let Some(abbreviation) = select {
             if abbreviation == "suggestions" {
                 content.show_suggestions();
+            } else if abbreviation == "kept" {
+                content.select_abbreviation(&self.shared.library, "");
             } else {
                 content.select_abbreviation(&self.shared.library, &abbreviation);
             }
@@ -977,6 +1052,12 @@ fn values_sorted(values: &HashMap<String, String>) -> Vec<(&String, &String)> {
     list
 }
 
+/// A snippet chosen from a list rather than typed, for the window `window` (an HWND).
+fn chosen(snippet: u64, window: isize) -> Pending {
+    let found = crate::matcher::Match { snippet, chars: 0, separator: None, case: crate::matcher::Case::AsIs, captures: Vec::new() };
+    Pending { found, held: None, window }
+}
+
 /// Types the key held back from the app, if there was one.
 fn give_back(pending: &Pending) {
     if let Some((ch, _)) = pending.held {
@@ -1022,7 +1103,7 @@ impl ApplicationHandler<TypeEvent> for App {
                     Some(snippet) => {
                         let found = crate::matcher::Match { snippet: snippet.id, chars: abbreviation.chars().count(), separator: Some(' '), case: crate::matcher::Case::AsIs, captures: Vec::new() };
                         let pending = Pending { found, held: Some((' ', 0x20)), window: 0 };
-                        let fill = Fill { window: None, pending, name: snippet.abbreviation.clone(), text: self.shared.library.full_text(&snippet), formatted: snippet.formatted, values: None };
+                        let fill = self.fill_for(&snippet, pending, false);
                         self.open_form(el, fill, Some(rect));
                     }
                     None => {

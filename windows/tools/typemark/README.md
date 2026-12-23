@@ -6,9 +6,10 @@ Text replacement for Windows, inside Drawer. Type an abbreviation in any app (`;
 
 Open **Edit Snippets…** from the tray menu's Typemark submenu (or Settings › Typemark). The window has two panes:
 
-- **Left:** a search box, a chip for each group (All, Examples, + Group), **New snippet**, and the snippets. Right-click a group's chip to edit or delete it.
+- **Left:** a search box, a chip for each group (All, Examples, + Group), **New snippet**, and the snippets, each with a Copy button while the mouse is over it. Right-click a group's chip to edit or delete it.
 - **Right:** the chosen snippet, with these parts:
-  - **Abbreviation**
+  - **Copy**: puts its text on the clipboard
+  - **Abbreviation** (optional)
   - **Expands to**, with **Insert** buttons for the variables
   - **Expands**: as in Settings, or this snippet's own choice
   - **Group**
@@ -19,6 +20,8 @@ Open **Edit Snippets…** from the tray menu's Typemark submenu (or Settings ›
 - **Try it** at the bottom: a box to type abbreviations into and see them expand. Every snippet that's on expands here, even one in a group limited to other apps.
 
 Changes are saved as you type.
+
+**Without an abbreviation** a snippet never expands: it's kept, to use with **Copy** or the search. Copy works on every snippet. It fills in the date, the clipboard and so on, asks for the blanks first if there are any, and keeps formatting and pictures. It's an ordinary copy, so Clipmark keeps it too.
 
 **When a snippet expands** (Settings › Typemark, and per snippet):
 
@@ -58,7 +61,7 @@ An abbreviation with capitals of its own (`ID`) must be typed exactly.
 - **Import a file…**: a Beeftext `.json`, an Espanso match file (`.yml`: `trigger`/`triggers`, `replace` or `form`, `$|$`, and clipboard, date and form variables), or a `.csv` of abbreviation, text and group.
 - **Export as CSV…**: every snippet, as abbreviation, text and group.
 
-An abbreviation that's already used (in any case) is left out of an import, and the window says how many.
+An abbreviation that's already used (in any case) is left out of an import, and the window says how many. So is a snippet without an abbreviation whose text is already here.
 
 **From Clipmark.** A text clip in Clipmark's history has **Save as snippet**: it becomes a snippet in the group "From Clipmark", and the Snippets window opens on it to give it an abbreviation.
 
@@ -100,7 +103,7 @@ Source: `src/matcher.rs` (finding an abbreviation or pattern, capitals), `src/re
 - `Drawer.exe --debug-expand "Today ;date, ;Thanks ok" [--immediately]`: feeds the text to the matcher one character at a time, as the watcher would, over the example snippets. It prints each expansion and the text as it would read. It doesn't watch the keyboard or type anything.
 - `Drawer.exe --debug-form ;reply --grab-to out.png --show-in-captures --quit-after 4`: the fill-in form for the `;reply` example. Pressing Enter or Esc in it prints `FORM ;reply {values}` or `FORM ;reply cancelled`; nothing is typed.
 - `Drawer.exe --debug-search --grab-to out.png --show-in-captures --quit-after 4`: the search popup over the example snippets. Enter or Esc prints `PICKED ;abbreviation` or `PICKED nothing`; nothing is typed.
-- `Drawer.exe --debug-snippets [--select ;thanks | suggestions] [--theme dark] --grab-to out.png --show-in-captures --quit-after 4`: the Snippets window over the example snippets, in a temporary folder.
+- `Drawer.exe --debug-snippets [--select ;thanks | suggestions | kept] [--theme dark] --grab-to out.png --show-in-captures --quit-after 4`: the Snippets window over the example snippets, in a temporary folder. `kept` adds one with emoji and no abbreviation. Copy prints `COPIED id` and leaves the clipboard alone.
 
 The real keyboard hook types into whatever app has the focus, so like the real app it must not run in an unattended session.
 
@@ -123,6 +126,7 @@ The real keyboard hook types into whatever app has the focus, so like the real a
 - [ ] Search: set a shortcut, press it in Notepad, type `than`, Enter: the `;thanks` text goes into Notepad. Esc goes back to Notepad and types nothing. `;reply` chosen there opens the form first.
 - [ ] A formatted snippet (`**Hi** [site](https://example.com)`) in Word or Outlook comes in bold with a link; in Notepad as `Hi site (https://example.com)`.
 - [ ] A snippet that's only `{image:C:\path\picture.png}` pastes the picture in WhatsApp or Telegram.
+- [ ] A snippet without an abbreviation: Copy (in the list, and by the text) says Copied, and pasting in WhatsApp gives the text with its emoji. One with `{ask:Name}` opens the form first; Enter copies, Esc copies nothing.
 - [ ] A pattern snippet `#(\d+)` → `ticket {match:1}`: `#42 ` becomes `ticket 42 `; `x#42 ` doesn't expand.
 - [ ] `{snippet:;sig}` puts the other snippet's text in, and its blanks are asked.
 - [ ] More › Import from Beeftext: Beeftext's groups and snippets appear, ones you already have are left out, and the window says how many came in.

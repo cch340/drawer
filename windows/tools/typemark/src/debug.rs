@@ -1,7 +1,8 @@
 //! The debug harness, for checking Typemark without a person at the keyboard. It never watches
 //! the keyboard, types into another app, or touches the real snippets or settings.
 //!
-//! - `--debug-snippets [--select ;thanks | suggestions]` (`suggestions`: sample suggestions) [--grab-to file.png] [--quit-after S]`: the Snippets
+//! - `--debug-snippets [--select ;thanks | suggestions | kept]` (`suggestions`: sample suggestions; `kept`: a
+//!   sample snippet with emoji and no abbreviation) [--grab-to file.png] [--quit-after S]`: the Snippets
 //!   window over the example snippets, at 120,120. Prints `WINDOW x,y,w,h "Typemark Snippets" …
 //!   HWND n`; `--grab-to` saves an image of it and prints `GRABBED`.
 //! - `--debug-expand "typed text" [--immediately]`: feeds the text to the matcher one character
@@ -122,6 +123,9 @@ fn snippets(quit_after: f32, start: Start, grab_to: Option<PathBuf>) -> i32 {
     }
     if matches!(&start_select, Some(s) if s == "suggestions") {
         app.sample_suggestions();
+    }
+    if matches!(&start_select, Some(s) if s == "kept") {
+        app.sample_kept();
     }
     app.report_window = true;
     app.grab_to = grab_to;

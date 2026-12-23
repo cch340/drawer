@@ -13,6 +13,23 @@ This repo is **Drawer** (`github.com/cch340/drawer`, formerly `cropmark`): a sui
 
 The Mac app is a native macOS (14+) menu bar app. Swift 6 package, AppKit with some SwiftUI, no Xcode project. User-facing docs are in README.md.
 
+## New work: its own worktree and branch
+
+**Every new piece of work (a feature, a fix, docs) starts in a new worktree on a new branch from `origin/main`, before the first edit.** Never edit in the main folder or on whatever branch it's on: other work, often another session's, is going on there uncommitted. This needs no asking.
+
+```sh
+git fetch origin
+git worktree add --no-track -b win/<name> .claude/worktrees/<name> origin/main   # mac/<name> for the Mac app, docs/<name> for docs only
+```
+
+Then switch the session into it (`EnterWorktree` with `path`) and do everything there: edits, builds, checks, commits.
+
+- One piece of work per worktree. If the person asks for something unrelated halfway, it gets another one.
+- Going on with work that already has a branch: use that branch's worktree (`git worktree list`), not a new one.
+- Work that needs another branch that isn't merged yet starts from that branch; say so.
+- Each worktree has its own build folder, so the first build there takes a while. Don't share `target/` with the main folder.
+- Once its branch is merged, remove it with `git worktree remove .claude/worktrees/<name>`. If git refuses because of uncommitted files, show them to the person rather than forcing it.
+
 ## Mac and Windows: keep `docs/platforms.md` true
 
 The two apps share behaviour, not code. `docs/platforms.md` says what each has, what's still to do on one of them, and logs every feature and fix. **After adding, changing or fixing something in either app, update it in the same change**, before saying the work is done:

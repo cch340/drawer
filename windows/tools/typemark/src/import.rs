@@ -37,8 +37,19 @@ impl Found {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Imported {
     pub added: usize,
-    /// Left out: the library already has the abbreviation (any case), or it's empty.
+    /// Left out: already in the library (see [`identity`]), or empty.
     pub skipped: usize,
+}
+
+/// What makes a snippet the same as another: its abbreviation in any case or, without one, its
+/// text. `None` when it has neither.
+fn identity(abbreviation: &str, text: &str) -> Option<(String, String)> {
+    let abbreviation = abbreviation.trim();
+    if !abbreviation.is_empty() {
+        Some((abbreviation.to_lowercase(), String::new()))
+    } else {
+        (!text.trim().is_empty()).then(|| (String::new(), text.to_string()))
+    }
 }
 
 impl Library {
@@ -46,13 +57,13 @@ impl Library {
     /// after `source` when it has none).
     pub fn import(&mut self, found: Found, source: &str) -> Imported {
         let mut result = Imported::default();
-        let mut taken: std::collections::HashSet<String> = self.all().map(|(_, s)| s.abbreviation.to_lowercase()).collect();
+        let mut taken: std::collections::HashSet<_> = self.all().filter_map(|(_, s)| identity(&s.abbreviation, &s.text)).collect();
         for group in found.groups {
             let name = if group.name.trim().is_empty() { source.to_string() } else { group.name.trim().to_string() };
             let mut target = self.groups.iter().find(|g| g.name == name).map(|g| g.id);
             for (abbreviation, text, expand) in group.snippets {
                 let abbreviation = abbreviation.trim().to_string();
-                if abbreviation.is_empty() || !taken.insert(abbreviation.to_lowercase()) {
+                if !identity(&abbreviation, &text).is_some_and(|i| taken.insert(i)) {
                     result.skipped += 1;
                     continue;
                 }
@@ -84,17 +95,17 @@ impl Library {
     }
 
     /// Adds `other`'s snippets (another Drawer's `snippets.json`), each into the group of the
-    /// same name, made with the other's settings if needed. An abbreviation already used here
-    /// (any case), or empty, is left out. A group's apps from a Mac have no `.exe`: it's added.
+    /// same name, made with the other's settings if needed. One that's already here (see
+    /// [`identity`]), or empty, is left out. A group's apps from a Mac have no `.exe`: it's added.
     pub fn merge(&mut self, other: &Library) -> Imported {
         let mut result = Imported::default();
-        let mut taken: std::collections::HashSet<String> = self.all().map(|(_, s)| s.abbreviation.to_lowercase()).collect();
+        let mut taken: std::collections::HashSet<_> = self.all().filter_map(|(_, s)| identity(&s.abbreviation, &s.text)).collect();
         for group in &other.groups {
             let name = if group.name.trim().is_empty() { "Imported".to_string() } else { group.name.trim().to_string() };
             let mut target = self.groups.iter().find(|g| g.name == name).map(|g| g.id);
             for snippet in &group.snippets {
                 let abbreviation = snippet.abbreviation.trim().to_string();
-                if abbreviation.is_empty() || !taken.insert(abbreviation.to_lowercase()) {
+                if !identity(&abbreviation, &snippet.text).is_some_and(|i| taken.insert(i)) {
                     result.skipped += 1;
                     continue;
                 }
@@ -668,6 +679,22 @@ mod tests {
     }
 
     #[test]
+    fn snippets_without_an_abbreviation_come_in_once() {
+        let mut other = Library::default();
+        let g = other.add_group("Forms");
+        for text in ["🔵 Claim form", "Another", "Another", ""] {
+            let id = other.add_snippet(g);
+            other.snippet_mut(id).unwrap().text = text.into();
+        }
+        let mut here = Library::default();
+        assert_eq!(here.merge(&other), Imported { added: 2, skipped: 2 }, "the same text again, and an empty one, are left out");
+        assert_eq!(here.merge(&other), Imported { added: 0, skipped: 4 });
+        let mut from_csv = Library::default();
+        assert_eq!(from_csv.import(csv(&to_csv(&here)).unwrap(), "Imported"), Imported { added: 2, skipped: 0 });
+        assert_eq!(from_csv.all().map(|(g, s)| (g.name.as_str(), s.text.as_str())).collect::<Vec<_>>(), [("Forms", "🔵 Claim form"), ("Forms", "Another")]);
+    }
+
+    #[test]
     fn beeftext_combos_and_variables_come_in() {
         let json = r##"{ "combos": [
             { "keyword": "sfp", "snippet": "Submitted {ok} #{dateTime:dd/MM/yyyy hh:mm} #{clipboard}#{cursor}", "enabled": true, "group": "{g1}", "matchingMode": 1 },
@@ -748,7 +775,7 @@ other:
         let before = lib.all().count();
         let result = lib.import(found, "Imported");
         assert_eq!(result, Imported { added: 0, skipped: before }, "every abbreviation is already there");
-        let more = csv("btw,\"by the way, \"\"really\"\"\",Work\n;addr,1 Main St\n,empty").unwrap();
+        let more = csv("btw,\"by the way, \"\"really\"\"\",Work\n;addr,1 Main St\n,,nothing").unwrap();
         let result = lib.import(more, "Imported");
         assert_eq!(result, Imported { added: 2, skipped: 1 });
         let btw = lib.by_abbreviation("btw").unwrap();
