@@ -64,6 +64,17 @@ A disk image whose window shows Drawer, an arrow and the Applications folder, wi
 - Builds `Resources/AppIcon.icns` with `iconutil`, and writes `Resources/DrawerIcon-preview.png` (1024 px), which the README uses.
 - Also writes `Resources/AppIcon-preview.png` (1024 px), Cropmark's own design (a paper sheet, a magenta print, crop marks). The Windows Cropmark icon is made from it (`windows/tools/cropmark/examples/make_icon.rs`).
 
+## Checks on pull requests (`.github/workflows/checks.yml`)
+
+GitHub checks every pull request, and `main` after each merge. **Actions → Checks → Run workflow** does it for any branch.
+
+| Part | Runs when a pull request changes | What it does |
+|---|---|---|
+| Mac | `macos/` | `swift build`, then the harness's checks that open no window and need no permission (`--debug-clipmark-checks` and the like). Add a new one to the list in the file |
+| Windows | `windows/` | The unit tests and Clippy, but for the OCR tests, which need Windows' language packs |
+
+On `main` both always run. Neither has the release keys or makes files to download.
+
 ## Checking changes without key presses (`DebugHarness`)
 
 There's no test suite. `DebugHarness` opens one part of the app on demand, so a change can be checked by reading output files or screenshots.

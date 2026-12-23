@@ -1,0 +1,101 @@
+# Checks every pull request, and main after each merge: builds each app and runs its checks.
+# A pull request runs only what it could break: the Mac's when macos/ changed, Windows' when
+# windows/ changed, neither for docs. It makes no files to download; release.yml does that.
+# Nothing here has the release keys, so it's safe for a pull request from anyone.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run before it.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mac: ${{ steps.look.outputs.mac }}
+      windows: ${{ steps.look.outputs.windows }}
+    steps:
+      # On a pull request this is it merged into main, so the commit before is main.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: look
+        run: |
+          mac=true
+          windows=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files="$(git diff --name-only HEAD^1 HEAD)"
+            echo "$files"
+            grep -qE '^(macos/|\.github/workflows/checks\.yml$)' <<< "$files" || mac=false
+            grep -qE '^(windows/|\.github/workflows/checks\.yml$)' <<< "$files" || windows=false
+          fi
+          echo "mac=$mac" | tee -a "$GITHUB_OUTPUT"
+          echo "windows=$windows" | tee -a "$GITHUB_OUTPUT"
+
+  mac:
+    needs: changes
+    if: needs.changes.outputs.mac == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: macos
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: swift build
+      # The harness's checks that open no window and need no permission. All of them run, even after one fails.
+      - name: Checks
+        run: |
+          failed=""
+          for check in clipmark-checks typemark-checks transfer-checks tilemark-checks screenmark-checks split-checks zeros; do
+            echo "::group::$check"
+            .build/debug/Drawer "--debug-$check" || failed="$failed $check"
+            echo "::endgroup::"
+          done
+          [ -z "$failed" ] || { echo "::error::Failed:$failed"; exit 1; }
+
+  windows:
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+    env:
+      # Neither helps a machine that's thrown away after, and both make the cache much bigger.
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - id: rust
+        run: '"version=$((rustc -V) -replace "[^\w.]+", "-")" >> $env:GITHUB_OUTPUT'
+      # The libraries, built: most of the time without it. A pull request can use main's.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            windows/target
+          key: checks-windows-${{ steps.rust.outputs.version }}-${{ hashFiles('windows/Cargo.lock') }}
+          restore-keys: checks-windows-${{ steps.rust.outputs.version }}-
+      - name: Test
+        # OCR tests need Windows' English and Chinese OCR language packs, which GitHub's
+        # machines may not have; they're run locally instead (release.yml skips them too).
+        run: cargo test --locked --workspace --lib -- --skip capture::ocr::tests
+      - name: Lint
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
