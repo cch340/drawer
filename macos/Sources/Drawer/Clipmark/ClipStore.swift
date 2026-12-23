@@ -106,6 +106,19 @@ final class ClipStore {
         }
     }
 
+    /// Whether `key` opens the history at `url`; nil when there's no history yet to try it on.
+    static func opens(_ url: URL, with key: SymmetricKey) -> Bool? {
+        guard FileManager.default.fileExists(atPath: url.path), let db = try? SQLite(path: url.path) else { return nil }
+        defer { db.close() }
+        guard let check = try? db.query("SELECT value FROM meta WHERE name = 'keyCheck'", { $0.blob(0) }).first, check != nil else { return nil }
+        return try? keyFits(db, key)
+    }
+
+    /// Leaves the key for the version that's replacing this one (see `HistoryKey`).
+    func handOverKey(_ keys: HistoryKey = HistoryKey()) {
+        keys.handOver(key)
+    }
+
     /// Whether `key` opens the history at `db` (a new, empty file fits any key).
     private static func keyFits(_ db: SQLite, _ key: SymmetricKey) throws -> Bool {
         let hasMeta = try db.query("SELECT COUNT(*) FROM sqlite_master WHERE name = 'meta'", { $0.int(0) }).first ?? 0
@@ -477,40 +490,6 @@ enum ClipStoreError: LocalizedError {
     case message(String)
     var errorDescription: String? {
         switch self { case .message(let m): m }
-    }
-}
-
-/// The history's encryption key, kept in the login Keychain (this Mac only, readable after the
-/// first unlock). Made the first time it's needed.
-enum HistoryKey {
-    private static let service = "local.cropmark.clipmark"
-    private static let account = "history-key"
-
-    static func load() throws -> SymmetricKey {
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-        ]
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        if status == errSecSuccess, let data = item as? Data, data.count == 32 {
-            return SymmetricKey(data: data)
-        }
-        guard status == errSecItemNotFound else {
-            throw ClipStoreError.message("Couldn't read the history's key from the Keychain (\(status)).")
-        }
-        let key = SymmetricKey(size: .bits256)
-        query[kSecReturnData as String] = nil
-        query[kSecValueData as String] = key.withUnsafeBytes { Data($0) }
-        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        query[kSecAttrLabel as String] = "Drawer clipboard history key"
-        let added = SecItemAdd(query as CFDictionary, nil)
-        guard added == errSecSuccess else {
-            throw ClipStoreError.message("Couldn't save the history's key in the Keychain (\(added)).")
-        }
-        return key
     }
 }
 

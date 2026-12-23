@@ -36,7 +36,7 @@ Empties `dist/` at the repo root (ignored by git), then writes these into it:
 The version is `CFBundleShortVersionString` in `Resources/Info.plist`.
 
 The release app is built into `dist/stage` and **signed with a certificate of our own**, not an Apple one (see [Updates](updates.md) for the keys):
-- It's the same for every release, so permissions and Keychain access survive an update.
+- It's the same for every release, so permissions survive an update. (Keychain access doesn't: see [Updates](updates.md#the-clipboard-historys-key).)
 - A personal Apple Development certificate isn't trusted on other Macs either.
 - The Apple one would embed the certificate's name, an email address, in the app.
 - Building into `dist/stage` leaves the everyday `build/Drawer.app` and its permission alone.

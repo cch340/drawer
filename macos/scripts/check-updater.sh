@@ -1,9 +1,10 @@
 #!/bin/bash
 # Checks updating for real: an old copy finds a new one, downloads, checks and installs it, and it opens.
-# Then that a changed download, a changed list and another key are refused.
+# The new one reads the old one's clipboard history without the Keychain asking. Then that a changed download, a changed list and another key are refused.
 # Usage: macos/scripts/check-updater.sh   (about a minute; opens no windows)
-# Everything is made for the check: a copy with its own bundle ID, keys and folder, and a "new version"
-# that's only a stand-in. The real Drawer, its settings and the release keys aren't touched.
+# Everything is made for the check: two copies with their own bundle ID, signing keys and folder, and a made-up
+# history whose key is in your login Keychain while it runs (macOS treats it differently from any other keychain).
+# The real Drawer, its settings and history, and the release keys aren't touched.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ID=local.drawer.updatecheck
@@ -14,6 +15,7 @@ LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchSe
 finish() {
     [[ -n "${SERVER:-}" ]] && { kill "$SERVER"; wait "$SERVER"; } 2>/dev/null || true
     "$LSREGISTER" -u "$W/installed/Drawer.app" 2>/dev/null || true
+    while security delete-generic-password -s $ID > /dev/null 2>&1; do :; done
     defaults delete $ID 2>/dev/null || true
     rm -rf "$HOME/Library/Caches/local.drawer.updatecheck" "$HOME/Library/HTTPStorages/local.drawer.updatecheck"
     [[ "$W" == /private/var/folders/* ]] && rm -rf "$W"
@@ -32,21 +34,20 @@ plist "$OLD" "Set :SUFeedURL http://localhost:$PORT/appcast.xml"
 plist "$OLD" "Set :SUPublicEDKey $PUBLIC"
 plist "$OLD" "Delete :CFBundleURLTypes"
 plist "$OLD" "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true"
+plist "$OLD" "Add :DrawerCheckFolder string $W"
 
 mkdir -p "$W/new" "$W/served" "$W/installed"
 ditto "$OLD" "$W/new/Drawer.app"
 NEW="$W/new/Drawer.app"
 plist "$NEW" "Set :CFBundleVersion 2"
 plist "$NEW" "Set :CFBundleShortVersionString 99.0"
-cat > "$W/new.c" <<C
-#include <stdio.h>
-int main(void) { FILE *f = fopen("$W/opened", "w"); if (f) { fputs("99.0", f); fclose(f); } return 0; }
-C
-clang "$W/new.c" -o "$NEW/Contents/MacOS/Drawer"
+ditto "$OLD" "$W/silent/Drawer.app"
+SILENT="$W/silent/Drawer.app"
+plist "$SILENT" "Add :DrawerCheckNoHandover bool true"
 cat > "$W/sign.sh" <<'S'
 for app in "$@"; do codesign --force --sign "$SIGN_IDENTITY" --keychain "$SIGN_KEYCHAIN" "$app" 2>/dev/null; done
 S
-scripts/with-signing.sh bash "$W/sign.sh" "$OLD" "$NEW"
+scripts/with-signing.sh bash "$W/sign.sh" "$OLD" "$NEW" "$SILENT"
 
 make_update() {
     hdiutil create -quiet -ov -fs HFS+ -volname Drawer -srcfolder "$W/new" "$W/served/Drawer.dmg"
@@ -60,21 +61,34 @@ for _ in $(seq 50); do curl -sf "http://localhost:$PORT/appcast.xml" -o /dev/nul
 
 FAILED=0
 result() { if [[ "$2" == yes ]]; then echo "PASS $1"; else echo "FAIL $1"; FAILED=1; fi; }
-update() {   # a fresh old copy, updated
+forget_keys() { while security delete-generic-password -s $ID > /dev/null 2>&1; do :; done; }
+update() {   # a fresh old copy, with a history and a key of its own, updated
+    forget_keys
+    rm -rf "$W/history"
     rm -rf "$W/installed/Drawer.app" "$W/opened"
     rm -rf "$HOME/Library/Caches/local.drawer.updatecheck"
-    ditto "$OLD" "$W/installed/Drawer.app"
+    ditto "${1:-$OLD}" "$W/installed/Drawer.app"
     "$W/installed/Drawer.app/Contents/MacOS/Drawer" --debug-update > "$W/log.txt" 2>&1 || true
 }
 installed() { plist "$W/installed/Drawer.app" "Print :CFBundleVersion"; }
 
+opened() { for _ in $(seq 100); do [[ -e "$W/opened" ]] && break; sleep 0.1; done; cat "$W/opened" 2>/dev/null || true; }
 update
-for _ in $(seq 100); do [[ -e "$W/opened" ]] && break; sleep 0.1; done
+SAID="$(opened)"
 [[ "$(installed)" == 2 ]] && result "the new version is installed" yes || { result "the new version is installed" no; cat "$W/log.txt"; }
 [[ -e "$W/opened" ]] && result "and opened by itself" yes || result "and opened by itself" no
 xattr -r "$W/installed/Drawer.app" | grep -q com.apple.quarantine && result "without macOS's block for downloads" no || result "without macOS's block for downloads" yes
 RULE="$(codesign -d -r- "$OLD" 2>/dev/null | sed 's/^designated => //')"
-codesign --verify --deep --strict -R "=$RULE" "$W/installed/Drawer.app" 2>/dev/null && result "it's the same app to macOS (permissions, Keychain)" yes || result "it's the same app to macOS (permissions, Keychain)" no
+codesign --verify --deep --strict -R "=$RULE" "$W/installed/Drawer.app" 2>/dev/null && result "it's the same app to macOS (permissions)" yes || result "it's the same app to macOS (permissions)" no
+says() { [[ "$SAID" == *"$2"* ]] && result "$1" yes || { result "$1" no; echo "$SAID"; cat "$W/log.txt"; }; }
+says "it reads the clipboard history with no password box" "kept by the old version"
+says "the key's file is gone" "file gone"
+says "it opens again without the file" "opens again"
+says "a key that isn't the history's is ignored" "wrong key ignored"
+says "the old version's copy of the key is gone" "2 keys"
+update "$SILENT"
+SAID="$(opened)"
+says "without the handover, macOS would ask (so this check means something)" "FAILED: Couldn't read the history's key"
 
 refused() {
     update

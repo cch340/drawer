@@ -25,6 +25,9 @@ final class Updater: NSObject, ObservableObject {
         }
     }
 
+    /// Quitting now is for an update that opens the new version by itself.
+    private(set) var isRelaunching = false
+
     private var controller: SPUStandardUpdaterController?
     private var subscriptions: Set<AnyCancellable> = []
 
@@ -64,6 +67,14 @@ final class Updater: NSObject, ObservableObject {
 }
 
 extension Updater: SPUUpdaterDelegate {
+    func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
+        isRelaunching = true
+    }
+
+    func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
+        isRelaunching = false
+    }
+
     func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate updateItem: SUAppcastItem, state: SPUUserUpdateState) {
         // Later keeps the menu item, so it's easy to come back to.
         available = choice == .dismiss ? updateItem.displayVersionString : nil

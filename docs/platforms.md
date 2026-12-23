@@ -101,6 +101,7 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
+| 2026-12-23 | Mac | Clipmark: an update no longer has macOS ask for the login password to read the history. The old version passes its key to the new one. Moving from 1.2.0 or earlier still asks once | Windows: not needed (DPAPI goes by the account, not the app) |
 | 2026-12-23 | Mac | Drawer updates itself: Check for Updates… in the menu, a daily check that adds a menu item, and one click to install. Permissions stay as they were. Only updates signed with our key are accepted | Windows: still to do |
 | 2026-12-23 | Mac | The download is an installer (`.dmg`): open it and drag Drawer to Applications. It works on Intel Macs too. macOS still blocks the first launch until Open Anyway, as before | Windows: still a zip; Turn On… under Permissions installs it |
 | 2026-12-23 | Mac | Screenmark: records an area, a window or the full screen with sound, voice and camera, recovers a recording after a crash, and has the editor with cuts, zooms on clicks, backgrounds and GIFs. Its settings are in the `.drawer` file for another Mac, but importing never switches on the microphone, camera or shortcuts | Windows had it first |

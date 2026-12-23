@@ -61,6 +61,9 @@ enum DebugHarness {
     private static var screenmark: ScreenmarkController?
 
     static func runIfRequested() -> Bool {
+        #if DEBUG
+        if UpdaterCheck.runAsNewVersion() { return true } // the app check-updater.sh updates to
+        #endif
         let args = CommandLine.arguments
         guard let index = args.firstIndex(where: { $0.hasPrefix("--debug-") }) else { return false }
         let flag = args[index]
