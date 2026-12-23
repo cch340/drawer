@@ -2,6 +2,7 @@
 # Builds the Swift package and wraps it into macos/build/Drawer.app.
 # Usage: macos/scripts/build.sh [run]   (works from any folder)
 #   CONFIG=debug      faster-compiling debug build
+#   UNIVERSAL=1       for Apple silicon and Intel Macs (this Mac's kind only otherwise)
 #   OUT_DIR=<folder>  put the app somewhere other than build/
 #   SIGN_IDENTITY=-   ad-hoc signature instead of your Apple Development certificate
 set -euo pipefail
@@ -10,8 +11,10 @@ cd "$(dirname "$0")/.."
 APP_NAME="Drawer"
 CONFIG="${CONFIG:-release}"
 
-swift build -c "$CONFIG"
-BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
+BUILD=(swift build -c "$CONFIG")
+[[ -n "${UNIVERSAL:-}" ]] && BUILD+=(--arch arm64 --arch x86_64)
+"${BUILD[@]}"
+BIN_DIR="$("${BUILD[@]}" --show-bin-path)"
 
 OUT_DIR="${OUT_DIR:-build}"
 APP="$OUT_DIR/$APP_NAME.app"

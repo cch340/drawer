@@ -99,6 +99,7 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
+| 2026-12-23 | Mac | The download is an installer (`.dmg`): open it and drag Drawer to Applications. It works on Intel Macs too. macOS still blocks the first launch until Open Anyway, as before | Windows: still a zip; Turn On… under Permissions installs it |
 | 2026-12-23 | Mac | Screenmark: records an area, a window or the full screen with sound, voice and camera, recovers a recording after a crash, and has the editor with cuts, zooms on clicks, backgrounds and GIFs. Its settings are in the `.drawer` file for another Mac, but importing never switches on the microphone, camera or shortcuts | Windows had it first |
 | 2026-12-22 | Windows | Screenmark: records the screen with sound, voice and camera, and has an editor with cuts, zooms on clicks, backgrounds and GIFs | Done on the Mac (above) |
 | 2026-12-22 | Windows | Clipmark: right-click a collection › Read the text again corrects rows whose text was misread, keeping their columns | Still to do on the Mac |

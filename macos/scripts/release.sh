@@ -1,6 +1,6 @@
 #!/bin/bash
 # Makes the files for a GitHub release in dist/ at the repo root:
-#   Drawer-macOS-<version>.zip              the app (Cropmark and Clipmark)
+#   Drawer-macOS-<version>.dmg              the installer: Drawer.app, to drag to Applications
 #   Cropmark-Logi-Plugin-<version>.lplug4   the Logi Options+ plugin (if the .NET SDK and LogiPluginTool are installed)
 #   SHA256SUMS.txt                          checksums for both
 # The version comes from macos/Resources/Info.plist (CFBundleShortVersionString).
@@ -18,8 +18,8 @@ mkdir -p "$STAGE"
 # Ad-hoc signature for downloads. A personal Apple Development certificate isn't trusted
 # on other Macs anyway, and it would put the certificate's name (an email address) inside the app.
 # Built into dist/ so the macos/build/Drawer.app you use day to day keeps its signature and permissions.
-OUT_DIR="$STAGE" SIGN_IDENTITY=- CONFIG=release scripts/build.sh
-ditto -c -k --sequesterRsrc --keepParent "$STAGE/Drawer.app" "$DIST/Drawer-macOS-$VERSION.zip"
+OUT_DIR="$STAGE" SIGN_IDENTITY=- CONFIG=release UNIVERSAL=1 scripts/build.sh
+scripts/make-dmg.sh "$STAGE/Drawer.app" "$DIST/Drawer-macOS-$VERSION.dmg"
 
 TOOLS="$HOME/.dotnet/tools"
 export DOTNET_ROLL_FORWARD=Major  # LogiPluginTool targets .NET 10; let it run on a newer .NET
