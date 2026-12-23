@@ -120,7 +120,7 @@ Needs macOS 14 Sonoma or later. The glass look appears on macOS 26 and later.
 
 **Updates.** Drawer can look for a new version once a day (it asks you first), or when you choose **Check for Updates…** in its menu. It downloads and installs one only when you say so, then opens again with your settings and permissions as they were. The switch is in **Settings › About**. The check asks GitHub for the newest version and sends nothing about you.
 
-Version 1.2.0 and earlier can't update themselves: quit Drawer (menu bar icon → Quit Drawer), then install the new one as above and choose Replace. That one time, macOS asks for the permissions again, and may ask to let Drawer use its key in your Keychain (choose **Always Allow**, so Clipmark can read your history). If a permission looks on but doesn't work, remove Drawer from that list with **−** and add it again.
+Version 1.2.0 and earlier can't update themselves: quit Drawer (menu bar icon → Quit Drawer), then install the new one as above and choose Replace. That one time, macOS asks for the permissions again, and asks for your login password so Drawer can use its key in your Keychain (that key opens your clipboard history; choose **Always Allow**). If a permission looks on but doesn't work, remove Drawer from that list with **−** and add it again.
 
 Drawer lives in the menu bar. While an editor or Settings window is open it also shows in the Dock and in ⌘Tab.
 

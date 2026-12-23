@@ -2,7 +2,7 @@
 # Makes the two keys that Mac releases are signed with, once. Usage: macos/scripts/make-keys.sh
 # They go in ~/.drawer-release (or $DRAWER_KEYS), readable only by you. Never put them in git.
 #   signing.p12, signing-password.txt   a certificate of our own. Every release signed with it is the same
-#                                       app to macOS, so permissions and the Keychain survive an update.
+#                                       app to macOS, so permissions survive an update.
 #   update-key.txt                      signs updates. Drawer installs nothing signed with another key.
 # Lose them, and the copies people have can't update themselves any more: keep a backup.
 set -euo pipefail

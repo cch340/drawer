@@ -68,7 +68,7 @@ final class ClipmarkController {
 
     /// Clipmark with the real history (its key from the Keychain).
     static func open() throws -> ClipmarkController {
-        let store = try ClipStore(url: ClipStore.defaultURL, key: try HistoryKey.load())
+        let store = try ClipStore(url: ClipStore.defaultURL, key: try HistoryKey().load())
         return ClipmarkController(store: store, live: true)
     }
 

@@ -1,6 +1,6 @@
 # Updates (Mac)
 
-**Files:** `Updater.swift`, `UpdaterCheck.swift` (debug builds), the `SU…` keys in `Resources/Info.plist`, and in `scripts/`: `make-keys.sh`, `with-signing.sh`, `make-appcast.sh`, `check-signature.swift`, `release-certificate.txt`, `check-updater.sh`. Paths are relative to `macos/`.
+**Files:** `Updater.swift`, `Clipmark/HistoryKey.swift`, `UpdaterCheck.swift` (debug builds), the `SU…` keys in `Resources/Info.plist`, and in `scripts/`: `make-keys.sh`, `with-signing.sh`, `make-appcast.sh`, `check-signature.swift`, `release-certificate.txt`, `check-updater.sh`. Paths are relative to `macos/`.
 
 Drawer finds a new version on GitHub, and installs it when the person says so. [Sparkle](https://sparkle-project.org) does the work.
 
@@ -20,7 +20,7 @@ Drawer finds a new version on GitHub, and installs it when the person says so. [
 
 | File | What it does | If it's lost |
 |---|---|---|
-| `signing.p12`, `signing-password.txt` | Our own certificate, valid for 25 years. It signs every release, so macOS takes an update for the same app: permissions and Clipmark's Keychain key keep working | Make another and change `release-certificate.txt`. Updates still install; everyone grants permissions again, once |
+| `signing.p12`, `signing-password.txt` | Our own certificate, valid for 25 years. It signs every release, so macOS takes an update for the same app and keeps its permissions | Make another and change `release-certificate.txt`. Updates still install; everyone grants permissions again, once |
 | `update-key.txt` | Signs the list and the download. Its public half is `SUPublicEDKey`; Drawer refuses anything signed with another key | Existing copies can't update themselves. Everyone downloads the next version by hand |
 
 **Back up the whole folder** somewhere that outlives the Mac, such as a password manager. To release from another Mac, copy it there. Anyone who has the update key and can also publish to the repository's releases can send people a false update.
@@ -37,9 +37,21 @@ The workflow reads them from three secrets, which can't be read back, so they ar
 
 This is not Apple's Developer ID: the first install still needs Open Anyway. An update doesn't, because files the app downloads itself aren't marked as downloads.
 
+## The clipboard history's key
+
+Permissions follow the certificate, but the Keychain doesn't. Without an Apple Developer ID, macOS ties an item to the exact build that saved it (its "partition" is the build's code hash), so an updated Drawer would have to ask for the login password every time. Instead, the key is handed over:
+
+1. Sparkle says it's about to reopen Drawer (`Updater.isRelaunching`). As the old version quits, `handOver` writes the key to `.key-for-update` beside the history: readable only by this account, left out of backups.
+2. The new version's `HistoryKey.load()` reads the file and deletes it, whatever is in it. The key is used only if it opens the history, and the file is this account's, private, and under an hour old.
+3. It saves a Keychain item of its own, which it can read without asking from then on, and deletes the replaced version's.
+
+If any of that fails, it reads the first item ever made (`history-key`, never deleted), and macOS asks for the login password. Once is enough, even with Allow rather than Always Allow, because the build then saves its own copy. The same goes for the first version that has this, and for one installed by hand.
+
+The key is on the disk, unencrypted, for the seconds the update takes. A program already running as this person could copy it then, and it doesn't change afterwards. That was chosen over a password box at every update: such a program can already watch the clipboard. A Developer ID would make the handover unnecessary. If the update fails after Drawer has quit, the file stays until Drawer next opens.
+
 ## Checking
 
-`scripts/check-updater.sh` updates a throwaway copy for real, from a local server, with keys of its own: the new version is installed, opens, and counts as the same app to macOS; a changed download, a changed list and one signed with other keys are refused. Run it after changing signing, the `SU…` keys or Sparkle's version.
+`scripts/check-updater.sh` updates a throwaway copy for real, from a local server, with keys of its own: the new version is installed, opens, counts as the same app to macOS, and reads the old one's clipboard history without the Keychain asking (it checks that it *would* ask without the handover); a changed download, a changed list and one signed with other keys are refused. It uses a dummy key in the login keychain, and removes it. A keychain made with `security create-keychain` doesn't tie items to a build, so a check there passes when it shouldn't. Run it after changing `HistoryKey`, signing, the `SU…` keys or Sparkle's version.
 
 `--debug-settings 8 --updates [--update 1.3.0]` shows the Updates section, and `--debug-menu --update 1.3.0` the menu item.
 
