@@ -1,6 +1,6 @@
 # Tooling
 
-**Files:** `macos/scripts/build.sh`, `macos/scripts/release.sh`, `macos/scripts/make-icon.swift`, `macos/Sources/Drawer/DebugHarness.swift`, `macos/Sources/Drawer/Clipmark/ClipmarkChecks.swift`. Paths below are relative to `macos/` unless they say otherwise.
+**Files:** `macos/scripts/build.sh`, `macos/scripts/release.sh`, `macos/scripts/make-dmg.sh`, `macos/scripts/make-dmg-background.swift`, `macos/dmg/`, `macos/scripts/make-icon.swift`, `macos/Sources/Drawer/DebugHarness.swift`, `macos/Sources/Drawer/Clipmark/ClipmarkChecks.swift`. Paths below are relative to `macos/` unless they say otherwise.
 
 How the Mac app, Drawer, is built, signed, released and checked.
 
@@ -14,6 +14,7 @@ How the Mac app, Drawer, is built, signed, released and checked.
 |---|---|---|
 | `run` | – | Quits any running Drawer (and the old `Cropmark` executable) and opens the new one. It then watches the clipboard: don't use `run` in an unattended session |
 | `CONFIG` | `release` | `debug` compiles faster but makes scrolling-capture matching about 50 × slower |
+| `UNIVERSAL` | – | `1` builds for Apple silicon and Intel Macs. Otherwise only for this Mac's kind |
 | `OUT_DIR` | `build` | Where the `.app` goes |
 | `SIGN_IDENTITY` | First valid "Apple Development" certificate, else `-` | Code-signing identity; `-` means ad hoc |
 
@@ -24,8 +25,8 @@ How the Mac app, Drawer, is built, signed, released and checked.
 
 ## Releasing (`scripts/release.sh`)
 
-Writes these into `dist/` at the repo root (ignored by git), next to the Windows release files:
-- `Drawer-macOS-<version>.zip`: `Drawer.app`, made with `ditto --keepParent`. (Up to 1.1.0 it was `Cropmark-<version>.zip`.)
+Empties `dist/` at the repo root (ignored by git), then writes these into it:
+- `Drawer-macOS-<version>.dmg`: the installer, for Apple silicon and Intel Macs (see below). (Up to 1.2.0 it was a zip.)
 - `Cropmark-Logi-Plugin-<version>.lplug4`: only if the .NET SDK and LogiPluginTool are installed.
 - `SHA256SUMS.txt`.
 
@@ -37,6 +38,14 @@ The release app is built into `dist/stage` and **signed ad hoc on purpose**:
 - Building into `dist/stage` leaves the everyday `build/Drawer.app` and its permission alone.
 
 The app isn't notarized, so first-time users need System Settings → Privacy & Security → Open Anyway (the README explains this).
+
+### The installer (`scripts/make-dmg.sh`)
+
+A disk image whose window shows Drawer, an arrow and the Applications folder, with what to do when macOS blocks the first launch.
+- `dmgbuild` writes the window's layout straight into the image, without opening Finder, so it works on GitHub's machines. Its version and hashes are pinned in `dmg/requirements.txt`; it's installed into `.build/dmg-tools` the first time.
+- `dmg/settings.py` has the window's size and the icons' places. `scripts/make-dmg-background.swift` draws the picture behind them (`dmg/background.tiff`, kept in git): change both together.
+- Finder's tab and path bars, when someone has them on, take about 100 points of the window. Keep everything in the top 420.
+- To have no block at the first launch, the app needs a Developer ID signature and notarization, which need a paid Apple Developer membership. Neither script does this yet.
 
 **Steps for a release:**
 1. Set the version in `Info.plist` (`CFBundleShortVersionString`, and bump `CFBundleVersion`). Also set it in `integrations/CropmarkPlugin/src/package/metadata/LoupedeckPackage.yaml`.

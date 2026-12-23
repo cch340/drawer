@@ -29,7 +29,9 @@ Run the Mac commands from `macos/` (the scripts themselves work from any folder)
 scripts/build.sh run            # release build → build/Drawer.app, signed, then relaunch it
 CONFIG=debug scripts/build.sh   # faster compile
 swift build                     # compile check only (debug), output in .build/debug/Drawer
-scripts/release.sh              # ../dist/Drawer-macOS-<version>.zip + Logi plugin .lplug4 + SHA256SUMS.txt
+scripts/release.sh              # empties ../dist, then makes Drawer-macOS-<version>.dmg (Apple silicon + Intel) + Logi plugin .lplug4 + SHA256SUMS.txt
+scripts/make-dmg.sh Drawer.app out.dmg   # just the installer, from an app already built
+swift scripts/make-dmg-background.swift  # redraw dmg/background.tiff, the picture in the installer's window
 swift scripts/make-icon.swift   # redraw Resources/AppIcon.icns (+ AppIcon-preview.png)
 ../integrations/CropmarkPlugin/install.sh   # build + install the Logi plugin (.NET 10+ SDK, LogiPluginTool)
 ```
