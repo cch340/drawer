@@ -126,7 +126,15 @@ Drawer lives in the menu bar. While an editor or Settings window is open it also
 
 Full page capture (⌃⇧6), Clipmark's paste, Typemark, Tilemark and showing shortcuts in a recording need **Accessibility** permission. macOS asks for the microphone and the camera when you first switch them on in Screenmark. **Settings › General › Permissions** shows what's allowed and opens the right page of System Settings (the menu bar menu says **Permissions Needed…** while something is missing): turn on Drawer in **System Settings → Privacy & Security → Accessibility**, then try again.
 
-**On Windows 11:** download `Drawer-Windows-<version>.zip` from [Releases](../../releases), unzip it, and run `Drawer.exe`. (Up to version 1.1.0 the download was `Cropmark-Windows-<version>.zip` with `Cropmark.exe`; Drawer takes over its settings.) To install it, open Settings › General and click **Turn On…** under Permissions: Windows asks once, then Drawer moves to `C:\Program Files\Drawer`, appears in Start, and can work while Task Manager or another app running as administrator is in front. It isn't signed, so SmartScreen may warn the first time: click **More info → Run anyway**. Drawer lives in the notification area (tray). See [windows/README.md](windows/README.md).
+**On Windows 11:**
+
+1. Download `Drawer-Setup-<version>.exe` from [Releases](../../releases) and open it. It isn't signed, so SmartScreen may warn: click **More info → Run anyway**. It installs Drawer for you only, so Windows doesn't ask for an administrator. (Up to version 1.2.0 the download was a zip. Drawer keeps your settings and history; delete the `Drawer.exe` you unzipped.)
+2. Open Drawer from Start. It lives in the notification area (tray), by the clock.
+3. If you want it to work while Task Manager or another app running as administrator is in front, open **Settings › General** and click **Turn On…** under Permissions. Windows asks once, then Drawer moves to `C:\Program Files\Drawer`.
+
+Updates work as on the Mac, with **Check for Updates…** in the tray menu. In Program Files, Windows asks for an administrator's approval each time. To update from version 1.2.0 or earlier, run the new Setup. To uninstall, use Windows' **Settings › Apps › Installed apps**; it asks whether to delete your settings and history too.
+
+There's also `Drawer-Windows-<version>.zip`, with `Drawer.exe` by itself, to run without installing. See [windows/README.md](windows/README.md).
 
 ## Shortcuts
 
@@ -230,7 +238,7 @@ Other scripts:
 | Script | Does |
 |---|---|
 | `macos/scripts/release.sh` | Builds the Mac release downloads into `dist/` |
-| `windows\scripts\release.ps1` | Builds the Windows release download into `dist\` |
+| `windows\scripts\release.ps1` | Builds the Windows release downloads into `dist\` |
 | `swift scripts/make-icon.swift` (from `macos/`) | Redraws the app icon |
 | `integrations/CropmarkPlugin/install.sh` | Builds and installs the Logi Options+ plugin |
 
@@ -272,9 +280,9 @@ One tag releases both apps. GitHub Actions (`.github/workflows/release.yml`) bui
 
 1. Set the same version in `macos/Resources/Info.plist` (`CFBundleShortVersionString`, and raise `CFBundleVersion`: Mac copies compare it to find an update), `windows/Cargo.toml` (`[workspace.package] version`), `windows/drawer/assets/drawer.rc` (`FILEVERSION`, `PRODUCTVERSION` and the two version strings) and `integrations/CropmarkPlugin/src/package/metadata/LoupedeckPackage.yaml`.
 2. Commit, then `git tag -a vX.Y.Z -m "Drawer X.Y.Z"` and `git push --follow-tags`.
-3. The workflow refuses to build if a version doesn't match the tag. When it finishes, the release has the Mac installer (`Drawer-macOS-<version>.dmg`), the list Mac copies read to update (`appcast.xml`), the Windows zip (`Drawer-Windows-<version>.zip`) and `SHA256SUMS.txt`.
+3. The workflow refuses to build if a version doesn't match the tag. When it finishes, the release has the Mac installer (`Drawer-macOS-<version>.dmg`), the list Mac copies read to update (`appcast.xml`), the Windows installer (`Drawer-Setup-<version>.exe`) and zip (`Drawer-Windows-<version>.zip`), the list Windows copies read to update (`windows-update.json`) and `SHA256SUMS.txt`.
 4. The Logi plugin can't be built on GitHub's machines. Build it on a Mac with `macos/scripts/release.sh` and attach the `.lplug4` to the release by hand.
 
-The Mac app is signed with keys that are kept outside the repository: see [docs/modules/updates.md](docs/modules/updates.md) for where they are, how to back them up, and the three secrets the workflow needs in GitHub's `release` environment.
+The Mac app, and the updates of both, are signed with keys that are kept outside the repository: see [docs/modules/updates.md](docs/modules/updates.md) for where they are, how to back them up, and the three secrets the workflow needs in GitHub's `release` environment.
 
 To try the builds without releasing, run the workflow from the **Actions** tab (**Release → Run workflow**). The builds are kept as downloadable files, and no release is made.

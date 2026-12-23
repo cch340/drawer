@@ -52,6 +52,7 @@ pub struct Tools {
     pub screenmark: screenmark::app::App,
     pub settings: DrawerSettings,
     pub login: LoginStore,
+    pub updates: crate::updates::Updates,
 }
 
 impl Tools {

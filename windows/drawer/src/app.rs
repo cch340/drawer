@@ -30,8 +30,9 @@ use winit::window::WindowId;
 pub fn run(args: &[String]) -> i32 {
     let link = args.iter().skip(1).find(|a| a.to_ascii_lowercase().starts_with("cropmark:")).cloned();
     if let Some(pid) = crate::install::after_pid(args) {
-        // Started by the copy that just installed this one: let it quit first.
-        drawer_win::access::wait_for_exit(pid, 15_000);
+        // Started by the copy that just installed this one: let it quit first. It may have a
+        // recording to finish.
+        drawer_win::access::wait_for_exit(pid, 120_000);
     }
     let _guard = match instance::acquire(MUTEX) {
         Instance::Primary(guard) => guard,
@@ -51,9 +52,7 @@ pub fn run(args: &[String]) -> i32 {
     };
     drawer_win::access::allow_messages_from_ordinary_apps();
     if let Ok(exe) = std::env::current_exe() {
-        if crate::install::is_installed_copy(&exe) {
-            crate::install::settle_in(&exe);
-        }
+        crate::install::settle_in(&exe);
         let _ = cropmark::app::registry::register_link_protocol(&exe);
         if let Err(e) = migrate::move_sign_in(SOFTWARE, &exe) {
             eprintln!("couldn't move the sign-in entries to Drawer: {e}");
@@ -99,7 +98,7 @@ fn live_tools(proxy: &EventLoopProxy<DrawerEvent>, pool: &GpuPool) -> (Tools, Op
     let typemark = typemark::app::App::open(Proxy::mapped(proxy.clone(), DrawerEvent::Typemark), pool.clone());
     let screenmark = screenmark::app::App::open(Proxy::mapped(proxy.clone(), DrawerEvent::Screenmark), pool.clone());
     let settings = DrawerSettings::load(&DrawerSettings::path(false));
-    (Tools { cropmark, clipmark, typemark, screenmark, settings, login: LoginStore::Registry }, problem)
+    (Tools { cropmark, clipmark, typemark, screenmark, settings, login: LoginStore::Registry, updates: crate::updates::Updates::new() }, problem)
 }
 
 /// Tools for the harness and tests: Cropmark's and Typemark's settings in `dir`, a sample
@@ -118,7 +117,7 @@ pub(crate) fn harness_tools_with(
     let clipmark = clipmark::app::App::new(clip, pool.clone(), clipmark::debug::sample_store(), dir.join("clipmark.json"), false);
     let typemark = typemark::app::App::new(typ, pool.clone(), dir.join("typemark.json"), dir.join("snippets.json"), false);
     let screenmark = screenmark::app::App::new(rec, pool, dir.join("screenmark.json"), false);
-    Tools { cropmark, clipmark, typemark, screenmark, settings, login: LoginStore::Local(false) }
+    Tools { cropmark, clipmark, typemark, screenmark, settings, login: LoginStore::Local(false), updates: Default::default() }
 }
 
 /// [`harness_tools_with`] for tests, with no event loop to send to.
@@ -189,6 +188,7 @@ impl Drawer {
                     ShellMessage::Link(link) => ShellEvent::Link(link),
                     ShellMessage::AlreadyRunning => ShellEvent::AlreadyRunning,
                     ShellMessage::ThemeChanged => ShellEvent::ThemeChanged,
+                    ShellMessage::Quit => ShellEvent::Quit,
                     // Drawer itself has no shortcuts and doesn't watch the clipboard.
                     ShellMessage::HotKey(_) | ShellMessage::ClipboardChanged => return,
                 };
@@ -241,6 +241,7 @@ impl Drawer {
                 Err(e) => eprintln!("{e}"),
             }
             install_menu_handler(self.shell_proxy.clone());
+            self.start_updates();
         }
         if let Some(link) = self.pending_link.take() {
             self.route_link(link);
@@ -266,6 +267,33 @@ impl Drawer {
         }
     }
 
+    /// The second time Drawer starts, it asks whether to look for new versions once a day.
+    fn start_updates(&mut self) {
+        if !self.tools.updates.on {
+            return;
+        }
+        // Not while the PC is still busy signing in.
+        self.scheduler.add(Instant::now() + Duration::from_secs(60), ShellEvent::DailyCheck);
+        if !std::mem::replace(&mut self.tools.settings.started_before, true) || self.tools.settings.daily_updates.is_some() {
+            return;
+        }
+        let proxy = self.shell_proxy.clone();
+        std::thread::spawn(move || {
+            use windows::Win32::UI::WindowsAndMessaging::{IDYES, MB_ICONQUESTION, MB_YESNO};
+            let yes = migrate::ask(
+                "Look for a new version of Drawer once a day?\n\nIt asks GitHub for the newest version and sends nothing about you. Nothing is installed until you say so. You can change this in Settings › About.",
+                MB_YESNO | MB_ICONQUESTION,
+            ) == IDYES;
+            let _ = proxy.send_event(ShellEvent::DailyUpdates(yes));
+        });
+    }
+
+    fn repaint_settings(&self) {
+        if let Some(id) = self.settings_window {
+            self.host.request_repaint(id);
+        }
+    }
+
     fn route_link(&mut self, link: String) {
         if link.to_ascii_lowercase().starts_with("cropmark:") {
             self.tools.cropmark.push(AppEvent::Link(link));
@@ -287,6 +315,11 @@ impl Drawer {
                 Some(TrayAction::Settings) => self.open_settings(Page::General, None, el),
                 Some(TrayAction::About) => self.open_settings(Page::About, None, el),
                 Some(TrayAction::Quit) => el.exit(),
+                Some(TrayAction::CheckForUpdates) => {
+                    self.open_settings(Page::About, None, el);
+                    self.events.push(ShellEvent::CheckForUpdates);
+                }
+                Some(TrayAction::Update) => self.open_settings(Page::About, None, el),
                 // A tool's item (or a Cropmark pin's): each tool knows its own.
                 None => {
                     self.tools.cropmark.push(AppEvent::Menu(id.clone()));
@@ -358,6 +391,47 @@ impl Drawer {
                     }
                 }
             }
+            ShellEvent::Quit => el.exit(),
+            ShellEvent::CheckForUpdates => {
+                self.tools.updates.check(false, self.shell_proxy.clone());
+                self.repaint_settings();
+            }
+            // The next look at whether it's due is within the hour.
+            ShellEvent::DailyUpdates(on) => self.tools.settings.daily_updates = Some(on),
+            ShellEvent::DailyCheck => {
+                self.scheduler.add(Instant::now() + Duration::from_secs(60 * 60), ShellEvent::DailyCheck);
+                let now = crate::updates::now();
+                let settings = &mut self.tools.settings;
+                if settings.daily_updates == Some(true) && crate::updates::is_due(settings.last_update_check, now) && !self.tools.updates.busy() {
+                    settings.last_update_check = now;
+                    self.tools.updates.check(true, self.shell_proxy.clone());
+                }
+            }
+            ShellEvent::UpdateChecked { daily, result } => {
+                if let Some(version) = self.tools.updates.checked(daily, *result) {
+                    use cropmark::ui::toast::{ToastContent, glyphs};
+                    let toast = ToastContent::new(format!("Drawer {version} is available"), glyphs::INFO).detail("Update from Drawer's menu, when it suits you");
+                    self.tools.cropmark.toast(toast.duration(Duration::from_secs(5)));
+                }
+                self.menu_dirty = true;
+                self.repaint_settings();
+            }
+            ShellEvent::InstallUpdate => {
+                self.tools.updates.install(self.shell_proxy.clone());
+                self.repaint_settings();
+            }
+            ShellEvent::UpdateProgress(p) => {
+                self.tools.updates.progress(p);
+                self.repaint_settings();
+            }
+            ShellEvent::UpdateInstalled(result) => match result {
+                // The new one has started, and waits for this one to quit.
+                Ok(()) => el.exit(),
+                Err(why) => {
+                    self.tools.updates.failed(why);
+                    self.repaint_settings();
+                }
+            },
             ShellEvent::RestartExplorer => {
                 winkeys::restart_explorer();
                 // Explorer lets go of Win+V as it quits; try again while it comes back.

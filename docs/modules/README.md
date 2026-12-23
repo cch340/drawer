@@ -20,7 +20,7 @@ All Swift code is one target, `macos/Sources/Drawer`. The shell and shared code 
 | [Export and Import](transfer.md) | `Transfer/*.swift` | moving settings, snippets and clips to another device, the `.drawer` file |
 | [Shared UI](shared-ui.md) | `Brand.swift`, `Toast.swift`, `PinWindow.swift`, `ImageExport.swift`, `Permission.swift` | the look, pop-up messages, macOS permissions, pinned screenshots, PNG and clipboard output |
 | [Logi Options+ plugin](logi-plugin.md) | `integrations/CropmarkPlugin/` | the C# plugin that adds Cropmark actions to Logi Options+ |
-| [Updates](updates.md) | `Updater.swift`, `scripts/make-keys.sh`, `scripts/make-appcast.sh` | how the Mac app updates itself, the keys releases are signed with |
+| [Updates](updates.md) | `Updater.swift`, `scripts/make-keys.sh`, `scripts/make-appcast.sh`; on Windows `updates.rs`, `install.rs`, `installer/drawer.iss` | how both apps update themselves, the keys releases are signed with |
 | [Tooling](tooling.md) | `scripts/`, `DebugHarness.swift` | building, releasing, the icon, checking changes without key presses |
 
 ## The path of one capture

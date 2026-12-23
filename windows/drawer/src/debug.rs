@@ -8,6 +8,8 @@
 //!   `--theme light|dark` and `--accent teal` (any of Settings' names) set the appearance.
 //!   `--transfer export`, or `--transfer import --file f.drawer`, opens General's Export or
 //!   Import panel (Import works on the sample tools: nothing real changes).
+//!   `--update 1.3.0 [--update-state checking|downloading|installing|failed]`, or `--update-state newest|idle`: About with that
+//!   known about new versions. Nothing is looked for or installed.
 //!   `--lose-gpu-after S` destroys the shared graphics device then, as a driver reset would.
 //!   Prints `GPU generation N` as Settings' device changes: 0 means it shares the device the
 //!   tools made, and a new number after a loss means it recovered.
@@ -73,6 +75,20 @@ fn settings(args: &[String]) -> i32 {
     let (area, _) = drawer_win::input::work_area_at(0, 0);
     drawer.open_at_start = Some((page, (area.left + 40, area.top + 40)));
     drawer.report_window = true;
+    let version = value(args, "--update");
+    let state = value(args, "--update-state");
+    if version.is_some() || state.is_some() {
+        use crate::updates::{State, Updates};
+        let state = match state.as_deref() {
+            Some("checking") => State::Checking,
+            Some("newest") => State::Newest,
+            Some("downloading") => State::Downloading(0.42),
+            Some("installing") => State::Installing,
+            Some("failed") => State::Failed("Couldn't update: there's no connection to the server.".into()),
+            _ => State::Idle,
+        };
+        drawer.tools.updates = Updates::pretend(state, version.as_deref());
+    }
     match value(args, "--transfer").as_deref() {
         Some("export") => drawer.transfer_at_start = Some(None),
         Some("import") => match value(args, "--file").map(std::fs::read) {

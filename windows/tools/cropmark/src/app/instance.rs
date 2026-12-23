@@ -31,7 +31,7 @@ pub fn create_message_window(proxy: Proxy<AppEvent>) -> MessageWindow {
             ShellMessage::AlreadyRunning => AppEvent::AlreadyRunning,
             ShellMessage::ThemeChanged => AppEvent::ThemeChanged,
             // Cropmark doesn't watch the clipboard.
-            ShellMessage::ClipboardChanged => return,
+            ShellMessage::ClipboardChanged | ShellMessage::Quit => return,
         };
         let _ = proxy.send_event(event);
     })

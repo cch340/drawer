@@ -92,11 +92,55 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: dist/Drawer-Windows-*.zip
+          path: |
+            dist/Drawer-Setup-*.exe
+            dist/Drawer-Windows-*.zip
+
+  # Signs the list copies of Drawer on Windows read to find this version. On a machine of its own, so that
+  # the update key is never on the one that builds and tests.
+  windows-update:
+    needs: windows
+    runs-on: ubuntu-latest
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || 'dry-run' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: dist
+      - name: Sign the list
+        env:
+          UPDATE_KEY: ${{ secrets.DRAWER_UPDATE_KEY }}
+          DRAWER_KEYS: ${{ runner.temp }}/keys
+        run: |
+          umask 077
+          mkdir -p "$DRAWER_KEYS"
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' windows/Cargo.toml | head -1)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            [ -n "$UPDATE_KEY" ] || { echo "The update key isn't in the \"release\" environment's secrets."; exit 1; }
+            printf %s "$UPDATE_KEY" > "$DRAWER_KEYS/update-key.txt"
+            public="$(sed -n 's/.*const KEY: &str = "\(.*\)";/\1/p' windows/drawer/src/updates.rs)"
+          else
+            # A dry run never sees the real key, so no copy of Drawer accepts the list it makes.
+            openssl genpkey -algorithm ed25519 -outform DER -out "$DRAWER_KEYS/key.der"
+            tail -c 32 "$DRAWER_KEYS/key.der" | base64 -w0 > "$DRAWER_KEYS/update-key.txt"
+            public="$(openssl pkey -inform DER -in "$DRAWER_KEYS/key.der" -pubout -outform DER | tail -c 32 | base64 -w0)"
+          fi
+          bash windows/scripts/make-update-list.sh "dist/Drawer-Windows-$version.zip" "$version" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/Drawer-Windows-$version.zip" "$public"
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-update
+          path: dist/windows-update.json
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [mac, windows]
+    needs: [mac, windows, windows-update]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
