@@ -229,7 +229,13 @@ enum GifPalette {
         // Otherwise near colors count as one, and the most spread-out group is halved until
         // there are enough.
         var bins = [Bin](repeating: Bin(), count: 32_768)
-        func bin(_ c: Int32) -> Int { Int((c >> 19 & 31) << 10 | (c >> 11 & 31) << 5 | c >> 3 & 31) }
+        // In steps: the compiler on GitHub's machines gives up on it as one expression.
+        func bin(_ c: Int32) -> Int {
+            let r: Int32 = (c >> 19) & 31
+            let g: Int32 = (c >> 11) & 31
+            let b: Int32 = (c >> 3) & 31
+            return Int((r << 10) | (g << 5) | b)
+        }
         for color in colors where color >= 0 {
             let i = bin(color)
             bins[i].r += Double(color >> 16 & 255)
