@@ -394,7 +394,7 @@ dependencies = [
 
 [[package]]
 name = "clipmark"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "drawer-shell",
  "drawer-win",
@@ -529,7 +529,7 @@ dependencies = [
 
 [[package]]
 name = "cropmark"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "ab_glyph",
  "drawer-shell",
@@ -717,7 +717,7 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
 name = "drawer"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "clipmark",
  "cropmark",
@@ -743,7 +743,7 @@ dependencies = [
 
 [[package]]
 name = "drawer-shell"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "drawer-win",
  "egui",
@@ -759,7 +759,7 @@ dependencies = [
 
 [[package]]
 name = "drawer-win"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "image",
  "png",
@@ -2996,7 +2996,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "screenmark"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "ab_glyph",
  "drawer-shell",
@@ -3591,7 +3591,7 @@ checksum = "9ce898823d8cd0f028662d2f349694b1af0a5cc9be83f1d213a00d3147445e1e"
 
 [[package]]
 name = "typemark"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "drawer-shell",
  "drawer-win",
