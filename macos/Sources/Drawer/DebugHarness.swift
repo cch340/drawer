@@ -14,6 +14,8 @@ import ImageIO
 ///   Drawer --debug-render  image.png --out result.png   (draws every annotation type)
 ///   Drawer --debug-settings 0-8 [--quit-after 6]   (General, Appearance, Cropmark, Clipmark, Typemark, Tilemark, Screenmark, Shortcuts, About)
 ///                                          (General also takes --transfer export|import|windows|password: that sheet open, over the samples)
+///                                          (About also takes --updates [--update 1.3.0]: its Updates as in a release, with that version waiting)
+///   Drawer --debug-update                  (installs an update with no windows; only in the app scripts/check-updater.sh makes)
 ///   Drawer --debug-transfer-checks         (Export and Import: the file, its password, merging; no UI)
 ///   Any window flag also takes --grab-to out.png: the window (or its sheet) drawn to a file, even with the screen locked.
 ///   Any window flag also takes --theme system|light|dark and --accent magenta|teal|… (see AccentChoice).
@@ -34,7 +36,7 @@ import ImageIO
 ///   Drawer --debug-snippets [--select ";reply"] [--quit-after 6]   (the Snippets window over the example snippets)
 ///   Drawer --debug-form ";reply" [--quit-after 6]   (the fill-in form)
 ///   Drawer --debug-search [--quit-after 6]   (the snippet search)
-///   Drawer --debug-menu [cropmark,tilemark]   (the menu bar menu as text, with those tools on, or all; opens nothing)
+///   Drawer --debug-menu [cropmark,tilemark] [--update 1.3.0]   (the menu bar menu as text, with those tools on, or all; opens nothing)
 ///   Drawer --debug-tilemark-checks         (Tilemark's logic: layouts, cycling, displays, restore; moves nothing)
 ///   Drawer --debug-tilemark-live           (moves a window of its own, in a second process, through Accessibility)
 ///   Drawer --debug-screenmark-checks       (Screenmark's logic: time, sound, motion, drawing, files, GIFs; records nothing)
@@ -93,7 +95,14 @@ enum DebugHarness {
         if flag == "--debug-typemark-checks" {
             exit(TypemarkChecks.run() ? 0 : 1)
         }
+        #if DEBUG
+        if flag == "--debug-update" {
+            UpdaterCheck.run()
+            return true
+        }
+        #endif
         if flag == "--debug-menu" {
+            if let version = argument("--update") { Updater.shared.pretend(available: version) }
             let names = argument(flag).map { $0.split(separator: ",").map(String.init) }
             let tools = names.map { $0.compactMap(DrawerTool.init(rawValue:)) } ?? DrawerTool.allCases
             print(AppDelegate().menuOutline(tools))
@@ -242,6 +251,7 @@ enum DebugHarness {
                 SettingsWindowController.clipmark = sampleClipmark()
                 SettingsWindowController.typemark = sampleTypemark()
                 TransferSection.debugSheet = argument("--transfer")
+                if args.contains("--updates") { Updater.shared.pretend(available: argument("--update")) }
                 let tab = SettingsWindowController.Tab(rawValue: Int(argument("--debug-settings") ?? "") ?? 0) ?? .general
                 SettingsWindowController.shared.show(tab)
             } else {

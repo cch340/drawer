@@ -114,11 +114,13 @@ A recording made with **Zoom and polish afterwards** opens in the editor when it
 
 Needs macOS 14 Sonoma or later. The glass look appears on macOS 26 and later.
 
-1. Download `Drawer-macOS-<version>.dmg` from [Releases](../../releases), open it, and drag **Drawer** to **Applications**. It works on Apple silicon and Intel Macs. To update, quit Drawer first (menu bar icon → Quit Drawer), then drag the new one over and choose Replace. (Up to version 1.2.0 the Mac download was a zip, and up to 1.1.0 it was `Cropmark-<version>.zip` with Cropmark.app. Drawer keeps its settings and permissions; delete Cropmark.app once Drawer runs.)
+1. Download `Drawer-macOS-<version>.dmg` from [Releases](../../releases), open it, and drag **Drawer** to **Applications**. It works on Apple silicon and Intel Macs. (Up to version 1.2.0 the Mac download was a zip, and up to 1.1.0 it was `Cropmark-<version>.zip` with Cropmark.app. Drawer keeps its settings and permissions; delete Cropmark.app once Drawer runs.)
 2. Open Drawer. It isn't notarized by Apple, so macOS blocks it the first time: click **Done**, not Move to Trash. Go to **System Settings → Privacy & Security**, scroll to the message about Drawer, and click **Open Anyway**.
 3. Press **⌃⇧2**. macOS asks for Screen Recording permission: turn on Drawer in **System Settings → Privacy & Security → Screen & System Audio Recording**, then quit Drawer (menu bar icon → Quit Drawer) and open it again.
 
-After an update, macOS may block Drawer once more and ask for its permissions again, because the download isn't signed with an Apple Developer ID. If a permission looks on but doesn't work, remove Drawer from that list with **−** and add it again.
+**Updates.** Drawer can look for a new version once a day (it asks you first), or when you choose **Check for Updates…** in its menu. It downloads and installs one only when you say so, then opens again with your settings and permissions as they were. The switch is in **Settings › About**. The check asks GitHub for the newest version and sends nothing about you.
+
+Version 1.2.0 and earlier can't update themselves: quit Drawer (menu bar icon → Quit Drawer), then install the new one as above and choose Replace. That one time, macOS asks for the permissions again, and may ask to let Drawer use its key in your Keychain (choose **Always Allow**, so Clipmark can read your history). If a permission looks on but doesn't work, remove Drawer from that list with **−** and add it again.
 
 Drawer lives in the menu bar. While an editor or Settings window is open it also shows in the Dock and in ⌘Tab.
 
@@ -268,9 +270,11 @@ The Windows 11 version is written in Rust, in [windows/](windows/README.md). It 
 
 One tag releases both apps. GitHub Actions (`.github/workflows/release.yml`) builds the Mac app on a Mac and the Windows app on Windows, then creates the GitHub Release.
 
-1. Set the same version in `macos/Resources/Info.plist` (`CFBundleShortVersionString`, and bump `CFBundleVersion`), `windows/Cargo.toml` (`[workspace.package] version`), `windows/drawer/assets/drawer.rc` (`FILEVERSION`, `PRODUCTVERSION` and the two version strings) and `integrations/CropmarkPlugin/src/package/metadata/LoupedeckPackage.yaml`.
+1. Set the same version in `macos/Resources/Info.plist` (`CFBundleShortVersionString`, and raise `CFBundleVersion`: Mac copies compare it to find an update), `windows/Cargo.toml` (`[workspace.package] version`), `windows/drawer/assets/drawer.rc` (`FILEVERSION`, `PRODUCTVERSION` and the two version strings) and `integrations/CropmarkPlugin/src/package/metadata/LoupedeckPackage.yaml`.
 2. Commit, then `git tag -a vX.Y.Z -m "Drawer X.Y.Z"` and `git push --follow-tags`.
-3. The workflow refuses to build if a version doesn't match the tag. When it finishes, the release has the Mac installer (`Drawer-macOS-<version>.dmg`), the Windows zip (`Drawer-Windows-<version>.zip`) and `SHA256SUMS.txt`.
+3. The workflow refuses to build if a version doesn't match the tag. When it finishes, the release has the Mac installer (`Drawer-macOS-<version>.dmg`), the list Mac copies read to update (`appcast.xml`), the Windows zip (`Drawer-Windows-<version>.zip`) and `SHA256SUMS.txt`.
 4. The Logi plugin can't be built on GitHub's machines. Build it on a Mac with `macos/scripts/release.sh` and attach the `.lplug4` to the release by hand.
+
+The Mac app is signed with keys that are kept outside the repository: see [docs/modules/updates.md](docs/modules/updates.md) for where they are, how to back them up, and the three secrets the workflow needs in GitHub's `release` environment.
 
 To try the builds without releasing, run the workflow from the **Actions** tab (**Release → Run workflow**). The builds are kept as downloadable files, and no release is made.

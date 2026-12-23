@@ -5,6 +5,8 @@
 #   UNIVERSAL=1       for Apple silicon and Intel Macs (this Mac's kind only otherwise)
 #   OUT_DIR=<folder>  put the app somewhere other than build/
 #   SIGN_IDENTITY=-   ad-hoc signature instead of your Apple Development certificate
+#   SIGN_KEYCHAIN=<file>  the keychain that identity is in (with-signing.sh)
+#   UPDATES=1         the app updates itself from GitHub's releases (release.sh; not for builds of your own)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -22,6 +24,14 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp "$BIN_DIR/$APP_NAME" "$APP/Contents/MacOS/$APP_NAME"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+# A release would replace a build of your own with one signed differently, and its permissions would go.
+[[ -n "${UPDATES:-}" ]] || /usr/libexec/PlistBuddy -c "Delete :SUFeedURL" "$APP/Contents/Info.plist"
+mkdir -p "$APP/Contents/Frameworks"
+ditto "$BIN_DIR/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
+# Only sandboxed apps use these; the headers are for compiling.
+for part in XPCServices Headers PrivateHeaders Modules; do
+    rm -rf "$APP/Contents/Frameworks/Sparkle.framework/$part" "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/$part"
+done
 mkdir -p "$APP/Contents/Resources"
 [[ -f Resources/AppIcon.icns ]] && cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # Sign with a stable identity so macOS keeps the Screen Recording permission
@@ -31,7 +41,13 @@ if [[ -z "${SIGN_IDENTITY:-}" ]]; then
         | grep "Apple Development" | grep -v CSSMERR | head -1 | awk '{print $2}')"
 fi
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
-codesign --force --sign "$SIGN_IDENTITY" "$APP"
+SIGN=(codesign --force --sign "$SIGN_IDENTITY")
+[[ -n "${SIGN_KEYCHAIN:-}" ]] && SIGN+=(--keychain "$SIGN_KEYCHAIN")
+SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
+"${SIGN[@]}" "$SPARKLE/Versions/B/Autoupdate"   # from the inside out
+"${SIGN[@]}" "$SPARKLE/Versions/B/Updater.app"
+"${SIGN[@]}" "$SPARKLE"
+"${SIGN[@]}" "$APP"
 
 echo "Built $APP (signed with: $SIGN_IDENTITY)"
 

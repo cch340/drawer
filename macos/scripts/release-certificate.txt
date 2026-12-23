@@ -1,0 +1,3 @@
+# The certificate releases are signed with (its SHA-1 hash; public). release.sh refuses any other:
+# with another one, macOS would ask everyone for permissions again.
+468673F48047E1AC29BC89D94807335F33A3845D

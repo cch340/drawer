@@ -20,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private var commandItems: [CommandID: NSMenuItem] = [:]
     /// "Permissions Needed…" and the line under it, hidden while nothing is missing.
     private var permissionItems: [NSMenuItem] = []
+    /// "Update to 1.3.0…" and the line under it, hidden until a check finds one.
+    private var updateItems: [NSMenuItem] = []
     private var subscriptions: Set<AnyCancellable> = []
 
     /// Delayed captures (menu only): title, mode, seconds.
@@ -132,6 +134,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 Task { @MainActor in self?.clipmark?.applySettings() }
             }
             .store(in: &subscriptions)
+
+        Updater.shared.start()
     }
 
     /// The menu and shortcuts again, after a tool was switched on or off or a recording started or
@@ -280,6 +284,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let permissions = item("Permissions Needed…", #selector(openPermissions), symbol: "exclamationmark.triangle.fill")
         permissionItems = [permissions, .separator()]
         permissionItems.forEach(menu.addItem)
+        let update = item("", #selector(checkForUpdates), symbol: "arrow.down.circle.fill")
+        updateItems = [update, .separator()]
+        updateItems.forEach(menu.addItem)
         menuNeedsUpdate(menu)
         commandItems = [:]
 
@@ -293,6 +300,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if !tools.isEmpty { menu.addItem(.separator()) }
 
         menu.addItem(item("Settings…", #selector(openSettings), key: ",", symbol: "gearshape"))
+        if Updater.shared.isOn || Updater.isConfigured {
+            menu.addItem(item("Check for Updates…", #selector(checkForUpdates), symbol: "arrow.triangle.2.circlepath"))
+        }
         menu.addItem(item("About Drawer", #selector(openAbout), symbol: "info.circle"))
         let quit = NSMenuItem(title: "Quit Drawer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
@@ -372,6 +382,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func menuNeedsUpdate(_ menu: NSMenu) {
         let missing = Permission.anyMissing
         for item in permissionItems { item.isHidden = !missing }
+        let version = Updater.shared.available
+        updateItems.first?.title = "Update to \(version ?? "")…"
+        for item in updateItems { item.isHidden = version == nil }
+    }
+
+    @objc private func checkForUpdates() {
+        Updater.shared.check()
     }
 
     @objc private func openPermissions() {
@@ -483,6 +500,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             menuItem.state = clipSettings.paused ? .on : .off
             return clipmark != nil
         case #selector(clearHistory): return clipmark != nil
+        case #selector(checkForUpdates): return Updater.shared.canCheck
         case #selector(runCommand(_:)) where menuItem.representedObject as? String == CommandID.pauseSnippets.rawValue:
             menuItem.state = typeSettings.paused ? .on : .off
             return true

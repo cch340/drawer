@@ -16,6 +16,9 @@ permissions:
 jobs:
   mac:
     runs-on: macos-latest
+    # The release keys are secrets of the "release" environment, which only v* tags may use (a rule in
+    # the repository's settings, so a branch can't get round it by changing this file).
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || 'dry-run' }}
     steps:
       - uses: actions/checkout@v4
       - name: Check the version matches the tag
@@ -23,12 +26,46 @@ jobs:
         run: |
           v="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' macos/Resources/Info.plist)"
           [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "Info.plist says $v, tag is $GITHUB_REF_NAME"; exit 1; }
+          # Copies of Drawer compare build numbers: with the same one, nobody would be offered this version.
+          build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' macos/Resources/Info.plist)"
+          last="$(curl -sfL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/appcast.xml" | sed -n 's|.*<sparkle:version>\([0-9]*\)</sparkle:version>.*|\1|p' || true)"
+          [ -z "$last" ] || [ "$build" -gt "$last" ] || { echo "CFBundleVersion is $build, and the last release's was $last: raise it."; exit 1; }
+      # The keys releases are signed with (macos/scripts/make-keys.sh made them; docs/modules/updates.md).
+      - name: Release keys
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          P12: ${{ secrets.DRAWER_SIGNING_P12 }}
+          PASSWORD: ${{ secrets.DRAWER_SIGNING_PASSWORD }}
+          UPDATE_KEY: ${{ secrets.DRAWER_UPDATE_KEY }}
+        run: |
+          [ -n "$P12" ] && [ -n "$PASSWORD" ] && [ -n "$UPDATE_KEY" ] || { echo "The release keys aren't in the "release" environment's secrets."; exit 1; }
+          umask 077
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf %s "$P12" | base64 --decode > "$RUNNER_TEMP/keys/signing.p12"
+          printf %s "$PASSWORD" > "$RUNNER_TEMP/keys/signing-password.txt"
+          printf %s "$UPDATE_KEY" > "$RUNNER_TEMP/keys/update-key.txt"
+      # A dry run never sees the real keys: it signs with new ones, and the app it makes trusts those.
+      - name: Throwaway keys
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          DRAWER_KEYS: ${{ runner.temp }}/keys
+        run: |
+          made="$(macos/scripts/make-keys.sh)"
+          /usr/libexec/PlistBuddy -c "Set :SUPublicEDKey $(echo "$made" | awk '/SUPublicEDKey/ { print $2 }')" macos/Resources/Info.plist
+          echo "$made" | awk '/certificate:/ { print $2 }' > macos/scripts/release-certificate.txt
       - name: Build
+        env:
+          DRAWER_KEYS: ${{ runner.temp }}/keys
         run: macos/scripts/release.sh
+      - name: Remove the keys
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
       - uses: actions/upload-artifact@v4
         with:
           name: mac
-          path: dist/Drawer-macOS-*.dmg
+          path: |
+            dist/Drawer-macOS-*.dmg
+            dist/appcast.xml
 
   windows:
     runs-on: windows-latest

@@ -34,7 +34,7 @@ Drawer's shell: starts the app, makes sure only one copy runs, owns the menu bar
 - Tilemark: every layout, with a small picture of each.
 - Screenmark: Record Area or Window…, Record Full Screen…, or Stop Recording and Pause/Resume Recording while it records (`ScreenmarkController.onChange` rebuilds the menu); Edit a Recording…, Open Recordings Folder.
 
-Below them, always: Settings…, About Drawer, Quit Drawer. `--debug-menu` prints the menu.
+Below them, always: Settings…, Check for Updates… (only in a release), About Drawer, Quit Drawer. **Update to 1.3.0…** is at the top while a version is waiting (see [Updates](updates.md)). `--debug-menu` prints the menu.
 
 ## Quitting
 
