@@ -61,6 +61,13 @@ pub fn message_box(text: &str) {
     }
 }
 
+/// Asks in a plain Windows message box, in front of whatever is there. Which button was chosen.
+pub fn ask(text: &str, buttons: windows::Win32::UI::WindowsAndMessaging::MESSAGEBOX_STYLE) -> windows::Win32::UI::WindowsAndMessaging::MESSAGEBOX_RESULT {
+    use windows::Win32::UI::WindowsAndMessaging::{MB_SETFOREGROUND, MessageBoxW};
+    use windows::core::HSTRING;
+    unsafe { MessageBoxW(None, &HSTRING::from(text), &HSTRING::from("Drawer"), buttons | MB_SETFOREGROUND) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -5,7 +5,7 @@ members = ["crates/*", "tools/*", "drawer"]
 # One version for the whole Drawer suite on Windows. The release workflow checks it
 # against the tag, together with macos/Resources/Info.plist.
 [workspace.package]
-version = "1.2.0"
+version = "1.3.0"
 edition = "2024"
 publish = false
 

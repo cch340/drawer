@@ -23,11 +23,27 @@ pub struct DrawerSettings {
     pub theme: ThemeChoice,
     /// The one accent color for every tool.
     pub accent: AccentChoice,
+    /// Look for a new version once a day. `None`: not asked yet.
+    pub daily_updates: Option<bool>,
+    /// The last daily look, in seconds since 1970.
+    pub last_update_check: u64,
+    /// It has run before: the second start asks about daily looks.
+    pub started_before: bool,
 }
 
 impl Default for DrawerSettings {
     fn default() -> Self {
-        DrawerSettings { cropmark: true, clipmark: true, typemark: true, screenmark: true, theme: ThemeChoice::System, accent: AccentChoice::Magenta }
+        DrawerSettings {
+            cropmark: true,
+            clipmark: true,
+            typemark: true,
+            screenmark: true,
+            theme: ThemeChoice::System,
+            accent: AccentChoice::Magenta,
+            daily_updates: None,
+            last_update_check: 0,
+            started_before: false,
+        }
     }
 }
 
@@ -163,6 +179,7 @@ mod tests {
         std::fs::write(&path, r#"{ "cropmark": false }"#).unwrap();
         let old = DrawerSettings::load(&path);
         assert_eq!((old.theme, old.accent), (ThemeChoice::System, AccentChoice::Magenta), "files from before Appearance");
+        assert_eq!(old.daily_updates, None, "nobody has been asked yet");
         std::fs::write(&path, "{ nope").unwrap();
         assert_eq!(DrawerSettings::load(&path), DrawerSettings::default());
         assert!(path.with_extension("json.bad").exists());

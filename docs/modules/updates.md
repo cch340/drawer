@@ -1,8 +1,10 @@
-# Updates (Mac)
+# Updates
 
-**Files:** `Updater.swift`, `Clipmark/HistoryKey.swift`, `UpdaterCheck.swift` (debug builds), the `SU…` keys in `Resources/Info.plist`, and in `scripts/`: `make-keys.sh`, `with-signing.sh`, `make-appcast.sh`, `check-signature.swift`, `release-certificate.txt`, `check-updater.sh`. Paths are relative to `macos/`.
+Both apps find a new version on GitHub and install it when the person says so. They share the update key and little else: this page is the Mac's way, then [Windows'](#windows).
 
-Drawer finds a new version on GitHub, and installs it when the person says so. [Sparkle](https://sparkle-project.org) does the work.
+**Files (Mac):** `Updater.swift`, `Clipmark/HistoryKey.swift`, `UpdaterCheck.swift` (debug builds), the `SU…` keys in `Resources/Info.plist`, and in `scripts/`: `make-keys.sh`, `with-signing.sh`, `make-appcast.sh`, `check-signature.swift`, `release-certificate.txt`, `check-updater.sh`. Paths are relative to `macos/`.
+
+On the Mac, [Sparkle](https://sparkle-project.org) does the work.
 
 ## How it goes
 
@@ -21,7 +23,7 @@ Drawer finds a new version on GitHub, and installs it when the person says so. [
 | File | What it does | If it's lost |
 |---|---|---|
 | `signing.p12`, `signing-password.txt` | Our own certificate, valid for 25 years. It signs every release, so macOS takes an update for the same app and keeps its permissions | Make another and change `release-certificate.txt`. Updates still install; everyone grants permissions again, once |
-| `update-key.txt` | Signs the list and the download. Its public half is `SUPublicEDKey`; Drawer refuses anything signed with another key | Existing copies can't update themselves. Everyone downloads the next version by hand |
+| `update-key.txt` | Signs the list and the download, and Windows' list. Its public half is `SUPublicEDKey`, and `KEY` in `windows/drawer/src/updates.rs`; Drawer refuses anything signed with another key | Existing copies can't update themselves. Everyone downloads the next version by hand |
 
 **Back up the whole folder** somewhere that outlives the Mac, such as a password manager. To release from another Mac, copy it there. Anyone who has the update key and can also publish to the repository's releases can send people a false update.
 
@@ -56,3 +58,32 @@ The key is on the disk, unencrypted, for the seconds the update takes. A program
 `--debug-settings 8 --updates [--update 1.3.0]` shows the Updates section, and `--debug-menu --update 1.3.0` the menu item.
 
 It can't check that macOS really keeps Screen Recording after an update, only that the new app meets the old one's signature rule, which is what macOS compares.
+
+## Windows
+
+**Files:** `drawer/src/updates.rs` (finding and fetching), `drawer/src/install.rs` (putting it in place), `drawer/src/sandbox.rs` (debug builds), `crates/win/src/http.rs`, `installer/drawer.iss`, and in `scripts/`: `release.ps1`, `make-update-list.sh`, `check-installer.ps1`. Paths are relative to `windows/`.
+
+### How it goes
+
+1. Drawer asks, on the second start, whether to look once a day. The answer is the switch in Settings › About, and isn't in a `.drawer` file.
+2. A check reads `windows-update.json`, attached to the latest GitHub release: the version, the address of the zip, and the size and SHA-256 of the `Drawer.exe` in it, with a signature over all of that. It compares versions (`1.3.0`), so there's no build number to raise.
+3. A daily check never opens a window. It adds **Update to 1.3.0…** at the top of the tray menu and shows one toast.
+4. On Update, Drawer downloads the zip, takes `Drawer.exe` out and checks it against the list. The new exe replaces the old one, which is renamed aside because it's still running, and starts with `--after <pid>`; the old one quits (a running recording is saved first), and the new one deletes what was set aside.
+
+It downloads the exe, not Setup: the same steps then serve both places Drawer can be. Setup is for the first install, and for moving from a version that can't update itself.
+
+**In Program Files**, step 4 needs an administrator. The download is in the person's own folder, where any program of theirs could swap it after the check. So the administrator's copy (`--install-update`) first copies it to `C:\Program Files\Drawer`, where only administrators can write, checks the signature and the exe again there, and only then runs it, with `--set-up-access`: the new version marks, signs and installs itself as Turn On… does. Keep that order.
+
+Only a release looks for updates: `release.ps1` builds with `DRAWER_UPDATES=1`. A copy built from source would be replaced by an older one.
+
+### The list
+
+`{"signature": "…", "update": "…"}`: `update` is JSON as text, and the signature is over `drawer-windows-update\n` followed by exactly those characters. The first line keeps anything else signed with the key from passing for a list. The workflow's `windows-update` job signs it on a machine of its own, so the key is never on the one that builds. It uses `DRAWER_UPDATE_KEY` for a tag (and stops if that isn't the key Drawer trusts), or a throwaway key in a dry run.
+
+Someone who can change what GitHub serves, but hasn't the key, can only hold an update back by serving an older list: it can't make Drawer go back a version.
+
+### Checking
+
+`scripts/check-installer.ps1` (two minutes) installs a debug build with Setup, updates it from a local server, moves it to a stand-in for Program Files, updates and uninstalls it there, and refuses a list signed with other keys and an older version. It all happens in a sandbox: `DRAWER_SANDBOX=<folder>` gives a debug build its own folders, registry keys and names, and only a hidden window, so it runs beside the Drawer you use without touching it. Without that variable, `--quit`, `--uninstall` and `--forget` act on the real one.
+
+It can't check Windows' administrator prompt, the certificate, or SmartScreen: those are in `windows/README.md`'s checklist. `--debug-settings 7 --update 1.3.0 [--update-state …]` shows the Updates section.

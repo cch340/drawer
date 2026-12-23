@@ -183,12 +183,13 @@ cargo test --workspace --lib                            # unit tests
 cargo clippy --workspace --all-targets -- -D warnings   # lint
 cargo build --release -p drawer                         # target/release/Drawer.exe
 scripts/build.ps1 [-Run]                    # release build, install to C:\Program Files\Drawer as an accessibility app (uiAccess; Windows asks once)
-scripts/release.ps1                         # ..\dist\Drawer-Windows-<version>.zip + SHA256SUMS-Windows.txt
+scripts/release.ps1                         # ..\dist\Drawer-Setup-<version>.exe + Drawer-Windows-<version>.zip + SHA256SUMS-Windows.txt
+scripts/check-installer.ps1                 # installs, updates, moves and uninstalls a debug build in a sandbox (2 min; no prompts, doesn't touch the real Drawer)
 cargo run -p drawer --example make_icon     # redraw drawer/assets/drawer.ico and app-icon-256.png (drawn in drawer/src/icon.rs)
 ```
 
 `Drawer.exe --debug-…` is the harness for everything:
-- `--debug-settings 0-7 [--grab-to out.png] [--theme dark] [--accent teal] [--lose-gpu-after S] [--transfer export|import --file f.drawer]`: the Settings window over sample tools (`--transfer`: General's Export or Import panel).
+- `--debug-settings 0-7 [--grab-to out.png] [--theme dark] [--accent teal] [--lose-gpu-after S] [--transfer export|import --file f.drawer] [--update 1.3.0 --update-state downloading]`: the Settings window over sample tools (`--transfer`: General's Export or Import panel; `7 --update`: About with its Updates).
 - `--debug-popup`, `--debug-read`: Clipmark's.
 - `--debug-snippets`, `--debug-expand "typed text"`, `--debug-form ;reply`, `--debug-search`: Typemark's (none watches the keyboard or types).
 - `--debug-screenmark …`, `--debug-record-check`, `--debug-export`, `--debug-video`: Screenmark's (they record only a window Drawer draws, but the computer's sound too: delete the files after). `--debug-record` records the real screen: not unattended.
@@ -197,6 +198,7 @@ cargo run -p drawer --example make_icon     # redraw drawer/assets/drawer.ico an
 Harness rules:
 - Flags use debug settings files or sample data, so don't touch the real `%APPDATA%` settings or the clipboard while testing.
 - Windows are hidden from captures, so add `--show-in-captures` when grabbing one.
+- Never run `Drawer-Setup-*.exe`, or `Drawer.exe` with `--quit`, `--uninstall`, `--forget`, `--remove-installed`, `--install-update` or `--set-up-access`, without `DRAWER_SANDBOX` set (debug builds only): they act on the user's own Drawer.
 - Never run the real app, or the ignored `clipboard_round_trip` test, in an unattended session: they change or record the user's clipboard, and Typemark's keyboard hook types into whatever app has the focus. Turning on Win+V, or "Restart File Explorer", changes the user's Explorer settings and closes their Explorer windows.
 
-Releases are built by GitHub Actions (`.github/workflows/release.yml`) when a `v*` tag is pushed: Mac on macos-latest, Windows on windows-latest, one release with both. Keep the version in `macos/Resources/Info.plist` and `windows/Cargo.toml` in step; the workflow checks both against the tag.
+Releases are built by GitHub Actions (`.github/workflows/release.yml`) when a `v*` tag is pushed: Mac on macos-latest, Windows on windows-latest, one release with both. A job of its own signs `windows-update.json`, the list Windows copies read to update. Read `docs/modules/updates.md` before changing `updates.rs`, `install.rs`, `installer/drawer.iss` or the release files. Keep the version in `macos/Resources/Info.plist` and `windows/Cargo.toml` in step; the workflow checks both against the tag.

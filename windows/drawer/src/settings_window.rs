@@ -833,7 +833,64 @@ impl SettingsWindow {
         setting_row(ui, None, title, description, |ui| shortcut_keys(ui, display.as_deref(), recording, warn).clicked())
     }
 
-    fn about(&mut self, ui: &mut Ui) {
+    /// Settings › About: what's known about new versions, and the daily look.
+    fn updates(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
+        use crate::updates::State;
+        let updates = &app.tools.updates;
+        if !updates.on {
+            note(ui, "This copy was built from source, so it doesn't update itself.");
+            return;
+        }
+        let version = updates.available.as_ref().map(|o| o.update.version.clone());
+        let title = match (&updates.state, &version) {
+            (State::Checking, _) => "Looking for a new version…".to_string(),
+            (State::Downloading(p), Some(v)) => format!("Downloading Drawer {v}… {:.0}%", p * 100.0),
+            (State::Installing, Some(v)) => format!("Installing Drawer {v}…"),
+            (_, Some(v)) => format!("Drawer {v} is available"),
+            (State::Newest, None) => "You have the newest version".to_string(),
+            _ => "Updates".to_string(),
+        };
+        let asks = if updates.asks { " Windows asks for an administrator's approval." } else { "" };
+        let description = version.as_ref().map(|_| format!("Drawer closes and opens again. A recording that's running is saved first.{asks}"));
+        let (busy, failed) = (updates.busy(), if let State::Failed(why) = &updates.state { Some(why.clone()) } else { None });
+        let page = updates.available.as_ref().map(|o| o.page());
+        section(ui, "Updates");
+        card(ui, |ui| {
+            let glyph = if version.is_some() { glyph::DOWNLOAD } else { glyph::SYNC };
+            setting_row(ui, Some(glyph), &title, description.as_deref(), |ui| {
+                if busy {
+                    return;
+                }
+                // From the right.
+                match &page {
+                    Some(page) => {
+                        if accent_button(ui, None, "Update").clicked() {
+                            app.events.push(ShellEvent::InstallUpdate);
+                        }
+                        if button(ui, None, "What's New").clicked() {
+                            let _ = drawer_win::access::start(std::path::Path::new(page), "");
+                        }
+                    }
+                    None => {
+                        if button(ui, None, "Check Now").clicked() {
+                            app.events.push(ShellEvent::CheckForUpdates);
+                        }
+                    }
+                }
+            });
+            divider(ui);
+            let mut daily = app.tools.settings.daily_updates == Some(true);
+            let changed = setting_row(ui, Some(glyph::HISTORY), "Look for a new version once a day", Some("Asks GitHub for the newest version and sends nothing about you"), |ui| switch(ui, &mut daily, accent()));
+            if changed {
+                app.tools.settings.daily_updates = Some(daily);
+            }
+        });
+        if let Some(why) = failed {
+            ui.label(RichText::new(why).size(12.0).color(palette(ui).warning));
+        }
+    }
+
+    fn about(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
         page_title(ui, "About");
         let ppp = ui.ctx().pixels_per_point();
         let size_px = (80.0 * ppp).round() as u32;
@@ -857,6 +914,7 @@ impl SettingsWindow {
             });
             ui.add_space(12.0);
         });
+        self.updates(ui, app);
         card(ui, |ui| {
             setting_row(ui, Some(glyph::CROP), "Cropmark", Some("Screenshots and markup"), |_| {});
             divider(ui);
@@ -892,7 +950,7 @@ impl UiWindow<DrawerUi> for SettingsWindow {
                     Page::Typemark => self.snippets(ui, app),
                     Page::Screenmark => self.recordings(ui, app),
                     Page::Shortcuts => self.shortcuts(ui, app),
-                    Page::About => self.about(ui),
+                    Page::About => self.about(ui, app),
                 }
                 ui.add_space(24.0);
             });

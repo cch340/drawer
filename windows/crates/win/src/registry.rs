@@ -3,7 +3,7 @@
 //! (normally [`SOFTWARE`]) so tests can work under a throwaway key.
 
 use std::path::Path;
-use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_DWORD, REG_SZ, REG_VALUE_TYPE, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::core::HSTRING;
 
 /// The usual root for the `_in` functions: `HKCU\Software`.
@@ -84,17 +84,55 @@ pub fn read_string(subkey: &str, name: Option<&str>) -> Option<String> {
 
 /// Writes a string value under `HKCU\<subkey>`, making the key if needed.
 pub fn write_string(subkey: &str, name: Option<&str>, value: &str) -> std::io::Result<()> {
-    use windows::Win32::System::Registry::{
-        HKEY, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey, RegCreateKeyExW, RegSetValueExW,
-    };
+    write(Hive::User, subkey, name, REG_SZ, &text(value))
+}
+
+/// Whose part of the registry: this person's, or the whole PC's (which needs an administrator).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Hive {
+    User,
+    Machine,
+}
+
+impl Hive {
+    fn key(self) -> HKEY {
+        match self {
+            Hive::User => HKEY_CURRENT_USER,
+            Hive::Machine => HKEY_LOCAL_MACHINE,
+        }
+    }
+}
+
+pub fn write_string_at(hive: Hive, subkey: &str, name: &str, value: &str) -> std::io::Result<()> {
+    write(hive, subkey, Some(name), REG_SZ, &text(value))
+}
+
+pub fn write_dword_at(hive: Hive, subkey: &str, name: &str, value: u32) -> std::io::Result<()> {
+    write(hive, subkey, Some(name), REG_DWORD, &value.to_le_bytes())
+}
+
+/// Deletes one key and its values; one that isn't there is fine. Windows refuses this for a key
+/// with others inside it, so it can never take a whole branch along.
+pub fn delete_leaf_key(hive: Hive, subkey: &str) -> std::io::Result<()> {
+    use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND};
+    use windows::Win32::System::Registry::RegDeleteKeyW;
+    let status = unsafe { RegDeleteKeyW(hive.key(), &HSTRING::from(subkey)) };
+    if status.is_ok() || status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND { Ok(()) } else { Err(std::io::Error::other(windows::core::Error::from(status.to_hresult()))) }
+}
+
+fn text(value: &str) -> Vec<u8> {
+    value.encode_utf16().chain(std::iter::once(0)).flat_map(|u| u.to_le_bytes()).collect()
+}
+
+fn write(hive: Hive, subkey: &str, name: Option<&str>, kind: REG_VALUE_TYPE, data: &[u8]) -> std::io::Result<()> {
+    use windows::Win32::System::Registry::{KEY_WRITE, REG_OPTION_NON_VOLATILE, RegCloseKey, RegCreateKeyExW, RegSetValueExW};
     let mut key = HKEY::default();
     unsafe {
-        RegCreateKeyExW(HKEY_CURRENT_USER, &HSTRING::from(subkey), None, None, REG_OPTION_NON_VOLATILE, KEY_WRITE, None, &mut key, None)
+        RegCreateKeyExW(hive.key(), &HSTRING::from(subkey), None, None, REG_OPTION_NON_VOLATILE, KEY_WRITE, None, &mut key, None)
             .ok()
             .map_err(std::io::Error::other)?;
-        let data: Vec<u8> = value.encode_utf16().chain(std::iter::once(0)).flat_map(|u| u.to_le_bytes()).collect();
         let name = HSTRING::from(name.unwrap_or(""));
-        let result = RegSetValueExW(key, &name, None, REG_SZ, Some(&data)).ok().map_err(std::io::Error::other);
+        let result = RegSetValueExW(key, &name, None, kind, Some(data)).ok().map_err(std::io::Error::other);
         let _ = RegCloseKey(key);
         result
     }
@@ -119,6 +157,22 @@ mod tests {
         unsafe {
             let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(TEST_ROOT));
         }
+    }
+
+    #[test]
+    fn one_key_is_deleted_but_never_what_is_inside_it() {
+        // Keys of this test's own, made here.
+        let outer = format!(r"Software\DrawerWinTest.Leaf{}", std::process::id());
+        let inner = format!(r"{outer}\Inner");
+        write_string_at(Hive::User, &inner, "Name", "x").unwrap();
+        write_dword_at(Hive::User, &outer, "Size", 7).unwrap();
+        assert_eq!((read_string(&inner, Some("Name")).as_deref(), read_dword(&outer, "Size")), (Some("x"), Some(7)));
+        assert!(delete_leaf_key(Hive::User, &outer).is_err(), "it has a key inside");
+        assert!(read_string(&inner, Some("Name")).is_some());
+        delete_leaf_key(Hive::User, &inner).unwrap();
+        delete_leaf_key(Hive::User, &outer).unwrap();
+        assert_eq!(read_dword(&outer, "Size"), None);
+        delete_leaf_key(Hive::User, &outer).expect("one that isn't there is fine");
     }
 
     #[test]

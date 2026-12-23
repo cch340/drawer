@@ -132,6 +132,7 @@ impl App {
         let window_proxy = proxy.clone();
         let message_window = instance::create_message_window(WINDOW_CLASS, "Clipmark", move |message| {
             let _ = window_proxy.send_event(match message {
+                ShellMessage::Quit => return,
                 ShellMessage::HotKey(id) => ClipEvent::HotKey(id),
                 ShellMessage::Link(_) | ShellMessage::AlreadyRunning => ClipEvent::AlreadyRunning,
                 ShellMessage::ThemeChanged => ClipEvent::ThemeChanged,

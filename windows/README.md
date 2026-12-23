@@ -9,7 +9,15 @@ One tray app for Windows 11 that runs Drawer's tools:
 
 There's one tray icon, one Settings window and one sign-in entry for all of them, and any tool can be switched off.
 
-It's built for use at this PC, not for distribution: the release zip is unsigned, and the install below signs Drawer with a certificate made on that PC.
+## Install
+
+`Drawer-Setup-<version>.exe`, from the [releases](https://github.com/cch340/drawer/releases), installs Drawer in `%LOCALAPPDATA%\Programs\Drawer` for the person who runs it, without an administrator, and adds it to Start and to Windows' installed apps. It isn't signed, so SmartScreen may warn. It quits a running Drawer first, which saves a recording in progress.
+
+- **One copy only.** Turn On… (below) moves Drawer to `C:\Program Files\Drawer` and removes the copy Setup installed. Run on a PC where Drawer is in Program Files, Setup updates that copy instead, and Windows asks for an administrator.
+- **Updates.** A release looks for new versions once a day if you let it, or with Check for Updates…, and installs one when you say so. A copy you build yourself doesn't. See [docs/modules/updates.md](../docs/modules/updates.md).
+- **Uninstalling** (Windows' Settings › Apps › Installed apps) takes back Open at login, `cropmark://` links and Win+V, and from Program Files also the certificate Drawer was signed with. It asks whether to delete settings, snippets and the clipboard history too. Screenshots and recordings always stay.
+
+Setup is made with [Inno Setup](https://jrsoftware.org/isinfo.php) from `installer\drawer.iss`. `scripts\get-inno.ps1` fetches a fixed version of it into `target\tools`, checks its SHA-256, and installs nothing on the PC.
 
 ## Build and install
 
@@ -56,7 +64,8 @@ Drawer.exe --version
 | `tools\screenmark\` | Screenmark, as a library Drawer runs. See [tools/screenmark/README.md](tools/screenmark/README.md) |
 | `crates\win\` | `drawer-win`: Win32 helpers with no UI framework. Single instance and the message window, global shortcuts and the shortcut type, Windows' own Win+letter shortcuts (`winkeys`), registry (theme, link scheme, sign-in), the clipboard (writing, reading, change listener, private-content check), focus and typed shortcuts, watching what's typed and typing text (`typing`, for Typemark), whether the focus is a password field (`focus`), file drag-out, keeping windows out of captures, grabbing a tool's own window for harnesses, a scheduler |
 | `crates\shell\` | `drawer-shell`: the egui window host (one wgpu device shared by every tool's windows, rebuilt after a GPU reset), the Windows 11 look: design tokens (`style`: light and dark palettes) and widgets (cards, setting rows, switches, chips, keycaps, sidebar items), one theme and accent for every tool (set from Drawer's Settings), dark title bars and rounded popup corners, Settings widgets and the shortcut recorder, `Proxy` (how a tool's events reach Drawer's loop), `ToolRequest` (what a tool asks of Drawer), `PixelRect` |
-| `scripts\` | `build.ps1 [-Run]` (build and install), `release.ps1` (the release zip) |
+| `installer\` | `drawer.iss`, which makes `Drawer-Setup-<version>.exe` |
+| `scripts\` | `build.ps1 [-Run]` (build and install), `release.ps1` (the installer and the zip of a release), `get-inno.ps1` (fetches Inno Setup), `make-update-list.sh` (signs `windows-update.json`; the release workflow runs it), `check-installer.ps1` (installs, updates, moves and uninstalls a debug build in a sandbox, beside the Drawer you use) |
 
 ## The tray menu
 
@@ -66,7 +75,9 @@ Left- or right-click the drawer icon. Each tool that's on has a submenu, then co
 - **Clipmark** ▸ Show Clipboard History, Pause Clipboard History, Clear Clipboard History (keeps pins)
 - **Typemark** ▸ Edit Snippets…, Pause Snippets
 - **Screenmark** ▸ Record Area…, Record Full Screen… (Stop and Pause while recording), Edit a Recording…, Open Recordings Folder
-- Settings…, About Drawer, Quit Drawer
+- Settings…, Check for Updates… (in a release), About Drawer, Quit Drawer
+
+When a new version was found, **Update to 1.3.0…** is at the top.
 
 A tool that's switched off has no submenu. Every line has the icon Settings' sidebar gives it (a power sign for Quit), drawn in the menu's text color at the screen's scale (`drawer\src\menu_icons.rs`).
 
@@ -134,13 +145,13 @@ Each tool keeps its own file: `%APPDATA%\Drawer\settings.json` (which tools are 
 - **Typemark:** expand snippets (off pauses them), Edit snippets…, search snippets (with its shortcut), suggest snippets (off by default; sentences typed again and again, kept in memory only), when a snippet expands (after a space, Enter or punctuation, the default; or right away), and the apps where nothing expands (password managers by default).
 - **Screenmark:** what to record (computer sound, microphone, camera, pointer), what to show whoever watches (rings around clicks, shortcuts you press, off by default), zoom and polish afterwards, frames per second, countdown, and the save folder (default `Videos\Screen Recordings`).
 - **Shortcuts:** record your own, for every tool (Typemark's pause and search; none by default). A combination given to one row is taken from any other row, in either tool. A row shows a warning if another app or Windows already owns the combination, or if it's Print Screen while Windows' own Print Screen capture is on.
-- **About:** icon, name, version.
+- **About:** icon, name, version. In a release, Updates: check now, update, and whether to look once a day.
 
 ## Debug flags
 
 `Drawer.exe --debug-…` opens single parts of the app for testing. They use debug settings files or sample data, so your real settings and history stay untouched, and never register links, shortcuts or the login item. Always add `--quit-after N` so it closes itself.
 
-- `--debug-settings 0-7 [--grab-to out.png] [--theme light|dark] [--accent teal]`: the Settings window on General, Appearance, Cropmark, Clipmark, Typemark, Screenmark, Shortcuts or About, over default settings and a sample history. `--transfer export`, or `--transfer import --file f.drawer`, opens General's Export or Import panel (an import there changes only the samples). With `--lose-gpu-after S` it also checks that Settings shares the tools' graphics device (`GPU generation 0`) and recovers after a loss.
+- `--debug-settings 0-7 [--grab-to out.png] [--theme light|dark] [--accent teal]`: the Settings window on General, Appearance, Cropmark, Clipmark, Typemark, Screenmark, Shortcuts or About, over default settings and a sample history. `--transfer export`, or `--transfer import --file f.drawer`, opens General's Export or Import panel (an import there changes only the samples). `7 --update 1.3.0 [--update-state checking|downloading|installing|failed]`, or `7 --update-state newest|idle`, shows About with its Updates as in a release. With `--lose-gpu-after S` it also checks that Settings shares the tools' graphics device (`GPU generation 0`) and recovers after a loss.
 - Clipmark's: `--debug-popup`, `--debug-read` (see [tools/clipmark/README.md](tools/clipmark/README.md)).
 - Typemark's: `--debug-snippets`, `--debug-expand "typed text"`, `--debug-form ;reply`, `--debug-search` (see [tools/typemark/README.md](tools/typemark/README.md)). None watches the keyboard or types anywhere.
 - Screenmark's: `--debug-screenmark …`, `--debug-record-check`, `--debug-record`, `--debug-export`, `--debug-video` (see [tools/screenmark/README.md](tools/screenmark/README.md)). They record only a window Drawer draws, except `--debug-record`, which records the area it's given.
@@ -159,13 +170,18 @@ The window-opening flags print `WINDOW x,y,w,h "title"` lines.
 - **Full page capture** selects an area the same way, then scrolls it for you with the mouse wheel: to the top first, then down to the end (the pointer moves over the area while it runs, so leave the mouse alone; Done or Esc stops early). It works in any app that scrolls with the wheel, not only browsers, but unlike Edge's own full-page screenshot it sees the page as it's shown, so a header that stays at the top of the page can repeat in the picture.
 - Scrolling capture works scrolling down only. Fixed footers and lists of identical rows can confuse it.
 - Only QR codes are read, not other barcodes.
-- No installer, no auto-update. The release zip isn't signed; the copy installed from Settings › Permissions is signed only for that PC.
+- The installer and the zip aren't signed, so SmartScreen may warn. The copy in Program Files is signed only for that PC.
 
 ## First-run checklist
 
 Not yet checked on the installed copy, because it needs a person at the keyboard. Run `windows\scripts\build.ps1 -Run`, then:
 
 - [ ] Settings › General › Permissions › Turn On…: Windows asks once, Drawer restarts from `C:\Program Files\Drawer`, the row says Allowed, Drawer is in Start search, and Open at login (if on) points at the new copy. Then with Task Manager in front: Print Screen captures, a Typemark abbreviation expands in its search box, and Clipmark pastes there. Dragging a capture out of the editor into Telegram works (not WhatsApp: known).
+- [ ] The real `Drawer-Setup-<version>.exe`, on a PC or account without Drawer: what SmartScreen says, no administrator prompt, Drawer in Start and in Installed apps, and it opens from the last page.
+- [ ] Turn On… from that copy: the one in `%LOCALAPPDATA%\Programs\Drawer` and its entry in Installed apps are gone, and one for Program Files is there.
+- [ ] Setup again with Drawer in Program Files: Windows asks for an administrator, and Drawer still works over Task Manager afterwards.
+- [ ] Uninstall from Installed apps, from each place, keeping the data and deleting it. From Program Files, `certlm.msc` has no `Drawer (signed on this PC)` left under Trusted Root or Trusted Publishers.
+- [ ] Once there's a release after the first one that has this: Update, from each place. Settings, history and Open at login stay.
 - [ ] One drawer icon appears in the tray (the old Cropmark icon is gone) and suits the taskbar theme (flip Windows light or dark mode to see it redraw).
 - [ ] Your Cropmark settings carried over (Settings › Cropmark and Shortcuts show what you had).
 - [ ] If Cropmark started at sign-in before, Settings › General › Open at login is on, and `HKCU\...\Run` has `Drawer` and no `Cropmark`.
@@ -189,7 +205,7 @@ Not yet checked on the installed copy, because it needs a person at the keyboard
 - [ ] Typing Chinese (Microsoft Pinyin) into a text annotation.
 - [ ] Split Rows on an Excel sheet and on a web table: the cut lines land between rows (move, add and remove a few), Repeat header puts the titles on each row, Send to Clipmark says how many rows it sent. Split a second page **Into** the same collection with the first row left out: the rows follow on in order. Paste a row into Telegram: it arrives as a photo.
 - [ ] Split Rows on a small-print web table with shortened hashes, and on an Excel sheet at 100%: searching the start of a hash or any cell's text in Clipmark finds its row.
-- [ ] Explorer shows the drawer icon on `Drawer.exe`, and Properties › Details shows the version from `drawer\assets\drawer.rc` (for example 1.2.0.0).
+- [ ] Explorer shows the drawer icon on `Drawer.exe`, and Properties › Details shows the version from `drawer\assets\drawer.rc` (for example 1.3.0.0).
 - [ ] The clipboard history's own checklist in [tools/clipmark/README.md](tools/clipmark/README.md).
 - [ ] Typemark's own checklist in [tools/typemark/README.md](tools/typemark/README.md).
 - [ ] Screenmark's own checklist in [tools/screenmark/README.md](tools/screenmark/README.md).

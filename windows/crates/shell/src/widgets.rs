@@ -345,6 +345,8 @@ pub mod glyph {
     pub const POINTER: char = '\u{E8B0}';
     pub const TIMER: char = '\u{E916}';
     pub const CAMERA: char = '\u{E960}';
+    pub const SYNC: char = '\u{E895}';
+    pub const DOWNLOAD: char = '\u{E896}';
 }
 
 #[cfg(test)]

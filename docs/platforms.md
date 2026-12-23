@@ -16,8 +16,6 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 - **Mac: letters that can't be in a hash.** `TextRecognizer.zerosInNumbers` turns O into 0 in a `0x` word, but not l or I into 1, g or q into 9, s into 5, or z into 2, as Windows now does (`digits_in_numbers`). It gives up on the whole word when it meets one.
 - **Mac: check small text** in Split Rows and Copy Text: a web table at normal zoom, and one spreadsheet row under 40 px high. Windows' engine misread the first and found nothing in the second. Vision is a different engine, so it may do neither.
 - **Mac: one frame from a pause.** Found by reading the code, not seen yet. `ScreenRecorder.tick` repeats a still screen's picture for a moment 0.1 s ago, but uses `latest`. If the screen was still for a while and changes within 0.1 s after Pause, that frame shows the change. `close` already uses `recorded` while paused; `tick` should too.
-- **Windows: updating itself.** The Mac does (`docs/modules/updates.md`). Windows needs its own updater, the same rule that only updates signed with our key are accepted, and the administrator prompt for copies in `C:\Program Files\Drawer`.
-
 - **Mac: snippets kept without an abbreviation** (Windows has them): no warning on one, a Copy button in the list and by the text (through the form when it has blanks), and brought in by Import. Until then the Mac's Import leaves them out of a `.drawer` file or `snippets.json` from Windows (`SnippetLibrary.Problem.empty` and `add` in `SnippetImport.swift` treat an empty abbreviation as a mistake). Its search finds them already.
 
 Ideas for new tools are in [backlog.md](backlog.md).
@@ -38,8 +36,10 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | Export and import settings, snippets and clips (`.drawer` file) | Yes | Yes | Same file, either way between them. Shortcuts, app lists and the save folder stay on their own system |
 | Permissions list in Settings | Yes | Yes | Mac: Screen Recording and Accessibility, each turned on in System Settings (macOS asks for the microphone and camera when Screenmark first uses them). Windows: one, "Work over administrator apps" (Task Manager and other apps run as administrator), which installs Drawer in Program Files as an accessibility app (`uiAccess`) |
 | "Permissions Needed…" in the menu | Yes | No | By design: nothing on Windows stops working without the permission |
-| Updates itself | Yes | No | Mac: from a release; a copy built from source doesn't |
-| In the Start menu | Yes (Applications) | Yes | Windows: once installed from Settings › Permissions or with `build.ps1` |
+| Updates itself | Yes | Yes | From a release; a copy built from source doesn't. Only updates signed with our key are accepted. Windows: asks for an administrator when Drawer is in Program Files |
+| Installer | Yes (`.dmg`) | Yes (`Drawer-Setup.exe`) | Neither is known to Apple or Microsoft, so both systems warn the first time. Windows also has a zip |
+| Uninstaller | No | Yes | By design: on the Mac, drag Drawer to the Trash. Windows: from Installed apps; asks whether to delete settings and history |
+| In the Start menu | Yes (Applications) | Yes | Windows: once installed |
 | `cropmark://` links | Yes | Yes | Same |
 | Logi Options+ plugin | Yes | Not checked | One plugin for both, built and released from the Mac |
 
@@ -106,11 +106,13 @@ Newest first. One line per feature or fix: what changed for the person using it,
 |---|---|---|---|
 | 2026-12-23 | Windows | Typemark: a snippet doesn't need an abbreviation. One without is kept in the Snippets window, with a Copy button (every snippet has one), and the search finds it. Imports bring them in | Mac: still to do |
 | 2026-12-23 | Windows | Emoji show in color in Drawer's windows (snippets, clips, the search) instead of as boxes. Not in Cropmark's text annotations, which still can't draw them | Mac: not needed, macOS draws them |
+| 2026-12-23 | Windows | Drawer updates itself: Check for Updates… in the tray menu, a daily check (it asks first) that adds a menu item, and one click to install. Only updates signed with our key are accepted | The Mac had it first |
+| 2026-12-23 | Windows | The download is an installer, `Drawer-Setup-<version>.exe`: no administrator needed, adds Drawer to Start, and uninstalls from Installed apps. The copy in Program Files can be uninstalled from there too. The zip is still there | The Mac has a `.dmg` |
 | 2026-12-23 | Windows | Importing a `.drawer` file never switches on Screenmark's microphone, camera or showing shortcuts, and says so | The Mac had it first |
 | 2026-12-23 | Windows | Screenmark: on a busy PC, the last frames before a pause or the end could show what came on the screen after it. They no longer do | Mac: a smaller version of it is still to do |
 | 2026-12-23 | Mac | Clipmark: an update no longer has macOS ask for the login password to read the history. The old version passes its key to the new one. Moving from 1.2.0 or earlier still asks once | Windows: not needed (DPAPI goes by the account, not the app) |
-| 2026-12-23 | Mac | Drawer updates itself: Check for Updates… in the menu, a daily check that adds a menu item, and one click to install. Permissions stay as they were. Only updates signed with our key are accepted | Windows: still to do |
-| 2026-12-23 | Mac | The download is an installer (`.dmg`): open it and drag Drawer to Applications. It works on Intel Macs too. macOS still blocks the first launch until Open Anyway, as before | Windows: still a zip; Turn On… under Permissions installs it |
+| 2026-12-23 | Mac | Drawer updates itself: Check for Updates… in the menu, a daily check that adds a menu item, and one click to install. Permissions stay as they were. Only updates signed with our key are accepted | Done on Windows (above) |
+| 2026-12-23 | Mac | The download is an installer (`.dmg`): open it and drag Drawer to Applications. It works on Intel Macs too. macOS still blocks the first launch until Open Anyway, as before | Done on Windows (above) |
 | 2026-12-23 | Mac | Screenmark: records an area, a window or the full screen with sound, voice and camera, recovers a recording after a crash, and has the editor with cuts, zooms on clicks, backgrounds and GIFs. Its settings are in the `.drawer` file for another Mac, but importing never switches on the microphone, camera or shortcuts | Windows had it first |
 | 2026-12-22 | Windows | Screenmark: records the screen with sound, voice and camera, and has an editor with cuts, zooms on clicks, backgrounds and GIFs | Done on the Mac (above) |
 | 2026-12-22 | Windows | Clipmark: right-click a collection › Read the text again corrects rows whose text was misread, keeping their columns | Still to do on the Mac |
