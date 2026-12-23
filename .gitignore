@@ -26,3 +26,4 @@ integrations/CropmarkPlugin/dist/
 windows/target/
 
 .claude/settings.local.json
+.claude/worktrees/
