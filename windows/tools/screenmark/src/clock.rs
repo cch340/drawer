@@ -33,6 +33,15 @@ impl Timeline {
         matches!(self.pauses.last(), Some((_, None)))
     }
 
+    /// When it started.
+    pub fn start(&self) -> i64 {
+        self.start
+    }
+
+    pub fn is_paused_at(&self, at: i64) -> bool {
+        self.pauses.iter().any(|(from, to)| at >= *from && to.is_none_or(|to| at < to))
+    }
+
     pub fn pause(&mut self, at: i64) {
         if !self.is_paused() {
             self.pauses.push((at.max(self.start), None));

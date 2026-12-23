@@ -59,6 +59,7 @@ Things to know before changing it:
 - **The file is written in pieces** (a fragmented MP4, `….recording.mp4`), so a crash loses only the last one. `mp4.rs` then copies it into an ordinary file without encoding it again. The pieces are only deleted once every frame is in that file.
 - **Don't use Media Foundation's reader for that copy.** It ends a file early, without an error, when a piece's header lies across byte 262,144. It did that to 2 of 11 short test recordings.
 - **Never wait on the encoder from the recording thread.** `AllocateSample` waits a second when every picture is in use, and the encoder may be waiting for sound from that same thread. `Encoder::frame` asks first and says no instead.
+- **What's on the screen during a pause, or after the end, must never get in.** Frames from before it may still be waiting for the encoder, and each is drawn from the newest picture taken. So such a picture waits until they're written (`left_out`).
 - **A frame lasts until the next one that was written.** The file has no other way to say that frames are missing, and the sound would drift from the picture.
 - Seeking to a place before the second key frame goes to that key frame, not back to the first. `Frames::seek` checks.
 - `gifski` isn't used: its license (AGPL) doesn't fit. GIFs keep only what changed since the frame before.
@@ -67,7 +68,7 @@ Things to know before changing it:
 
 `Drawer.exe` flags (all listed at the top of `src\debug.rs`). They record only a test window drawn by Drawer, and use none of your settings:
 
-- `--debug-record-check --out f.mp4 [--seconds 20] [--full] [--fps 30] [--software] [--pause-at S --pause-for S]`: records a window that flashes and beeps quietly, reads the file back, and prints PASS or FAIL for sync, colors, lost frames and length. Computer sound is recorded too, so play nothing meanwhile, and delete the file. `--hiccup-at S --hiccup-for S` holds the sound back, as on a busy PC.
+- `--debug-record-check --out f.mp4 [--seconds 20] [--full] [--fps 30] [--software] [--pause-at S --pause-for S]`: records a window that flashes and beeps quietly, reads the file back, and prints PASS or FAIL for sync, colors, lost frames and length. Computer sound is recorded too, so play nothing meanwhile, and delete the file. `--hiccup-at S --hiccup-for S` holds the sound back, as on a busy PC. `--pause-at 2 --stop-paused` or `--stop-at 2`, with `--stall-at 1.9 --stall-for 0.6` to hold the encoder up, checks that nothing from after the pause or stop is in the file.
 - `--debug-screenmark picker|ready|counting|recording|paused|saving|done [--grab-to f.png]`: each window over made-up content.
 - `--debug-screenmark flow|effects|polish --out folder`: a real recording of a drawn window from start to end.
 - `--debug-screenmark editor --file f.mp4 [--grab-to f.png]`, `--debug-export f.mp4 --out out.mp4|out.gif [--background 0-7] [--zoom] [--sample-track]`: the editor, and what its Save makes.

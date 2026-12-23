@@ -691,6 +691,7 @@ impl App {
         let sources = [(s.computer_sound, Source::Computer), (s.microphone, Source::Microphone)];
         let options = Options {
             hiccup: None,
+            stall: None,
             area: session.area,
             fps: s.fps,
             cursor: s.cursor && !s.polish,

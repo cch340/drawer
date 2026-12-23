@@ -49,6 +49,9 @@ pub struct Options {
     /// For the harness: from the first, for the second, in seconds, no sound is passed on, as on a PC
     /// that's suddenly busy.
     pub hiccup: Option<(f32, f32)>,
+    /// For the harness: from the first, for the second, in seconds since it started (pauses too), the
+    /// encoder takes nothing.
+    pub stall: Option<(f32, f32)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -187,6 +190,33 @@ fn record(options: &Options, inbox: &mpsc::Receiver<Command>, ready: &mpsc::Send
     }
 }
 
+/// Does what it's been told since the last time.
+fn obey(inbox: &mpsc::Receiver<Command>, timeline: &mut Timeline, stopped: &mut Option<i64>) {
+    loop {
+        match inbox.try_recv() {
+            Ok(Command::Pause(at)) => timeline.pause(at),
+            Ok(Command::Resume(at)) => timeline.resume(at),
+            Ok(Command::Stop(at)) => *stopped = stopped.or(Some(at)),
+            Err(mpsc::TryRecvError::Empty) => return,
+            // Nobody is left to say stop.
+            Err(mpsc::TryRecvError::Disconnected) => {
+                *stopped = stopped.or(Some(clock::now()));
+                return;
+            }
+        }
+    }
+}
+
+/// How long the video is by `at`.
+fn length_at(timeline: &Timeline, stopped: Option<i64>, at: i64) -> i64 {
+    timeline.length(stopped.map_or(at, |s| s.min(at)).max(timeline.start()))
+}
+
+/// Whether what was on the screen at `at` is no part of the video: during a pause, or after the end.
+fn left_out(timeline: &Timeline, stopped: Option<i64>, at: i64) -> bool {
+    timeline.is_paused_at(at) || stopped.is_some_and(|s| at > s)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run(
     options: &Options,
@@ -257,8 +287,10 @@ fn run(
             report.late += behind as u64;
             *next += behind;
         }
+        let since = (clock::now() - start) as f32 / SECOND as f32;
+        let stalled = options.stall.is_some_and(|(at, long)| (0.0..long).contains(&(since - at)));
         while closes(*next) <= length {
-            match encoder.frame(*next, |texture, slice| converter.convert(texture, slice))? {
+            match !stalled && encoder.frame(*next, |texture, slice| converter.convert(texture, slice))? {
                 true => report.written += 1,
                 // It takes nothing now: later then. Sound, pausing and stopping can't wait for it,
                 // and it may need the sound first.
@@ -274,28 +306,36 @@ fn run(
     let mut stopped = None;
     // The frames the encoder had taken, and since when it's been that many.
     let mut taken = (0, start);
+    // A picture that has to wait, and the length the video must reach before it's taken.
+    let mut waiting = None;
     let end = loop {
-        loop {
-            match inbox.try_recv() {
-                Ok(Command::Pause(at)) => timeline.pause(at),
-                Ok(Command::Resume(at)) => timeline.resume(at),
-                Ok(Command::Stop(at)) => stopped = stopped.or(Some(at)),
-                Err(mpsc::TryRecvError::Empty) => break,
-                // Nobody is left to say stop.
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    stopped = stopped.or(Some(clock::now()));
-                    break;
-                }
-            }
-        }
+        obey(inbox, &mut timeline, &mut stopped);
         let now = clock::now();
-        let length_at = |t: i64| timeline.length(stopped.map_or(t, |s: i64| s.min(t)).max(start));
         // No more than are waiting now: more may come as fast as they're taken.
         for _ in 0..4 {
             let Some((at, picture)) = screen.newest()? else { break };
-            write(&mut next, length_at(at), &mut encoder, &mut report)?;
-            screen.take(picture)?;
+            // A pause or stop from before this picture has been sent by now.
+            obey(inbox, &mut timeline, &mut stopped);
+            let length = length_at(&timeline, stopped, at);
+            write(&mut next, length, &mut encoder, &mut report)?;
+            // What's on the screen during a pause, or after the end, must never be in the video:
+            // not even in frames from before it that the encoder hasn't had room for yet.
+            if left_out(&timeline, stopped, at) && closes(next) <= length {
+                waiting = Some((length, picture));
+            } else {
+                waiting = None;
+                screen.take(picture)?;
+            }
         }
+        if let Some((length, picture)) = waiting.take() {
+            write(&mut next, length, &mut encoder, &mut report)?;
+            if closes(next) <= length {
+                waiting = Some((length, picture));
+            } else {
+                screen.take(picture)?;
+            }
+        }
+        let length_at = |t: i64| length_at(&timeline, stopped, t);
         write(&mut next, length_at(now - PICTURE_DELAY), &mut encoder, &mut report)?;
         let length = length_at(now);
         for packet in heard.try_iter() {
@@ -333,4 +373,32 @@ fn run(
     report.adjusted = mixer.adjusted();
     encoder.finish()?;
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_the_screen_shows_in_a_pause_or_after_the_end_is_left_out() {
+        let (send, inbox) = mpsc::channel();
+        let (mut timeline, mut stopped) = (Timeline::new(100), None);
+        for command in [Command::Pause(200), Command::Resume(300), Command::Stop(400), Command::Stop(450)] {
+            send.send(command).unwrap();
+        }
+        obey(&inbox, &mut timeline, &mut stopped);
+        assert_eq!(stopped, Some(400), "the first stop counts");
+        let out = |at| left_out(&timeline, stopped, at);
+        assert_eq!([50, 150, 200, 299, 300, 400, 401].map(out), [false, false, true, true, false, false, true]);
+        assert_eq!([50, 150, 250, 350, 900].map(|at| length_at(&timeline, stopped, at)), [0, 50, 100, 150, 200]);
+    }
+
+    #[test]
+    fn it_stops_when_nobody_is_left_to_say_so() {
+        let (send, inbox) = mpsc::channel::<Command>();
+        drop(send);
+        let mut stopped = None;
+        obey(&inbox, &mut Timeline::new(0), &mut stopped);
+        assert!(stopped.is_some());
+    }
 }

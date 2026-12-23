@@ -6,7 +6,10 @@
 //! - `--debug-record-check --out file.mp4 [--seconds 20] [--full] [the options above]`: records a small
 //!   test window (at the bottom left, or `--at x,y`) that flashes with a very quiet tone, reads
 //!   the file back, and prints PASS or FAIL for sync, colors, frames and length. `--full`: the whole first screen,
-//!   covered with a drawn picture.
+//!   covered with a drawn picture. `--pause-at S --stop-paused` stops during the pause, and
+//!   `--stop-at S` just stops: both check only that nothing from after S is in the file. With
+//!   `--stall-at S --stall-for S` the encoder takes nothing for that long, as on a busy PC (from
+//!   at most 0.15 s before the pause or the stop: further behind, frames are left out).
 //! - `--debug-video file.mp4 [--pattern]`: what's in a file, or how a recording of the test
 //!   window came out.
 //! - `--debug-video-finish cut-off.mp4 --out file.mp4`: makes an ordinary MP4 of a recording that
@@ -377,6 +380,7 @@ fn record(args: &[String]) -> Result<(), String> {
     let fps = number("--fps").unwrap_or(60.0) as u32;
     let paused = number("--pause-at").and(number("--pause-for")).unwrap_or(0.0) as f64;
     let options = Options {
+        stall: number("--stall-at").map(|at| (at, number("--stall-for").unwrap_or(0.6))),
         hiccup: number("--hiccup-at").map(|at| (at, number("--hiccup-for").unwrap_or(1.5))),
         area,
         fps,
@@ -389,7 +393,15 @@ fn record(args: &[String]) -> Result<(), String> {
     let recording = Recording::start(options)?;
     println!("RECORDING");
     let sleep = |s: f32| std::thread::sleep(Duration::from_secs_f32(s.max(0.0)));
-    if let (Some(at), Some(length)) = (number("--pause-at"), number("--pause-for")) {
+    let stop_paused = has("--stop-paused");
+    let ends_at = number("--pause-at").filter(|_| stop_paused).or(number("--stop-at"));
+    if let Some(at) = ends_at {
+        sleep(at);
+        if stop_paused {
+            recording.pause();
+            sleep(1.0);
+        }
+    } else if let (Some(at), Some(length)) = (number("--pause-at"), number("--pause-for")) {
         sleep(at);
         recording.pause();
         sleep(length);
@@ -412,6 +424,14 @@ fn record(args: &[String]) -> Result<(), String> {
         report.adjusted,
     );
     describe(&path)?;
+    if let Some(at) = ends_at.filter(|_| checking) {
+        let found = check::pattern(&path).map_err(|e| e.to_string())?;
+        let long = report.length as f64 / SECOND as f64;
+        // The window draws 60 pictures a second: one from later is many on from the frame before it.
+        let ok = found.seen > 0 && found.jump < 15 && (long - at as f64).abs() < 0.2;
+        println!("{} end: {long:.2} s of {at:.2}, at most {} pictures from one frame to the next", if ok { "PASS" } else { "FAIL" }, found.jump);
+        return if ok { Ok(()) } else { Err("some checks failed".into()) };
+    }
     if let Some(p) = &pattern {
         if !p.has_sound {
             println!("No device to play the tone on: sync isn't checked.");

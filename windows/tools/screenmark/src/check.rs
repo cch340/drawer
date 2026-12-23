@@ -99,6 +99,8 @@ pub struct Findings {
     /// Different pictures of the pattern seen, and how many it drew from the first to the last.
     pub seen: usize,
     pub drawn: usize,
+    /// The most it drew between two frames.
+    pub jump: usize,
 }
 
 struct Nv12<'a> {
@@ -150,7 +152,9 @@ pub fn pattern(path: &Path) -> Result<Findings> {
                 && number != last
             {
                 found.seen += 1;
-                found.drawn += ((number + 1024 - last) % 1024) as usize;
+                let on = ((number + 1024 - last) % 1024) as usize;
+                found.drawn += on;
+                found.jump = found.jump.max(on);
             }
             last = Some(number);
             found.colors = (0..4).map(|i| frame.rgb(pattern::patch(i))).collect();
