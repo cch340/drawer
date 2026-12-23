@@ -71,6 +71,18 @@ jobs:
     if: needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
+    # Side by side: they share almost nothing that's built, and each says its result even if the other fails.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # OCR tests need Windows' English and Chinese OCR language packs, which GitHub's
+          # machines may not have; they're run locally instead (release.yml skips them too).
+          - part: test
+            run: cargo test --locked --workspace --lib -- --skip capture::ocr::tests
+          - part: lint
+            run: cargo clippy --locked --workspace --all-targets -- -D warnings
+    name: windows (${{ matrix.part }})
     defaults:
       run:
         shell: pwsh
@@ -90,12 +102,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             windows/target
-          key: checks-windows-${{ steps.rust.outputs.version }}-${{ hashFiles('windows/Cargo.lock') }}
-          restore-keys: checks-windows-${{ steps.rust.outputs.version }}-
-      - name: Test
-        # OCR tests need Windows' English and Chinese OCR language packs, which GitHub's
-        # machines may not have; they're run locally instead (release.yml skips them too).
-        run: cargo test --locked --workspace --lib -- --skip capture::ocr::tests
-      - name: Lint
-        if: ${{ !cancelled() }}
-        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+          key: checks-windows-${{ matrix.part }}-${{ steps.rust.outputs.version }}-${{ hashFiles('windows/Cargo.lock') }}
+          restore-keys: checks-windows-${{ matrix.part }}-${{ steps.rust.outputs.version }}-
+      - name: ${{ matrix.part }}
+        run: ${{ matrix.run }}
