@@ -275,6 +275,6 @@ One tag releases both apps. GitHub Actions (`.github/workflows/release.yml`) bui
 3. The workflow refuses to build if a version doesn't match the tag. When it finishes, the release has the Mac installer (`Drawer-macOS-<version>.dmg`), the list Mac copies read to update (`appcast.xml`), the Windows zip (`Drawer-Windows-<version>.zip`) and `SHA256SUMS.txt`.
 4. The Logi plugin can't be built on GitHub's machines. Build it on a Mac with `macos/scripts/release.sh` and attach the `.lplug4` to the release by hand.
 
-The Mac app is signed with keys that are kept outside the repository: see [docs/modules/updates.md](docs/modules/updates.md) for where they are, how to back them up, and the three GitHub secrets the workflow needs.
+The Mac app is signed with keys that are kept outside the repository: see [docs/modules/updates.md](docs/modules/updates.md) for where they are, how to back them up, and the three secrets the workflow needs in GitHub's `release` environment.
 
 To try the builds without releasing, run the workflow from the **Actions** tab (**Release → Run workflow**). The builds are kept as downloadable files, and no release is made.

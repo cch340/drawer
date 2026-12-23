@@ -25,7 +25,7 @@ Drawer finds a new version on GitHub, and installs it when the person says so. [
 
 **Back up the whole folder** somewhere that outlives the Mac, such as a password manager. To release from another Mac, copy it there. Anyone who has the update key and can also publish to the repository's releases can send people a false update.
 
-The workflow reads them from three repository secrets, which can't be read back, so they aren't a backup:
+The workflow reads them from three secrets, which can't be read back, so they aren't a backup. Keep them in an **environment** called `release` (Settings › Environments) that only `v*` tags may deploy to, not as repository secrets: any branch's workflow could read those. A dry run (Run workflow) signs with throwaway keys, so don't hand out what it makes.
 
 | Secret | From |
 |---|---|
