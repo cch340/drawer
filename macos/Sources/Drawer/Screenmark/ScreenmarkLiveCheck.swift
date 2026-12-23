@@ -1,3 +1,4 @@
+#if DEBUG // never in the app people run: see DebugHarness.runScreenmark
 import AppKit
 @preconcurrency import AVFoundation
 import QuartzCore
@@ -133,6 +134,8 @@ enum ScreenmarkLiveCheck {
         var ring = false
         /// The longest time between two frames.
         var gap = 0.0
+        /// The most pictures of the pattern missing between two frames.
+        var jump = 0
     }
 
     /// Where the made-up click goes, in the pattern from its top left: in the gray patch.
@@ -242,7 +245,7 @@ enum ScreenmarkLiveCheck {
         return ok
     }
 
-    static func run(out: URL, seconds: Double, fps: Int, pause: (at: Double, length: Double)?, whole: Bool, polish: Bool) async -> Bool {
+    static func run(out: URL, seconds: Double, fps: Int, pause: (at: Double, length: Double)?, whole: Bool, polish: Bool, stopPaused: Bool = false) async -> Bool {
         try? FileManager.default.removeItem(at: out)
         guard let displayID = NSScreen.screens[0].displayID, let (child, origin) = await openPattern() else { return false }
         defer { child.terminate() }
@@ -274,6 +277,15 @@ enum ScreenmarkLiveCheck {
             if let pause {
                 await wait(until: start + pause.at)
                 recorder.pause(at: HostClock.now)
+                if stopPaused {
+                    // What's on the screen during the pause stays out, though it stops there.
+                    try? await Task.sleep(for: .seconds(1))
+                    _ = try await recorder.stop(at: HostClock.now)
+                    let found = try await read(out, corner: whole ? local.origin : .zero, scale: size.width / rect.width)
+                    let ok = found.jump < 15 && abs(found.seconds - pause.at) < 0.2
+                    print("\(ok ? "PASS" : "FAIL") stopped while paused: \(found.seconds) s, at most \(found.jump) pictures on")
+                    return ok
+                }
                 await wait(until: start + pause.at + pause.length)
                 recorder.resume(at: HostClock.now)
                 end += pause.length
@@ -349,6 +361,7 @@ enum ScreenmarkLiveCheck {
             if let last, last != number {
                 let on = (number + 1024 - last) % 1024
                 f.seen += 1
+                f.jump = max(f.jump, on)
                 f.drawn += on > 30 ? 1 : on // a pause isn't lost pictures
             }
             last = number
@@ -407,3 +420,4 @@ enum ScreenmarkLiveCheck {
         return starts
     }
 }
+#endif

@@ -38,7 +38,7 @@ import ImageIO
 ///   Drawer --debug-tilemark-checks         (Tilemark's logic: layouts, cycling, displays, restore; moves nothing)
 ///   Drawer --debug-tilemark-live           (moves a window of its own, in a second process, through Accessibility)
 ///   Drawer --debug-screenmark-checks       (Screenmark's logic: time, sound, motion, drawing, files, GIFs; records nothing)
-///   Drawer --debug-record-check --out f.mp4 [--seconds 8] [--fps 30] [--full] [--pause-at 3 --pause-for 2] [--sample-track]
+///   Drawer --debug-record-check --out f.mp4 [--seconds 8] [--fps 30] [--full] [--pause-at 3 --pause-for 2 | --pause-at 3 --stop-paused] [--sample-track]   (debug builds only)
 ///                                          (records a small window that flashes and beeps quietly, and checks the file; the computer's
 ///                                           sound is in it too, so delete it after. --full: the whole display. --sample-track: a made-up
 ///                                           pointer beside it, for the editor)
@@ -353,6 +353,8 @@ enum DebugHarness {
     }
 
     /// Screenmark's flags. Nothing here uses the microphone, the camera or the keyboard.
+    /// The ones that record are only in debug builds: the installed app may record the screen, and
+    /// any program could otherwise start it with these and have it do so unseen.
     private static func runScreenmark(_ flag: String) {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
@@ -360,15 +362,19 @@ enum DebugHarness {
         let file = argument("--file").map { URL(fileURLWithPath: $0) }, out = argument("--out").map { URL(fileURLWithPath: $0) }
         func number(_ name: String) -> Double? { argument(name).flatMap(Double.init) }
         switch flag {
+        #if DEBUG
         case "--debug-record-pattern": return RecordingPattern.show()
+        #endif
         case "--debug-screenmark-checks": Task { exit(await ScreenmarkChecks.run() ? 0 : 1) }
+        #if DEBUG
         case "--debug-record-check":
             guard let out else { print("--out f.mp4 is needed"); exit(1) }
             let pause = number("--pause-at").map { (at: $0, length: number("--pause-for") ?? 2) }
             let args = CommandLine.arguments
             Task {
                 let ok = await ScreenmarkLiveCheck.run(out: out, seconds: number("--seconds") ?? 8, fps: Int(number("--fps") ?? 60), pause: pause,
-                                                       whole: args.contains("--full"), polish: args.contains("--sample-track"))
+                                                       whole: args.contains("--full"), polish: args.contains("--sample-track"),
+                                                       stopPaused: args.contains("--stop-paused"))
                 exit(ok ? 0 : 1)
             }
         case "--debug-record-read":
@@ -377,6 +383,7 @@ enum DebugHarness {
                 do { print(try await ScreenmarkLiveCheck.read(from, corner: .zero, scale: scale)) } catch { print("FAIL \(error)") }
                 exit(0)
             }
+        #endif
         case "--debug-rescue":
             let folder = URL(fileURLWithPath: argument(flag) ?? ".")
             Task {
@@ -412,9 +419,15 @@ enum DebugHarness {
                     exit(0)
                 } catch { print("FAIL \(error)"); exit(1) }
             }
+        #if DEBUG
         case "--debug-screenmark" where ["flow", "polish"].contains(argument(flag)):
             guard let out else { print("--out folder is needed"); exit(1) }
             Task { exit(await ScreenmarkLiveCheck.flow(folder: out, polish: argument(flag) == "polish") ? 0 : 1) }
+        #endif
+        #if !DEBUG
+        case "--debug-record-pattern", "--debug-record-check", "--debug-record-read": print("only in debug builds"); exit(1)
+        case "--debug-screenmark" where ["flow", "polish"].contains(argument(flag)): print("only in debug builds"); exit(1)
+        #endif
         default:
             // Once it has launched: macOS gives the keyboard to a window that's there before.
             Task {

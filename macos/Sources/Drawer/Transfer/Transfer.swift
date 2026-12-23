@@ -143,6 +143,14 @@ enum Transfer {
             } else if let folder = p.missingFolder {
                 notes.append(Note(title: "Save folder", why: "This Mac doesn't have “\(folder)”. Yours stays."))
             }
+            if let r = file.settings?.mac?.screenmark {
+                if r.microphone == true || r.camera == true || r.keys == true {
+                    notes.append(Note(title: "Screenmark's microphone, camera and shortcuts you press", why: "Yours stay as they are. Switch them on here if you want them recorded."))
+                }
+                if let folder = r.saveFolder, folderHere(folder) == nil {
+                    notes.append(Note(title: "Folder for recordings", why: "This Mac doesn't have “\(folder)”. Yours stays."))
+                }
+            }
             notes.append(Note(title: "Permissions, open at login and pausing", why: "Each device has its own. macOS may ask for permissions here."))
         }
         if parts.contains(.snippets) {
@@ -243,10 +251,8 @@ enum Transfer {
                 set(record, \.clicks, r.clicks)
                 set(record, \.polish, r.polish)
                 set(record, \.saveFolderPath, folderHere(r.saveFolder))
-                // These may ask for a permission.
-                set(record, \.microphone, r.microphone)
-                set(record, \.camera, r.camera)
-                set(record, \.keys, r.keys)
+                // Never the microphone, the camera or the shortcuts: those are switched on here, by
+                // the person, not by a file. `leftOut` says so.
             }
         }
         // Last: switching one on may ask for a permission.

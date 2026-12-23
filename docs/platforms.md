@@ -15,6 +15,7 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 - **Mac: Read the text again** on a collection's right-click menu (Windows has it), for rows whose text was misread when they were split. Windows' `reread.rs` has the rules: correct the saved text word by word, never touch a hash that was read whole.
 - **Mac: letters that can't be in a hash.** `TextRecognizer.zerosInNumbers` turns O into 0 in a `0x` word, but not l or I into 1, g or q into 9, s into 5, or z into 2, as Windows now does (`digits_in_numbers`). It gives up on the whole word when it meets one.
 - **Mac: check small text** in Split Rows and Copy Text: a web table at normal zoom, and one spreadsheet row under 40 px high. Windows' engine misread the first and found nothing in the second. Vision is a different engine, so it may do neither.
+- **Windows: importing a `.drawer` file** can switch on Screenmark's microphone, camera and shortcuts without saying so (`transfer.rs`, `apply`). The Mac leaves them as they are and says so.
 
 Ideas for new tools are in [backlog.md](backlog.md).
 
@@ -98,7 +99,7 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
-| 2026-12-23 | Mac | Screenmark: records an area, a window or the full screen with sound, voice and camera, recovers a recording after a crash, and has the editor with cuts, zooms on clicks, backgrounds and GIFs. Its settings are in the `.drawer` file for another Mac | Windows had it first |
+| 2026-12-23 | Mac | Screenmark: records an area, a window or the full screen with sound, voice and camera, recovers a recording after a crash, and has the editor with cuts, zooms on clicks, backgrounds and GIFs. Its settings are in the `.drawer` file for another Mac, but importing never switches on the microphone, camera or shortcuts | Windows had it first |
 | 2026-12-22 | Windows | Screenmark: records the screen with sound, voice and camera, and has an editor with cuts, zooms on clicks, backgrounds and GIFs | Done on the Mac (above) |
 | 2026-12-22 | Windows | Clipmark: right-click a collection › Read the text again corrects rows whose text was misread, keeping their columns | Still to do on the Mac |
 | 2026-12-22 | Windows | Split Rows and Copy Text read small text far better (pictures are enlarged 1.5 times first), read rows under 40 px high (they gave no text at all), and put a shortened hash split at its dots back together. On 650 real rows, those with a whole hash went from 476 to 641 | Mac: to check, see Still to do |

@@ -53,7 +53,10 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
     private var timeline: RecordingTimeline?
     private var started: CheckedContinuation<Double, Error>?
     private var stoppedAt: Double?
+    /// The screen as it is now, and as it was when it was last in the recording: during a pause
+    /// they differ, and what's on the screen then must never get in.
     private var latest: CVPixelBuffer?
+    private var recorded: CVPixelBuffer?
     private var lastTick = -1
     private var report = Report()
     private var ended = false
@@ -213,6 +216,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
         if let stoppedAt, time > stoppedAt { return }
         latest = buffer
         guard let at = timeline?.position(at: time) else { return }
+        recorded = buffer
         let exact = at * Double(options.fps)
         var tick = Int(exact.rounded())
         // Displays are a little off from 60 a second: two pictures near one tick get one each.
@@ -344,10 +348,11 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
             while let input, !input.isReadyForMoreMediaData, writer?.status == .writing, tries < 400 { usleep(5000); tries += 1 }
         }
         whenReady(video)
-        if let latest { write(latest, ticks - 1) }
+        if let last = timeline?.isPaused == true ? recorded : latest { write(last, ticks - 1) }
         whenReady(sound)
         writeSound(until: end)
         latest = nil
+        recorded = nil
         if writer?.status == .writing {
             video?.markAsFinished()
             sound?.markAsFinished()
