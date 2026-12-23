@@ -17,8 +17,6 @@ Select text in any app, press a shortcut and pick an action: change case, remove
 
 Drag files, images or text to a small panel at the screen edge, switch apps, then drag them out again. Cropmark's captures could land there too.
 
-## Screenmark (Mac)
+## Screenmark
 
-Screen recording is a tool of its own, [Screenmark](../windows/tools/screenmark/README.md), on Windows. The Mac version is still to do (see [platforms.md](platforms.md)): ScreenCaptureKit for picture and sound, AVAssetWriter for the file, macOS 14 and up.
-
-Left out of both: links to share, accounts, captions and live streaming.
+Left out on both the Mac and Windows: links to share, accounts, captions and live streaming.

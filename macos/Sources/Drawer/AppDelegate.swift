@@ -2,8 +2,8 @@ import AppKit
 import Combine
 
 /// Drawer: one menu bar app that runs Cropmark (screenshots), Clipmark (clipboard history),
-/// Typemark (snippets) and Tilemark (window layouts), with one menu, one Settings window and one login item. Each tool can be
-/// switched off.
+/// Typemark (snippets), Tilemark (window layouts) and Screenmark (screen recording), with one menu,
+/// one Settings window and one login item. Each tool can be switched off.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate {
     private var statusItem: NSStatusItem?
@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private var clipmarkProblem: String?
     private let typemark = TypemarkController()
     private let tilemark = TilemarkController()
+    private let screenmark = ScreenmarkController()
     private let typeSettings = TypemarkSettings.shared
     private let prefs = Preferences.shared
     private let clipSettings = ClipmarkSettings.shared
@@ -66,6 +67,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             Self.editClip(id, image: image, scale: scale, from: clipmark, in: self.capture)
         }
 
+        // Its menu says Stop and Pause while it records.
+        screenmark.onChange = { [weak self] in self?.toolsChanged() }
+        if prefs.screenmarkEnabled { screenmark.rescue() }
+
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = Brand.menuBarImage()
         statusItem = item
@@ -113,6 +118,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 }
             }
             .store(in: &subscriptions)
+        prefs.$screenmarkEnabled.dropFirst()
+            .sink { [weak self] on in
+                MainActor.assumeIsolated {
+                    self?.screenmark.setEnabled(on)
+                    self?.toolsChanged()
+                }
+            }
+            .store(in: &subscriptions)
         // Clipmark's settings take effect at once (a smaller limit prunes, the capture setting applies).
         clipSettings.objectWillChange
             .sink { [weak self] _ in
@@ -121,7 +134,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             .store(in: &subscriptions)
     }
 
-    /// The menu and shortcuts again, after a tool was switched on or off. (Runs after the
+    /// The menu and shortcuts again, after a tool was switched on or off or a recording started or
+    /// ended. (Runs after the
     /// change: `@Published` emits before it.)
     private func toolsChanged() {
         Task { @MainActor in
@@ -164,6 +178,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         case .clipboardHistory: showClipboardHistory()
         case .searchSnippets: typemark.toggleSearch()
         case .pauseSnippets: typeSettings.paused.toggle()
+        case .recordArea: screenmark.startOrStop(fullScreen: false, delay: delay)
+        case .recordScreen: screenmark.startOrStop(fullScreen: true)
+        case .pauseRecording: screenmark.togglePause()
         default: if let tile = id.tile { tilemark.run(tile) }
         }
     }
@@ -317,6 +334,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             addCommand(.searchSnippets, title: "Search Snippets…")
             menu.addItem(item("Edit Snippets…", #selector(editSnippets)))
             addCommand(.pauseSnippets)
+        case .screenmark:
+            if screenmark.isRecording {
+                addCommand(.recordArea, title: "Stop Recording")
+                addCommand(.pauseRecording, title: screenmark.isPaused ? "Resume Recording" : "Pause Recording")
+            } else {
+                addCommand(.recordArea, title: "Record Area or Window…")
+                addCommand(.recordScreen, title: "Record Full Screen…")
+            }
+            menu.addItem(.separator())
+            menu.addItem(item("Edit a Recording…", #selector(editRecording)))
+            menu.addItem(item("Open Recordings Folder", #selector(openRecordings)))
         case .tilemark:
             for group in TileAction.groups {
                 if menu.numberOfItems > 0 { menu.addItem(.separator()) }
@@ -388,6 +416,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     @objc private func editSnippets() {
         typemark.showSnippets()
+    }
+
+    @objc private func editRecording() {
+        screenmark.chooseFile()
+    }
+
+    @objc private func openRecordings() {
+        screenmark.openFolder()
+    }
+
+    /// A recording that's running is saved first.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard screenmark.isBusy else { return .terminateNow }
+        Task {
+            await screenmark.finish()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {

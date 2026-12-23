@@ -8,7 +8,7 @@ A set of small utility apps for macOS and Windows, in one menu bar (or tray) app
 - **Clipmark** keeps what you copy and pastes it back from a searchable list.
 - **Typemark** turns abbreviations into text as you type, in any app.
 - **Tilemark** (Mac only) moves and resizes windows with shortcuts.
-- **Screenmark** (Windows only so far) records the screen, then cuts, zooms and turns recordings into GIFs. See [its page](windows/tools/screenmark/README.md).
+- **Screenmark** records the screen, then cuts, zooms and turns recordings into GIFs.
 
 Each can be switched off in Settings › General. What the Mac and Windows apps each have is in [docs/platforms.md](docs/platforms.md).
 
@@ -94,6 +94,22 @@ Moves and resizes the window in front, on the Mac (Windows has Snap for this). T
 
 **Almost Maximize** has no shortcut until you set one. Change them all in Settings › Tilemark, or choose a layout from **Tilemark** in the menu bar menu. If another window manager (Raycast, Rectangle, Magnet) has the same shortcuts, turn them off there, or both may move the window.
 
+## Screenmark
+
+Records an area, a window or the full screen as an MP4, with the computer's sound and your voice. Everything stays on your Mac. (On Windows: [its page](windows/tools/screenmark/README.md).)
+
+1. Press **⌃⇧7** and drag an area, click a window, or press Return for the full screen. **⌃⇧8** takes the screen the pointer is on.
+2. A bar shows what will be recorded: computer sound, microphone, pointer, rings around clicks, shortcuts you press, camera, and **Zoom and polish afterwards**. Press **Record** or Return.
+3. Press **⌃⇧7** again, or **Stop**, to finish. **⌃⇧9** pauses and goes on.
+
+A panel at the bottom right then has **Copy** (the file, to paste into a chat or folder), **Edit**, **Folder** and Trash. Drag its picture to drop the file somewhere. Recordings are saved in `Movies/Screen Recordings`. If Drawer or the Mac goes down while recording, the recording is recovered the next time Drawer opens, up to about its last second.
+
+The bar and the marks around the area are never in the video. The rings, the shortcuts (like ⌘C, never what you type) and the camera are, because they're for whoever watches. Drag the camera's round picture anywhere, and scroll on it to resize it.
+
+**Editing.** **Edit** in the panel, or **Edit a Recording…** in the menu for any MP4 or MOV. Drag the ends of the timeline to cut them off, choose a shape (16:9, square, vertical) and a background, and save a video or a GIF next to the recording, which never changes.
+
+A recording made with **Zoom and polish afterwards** opens in the editor when it stops. It zooms in on your clicks by itself: move, stretch or delete each zoom under the timeline, or add one with **Zoom here**. The pointer's size, its movement, the rings and the shortcuts can be changed there too. The recording itself has no pointer; what it did is kept next to the video, in `….track.json`.
+
 ## Install
 
 Needs macOS 14 Sonoma or later. The glass look appears on macOS 26 and later.
@@ -104,7 +120,7 @@ Needs macOS 14 Sonoma or later. The glass look appears on macOS 26 and later.
 
 Drawer lives in the menu bar. While an editor or Settings window is open it also shows in the Dock and in ⌘Tab.
 
-Full page capture (⌃⇧6), Clipmark's paste, Typemark and Tilemark need **Accessibility** permission. **Settings › General › Permissions** shows what's allowed and opens the right page of System Settings (the menu bar menu says **Permissions Needed…** while something is missing): turn on Drawer in **System Settings → Privacy & Security → Accessibility**, then try again.
+Full page capture (⌃⇧6), Clipmark's paste, Typemark, Tilemark and showing shortcuts in a recording need **Accessibility** permission. macOS asks for the microphone and the camera when you first switch them on in Screenmark. **Settings › General › Permissions** shows what's allowed and opens the right page of System Settings (the menu bar menu says **Permissions Needed…** while something is missing): turn on Drawer in **System Settings → Privacy & Security → Accessibility**, then try again.
 
 **On Windows 11:** download `Drawer-Windows-<version>.zip` from [Releases](../../releases), unzip it, and run `Drawer.exe`. (Up to version 1.1.0 the download was `Cropmark-Windows-<version>.zip` with `Cropmark.exe`; Drawer takes over its settings.) To install it, open Settings › General and click **Turn On…** under Permissions: Windows asks once, then Drawer moves to `C:\Program Files\Drawer`, appears in Start, and can work while Task Manager or another app running as administrator is in front. It isn't signed, so SmartScreen may warn the first time: click **More info → Run anyway**. Drawer lives in the notification area (tray). See [windows/README.md](windows/README.md).
 
@@ -121,6 +137,9 @@ Change these in **Settings → Shortcuts**.
 | ⌃⇧5 | Capture the last area again |
 | ⌃⇧6 | Full page capture (Cropmark scrolls for you) |
 | ⌃⌥V | Clipboard history |
+| ⌃⇧7 | Record an area or window, or stop recording |
+| ⌃⇧8 | Record the full screen, or stop recording |
+| ⌃⇧9 | Pause or resume a recording |
 
 **While selecting:** drag to select, click a window to take just that window, press **C** to copy the color under the pointer, and press **Esc** or right-click to cancel.
 
@@ -148,6 +167,7 @@ Change these in **Settings → Shortcuts**.
 - **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing, fuzzy search (off by default), clips to keep (100 to 5000), Clear History (keeps pins), what pasting a table row puts on the clipboard, the collections (to delete one), and the apps whose copies are never kept.
 - **Typemark:** expand snippets (off pauses it), Edit Snippets…, when abbreviations expand, and the apps where they never do.
 - **Tilemark:** its shortcuts, and whether pressing a half again changes its size.
+- **Screenmark:** what to record, what to show whoever watches, frames per second, the countdown, and the folder for recordings.
 - **Shortcuts:** record your own, grouped by tool. Drawer warns you if macOS or another app already uses one.
 
 ### Move to another device
@@ -227,6 +247,7 @@ How each part works is written up in [docs/modules](docs/modules/README.md). The
 | `macos/Sources/Drawer/Cropmark/TextRecognizer.swift` | Text and QR code reading |
 | `macos/Sources/Drawer/Cropmark/RowSplitter.swift`, `SplitRows.swift` | Split Rows: finding the rows, the split bar, the hand-over to Clipmark |
 | `macos/Sources/Drawer/Clipmark/` | The clipboard history: watching, the encrypted store, search, the popup |
+| `macos/Sources/Drawer/Screenmark/` | Screen recording: the recorder, the bar, the editor, exporting |
 | `integrations/CropmarkPlugin/` | The Logi Options+ plugin (C#, Logi Actions SDK) |
 
 ## Known limitations

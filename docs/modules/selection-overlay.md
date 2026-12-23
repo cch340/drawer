@@ -6,7 +6,7 @@ The full-screen layer the user drags on. It shows each display's **frozen** capt
 
 ## Structure
 
-`SelectionOverlayController(captures:windowRects:hint:onFinish:)` builds one `OverlayWindow` per display. Each window holds three layers:
+`SelectionOverlayController(captures:windowRects:hint:wholeScreen:onFinish:)` builds one `OverlayWindow` per display. With `wholeScreen` (Screenmark), Return takes the display the keyboard is on, and the hint says so. Each window holds three layers:
 
 1. **Backdrop:** an `NSView` whose layer `contents` is the frozen `CGImage`. Core Animation draws it, so it's cheap to keep on screen.
 2. **`SelectionView`:** dimming, the selection or window highlight, size labels and the magnifier. All mouse and key handling happens here.

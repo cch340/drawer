@@ -12,7 +12,7 @@ import ImageIO
 ///   Drawer --debug-overlay image.png [--quit-after 6]
 ///   Drawer --debug-ocr     image.png          (prints the text and exits)
 ///   Drawer --debug-render  image.png --out result.png   (draws every annotation type)
-///   Drawer --debug-settings 0-7 [--quit-after 6]   (General, Appearance, Cropmark, Clipmark, Typemark, Tilemark, Shortcuts, About)
+///   Drawer --debug-settings 0-8 [--quit-after 6]   (General, Appearance, Cropmark, Clipmark, Typemark, Tilemark, Screenmark, Shortcuts, About)
 ///                                          (General also takes --transfer export|import|windows|password: that sheet open, over the samples)
 ///   Drawer --debug-transfer-checks         (Export and Import: the file, its password, merging; no UI)
 ///   Any window flag also takes --grab-to out.png: the window (or its sheet) drawn to a file, even with the screen locked.
@@ -37,6 +37,17 @@ import ImageIO
 ///   Drawer --debug-menu [cropmark,tilemark]   (the menu bar menu as text, with those tools on, or all; opens nothing)
 ///   Drawer --debug-tilemark-checks         (Tilemark's logic: layouts, cycling, displays, restore; moves nothing)
 ///   Drawer --debug-tilemark-live           (moves a window of its own, in a second process, through Accessibility)
+///   Drawer --debug-screenmark-checks       (Screenmark's logic: time, sound, motion, drawing, files, GIFs; records nothing)
+///   Drawer --debug-record-check --out f.mp4 [--seconds 8] [--fps 30] [--full] [--pause-at 3 --pause-for 2] [--sample-track]
+///                                          (records a small window that flashes and beeps quietly, and checks the file; the computer's
+///                                           sound is in it too, so delete it after. --full: the whole display. --sample-track: a made-up
+///                                           pointer beside it, for the editor)
+///   Drawer --debug-record-read f.mp4      (what that check finds in a file, such as an edited one with a plain look)
+///   Drawer --debug-screenmark ready|counting|recording|paused|saving|done [--quit-after 6]   (its windows; records nothing, takes no keys)
+///   Drawer --debug-screenmark editor --file f.mp4 [--gif] [--play] [--quit-after 6]
+///   Drawer --debug-screenmark flow|polish --out folder   (the real thing over the test window, from choosing an area to the panel or the editor)
+///   Drawer --debug-export f.mp4 --out out.mp4|out.gif [--background 0-7] [--shape wide|square|tall] [--from S] [--to S] [--side 800] [--fps 15]
+///   Drawer --debug-rescue folder           (finishes the recordings in it that were cut off, as at launch)
 ///
 /// Prints each visible window's frame (top-left origin, points) so a screenshot can be cropped to it.
 /// Debug runs use the defaults domain "Drawer" (the executable's name), not the app's `local.cropmark`.
@@ -45,6 +56,7 @@ enum DebugHarness {
     private static var controller: CaptureController?
     private static var clipmark: ClipmarkController?
     private static var typemark: TypemarkController?
+    private static var screenmark: ScreenmarkController?
 
     static func runIfRequested() -> Bool {
         let args = CommandLine.arguments
@@ -86,6 +98,10 @@ enum DebugHarness {
             let tools = names.map { $0.compactMap(DrawerTool.init(rawValue:)) } ?? DrawerTool.allCases
             print(AppDelegate().menuOutline(tools))
             exit(0)
+        }
+        if ["--debug-screenmark-checks", "--debug-record-check", "--debug-record-pattern", "--debug-record-read", "--debug-screenmark", "--debug-export", "--debug-rescue"].contains(flag) {
+            runScreenmark(flag)
+            return true
         }
         if flag == "--debug-tilemark-checks" {
             exit(TilemarkChecks.run() ? 0 : 1)
@@ -336,6 +352,95 @@ enum DebugHarness {
         return true
     }
 
+    /// Screenmark's flags. Nothing here uses the microphone, the camera or the keyboard.
+    private static func runScreenmark(_ flag: String) {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        app.mainMenu = MainMenu.make()
+        let file = argument("--file").map { URL(fileURLWithPath: $0) }, out = argument("--out").map { URL(fileURLWithPath: $0) }
+        func number(_ name: String) -> Double? { argument(name).flatMap(Double.init) }
+        switch flag {
+        case "--debug-record-pattern": return RecordingPattern.show()
+        case "--debug-screenmark-checks": Task { exit(await ScreenmarkChecks.run() ? 0 : 1) }
+        case "--debug-record-check":
+            guard let out else { print("--out f.mp4 is needed"); exit(1) }
+            let pause = number("--pause-at").map { (at: $0, length: number("--pause-for") ?? 2) }
+            let args = CommandLine.arguments
+            Task {
+                let ok = await ScreenmarkLiveCheck.run(out: out, seconds: number("--seconds") ?? 8, fps: Int(number("--fps") ?? 60), pause: pause,
+                                                       whole: args.contains("--full"), polish: args.contains("--sample-track"))
+                exit(ok ? 0 : 1)
+            }
+        case "--debug-record-read":
+            let from = URL(fileURLWithPath: argument(flag) ?? ""), scale = NSScreen.screens[0].backingScaleFactor
+            Task {
+                do { print(try await ScreenmarkLiveCheck.read(from, corner: .zero, scale: scale)) } catch { print("FAIL \(error)") }
+                exit(0)
+            }
+        case "--debug-rescue":
+            let folder = URL(fileURLWithPath: argument(flag) ?? ".")
+            Task {
+                for (part, url) in RecordingFiles.cutOff(in: folder) {
+                    do {
+                        let made = try await RecordingFiles.rescue(part, to: url)
+                        print("RESCUED \(url.lastPathComponent): \(made.seconds) s, \(made.size), \(made.bytes) bytes")
+                    } catch { print("NOT RESCUED \(error.localizedDescription)") }
+                }
+                exit(0)
+            }
+        case "--debug-export":
+            guard let from = argument(flag).map({ URL(fileURLWithPath: $0) }), let out else { print("usage: --debug-export f.mp4 --out out.mp4"); exit(1) }
+            Task {
+                do {
+                    let began = Date(), model = try await RecordingEditorModel(url: from)
+                    var look = model.look
+                    if let n = number("--background") { look.background = Int(n) }
+                    look.shape = ["wide": .wide, "square": .square, "tall": .tall][argument("--shape") ?? ""] ?? .same
+                    look.keys = model.track != nil
+                    let job = RecordingExport.Job(from: from, start: (number("--from") ?? 0) * 1000, end: number("--to").map { $0 * 1000 } ?? model.length,
+                                                  look: look, track: model.track, accent: Brand.accentColor.cgColor)
+                    let progress = RecordingExport.Progress()
+                    if out.pathExtension == "gif" {
+                        let size = RecordingExport.GifSize(side: Int(number("--side") ?? 800), fps: Int(number("--fps") ?? 15))
+                        print("ESTIMATE \(try await RecordingExport.estimate(job, size, progress: progress)) bytes")
+                        try await RecordingExport.gif(job, size, to: out, progress: progress)
+                    } else {
+                        try await RecordingExport.video(job, to: out, progress: progress)
+                    }
+                    let made = try await RecordingFiles.describe(out, edited: true)
+                    print("EXPORTED \(made.size) \(made.seconds) s, \(made.bytes) bytes, in \(Date().timeIntervalSince(began)) s")
+                    exit(0)
+                } catch { print("FAIL \(error)"); exit(1) }
+            }
+        case "--debug-screenmark" where ["flow", "polish"].contains(argument(flag)):
+            guard let out else { print("--out folder is needed"); exit(1) }
+            Task { exit(await ScreenmarkLiveCheck.flow(folder: out, polish: argument(flag) == "polish") ? 0 : 1) }
+        default:
+            // Once it has launched: macOS gives the keyboard to a window that's there before.
+            Task {
+                try? await Task.sleep(for: .milliseconds(200))
+                let screenmark = ScreenmarkController(live: false)
+                self.screenmark = screenmark
+                let screen = NSScreen.screens[0], stage = argument(flag) ?? "ready"
+                if stage == "done" {
+                    screenmark.show(ScreenmarkSamples.finished())
+                } else if stage == "editor", let file {
+                    screenmark.edit(file) { editor in
+                        if CommandLine.arguments.contains("--gif") { editor.model.kind = .gif }
+                        if CommandLine.arguments.contains("--play") { editor.model.togglePlay() }
+                    }
+                } else {
+                    let stages: [String: RecordingStage] = ["counting": .counting(3), "recording": .recording, "paused": .recording, "saving": .saving]
+                    ScreenmarkSettings.shared.camera = CommandLine.arguments.contains("--camera")
+                    screenmark.choose(CGRect(x: 200, y: 200, width: 700, height: 400), on: screen)
+                    screenmark.pretend(stages[stage] ?? .ready, paused: stage == "paused")
+                }
+            }
+            scheduleQuit()
+        }
+        app.run()
+    }
+
     private static func scheduleQuit() {
         Task {
             try? await Task.sleep(for: .seconds(1.5))
@@ -351,7 +456,7 @@ enum DebugHarness {
     /// Draws the front window (its sheet, if it has one) to a PNG by itself, which works with the
     /// screen locked, when `screencapture` doesn't. Materials come out plain.
     private static func grab(to path: String) {
-        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.attachedSheet != nil })?.attachedSheet
+        guard let window = screenmark?.windowForTesting ?? NSApp.windows.first(where: { $0.isVisible && $0.attachedSheet != nil })?.attachedSheet
                 ?? NSApp.windows.first(where: \.isVisible),
               let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)

@@ -21,22 +21,28 @@ Drawer's shell: starts the app, makes sure only one copy runs, owns the menu bar
    - `$cropmarkEnabled`, `$clipmarkEnabled`: rebuilds the menu and shortcuts (a tool that's off has neither), and switches Clipmark's watching on or off.
    - `$typemarkEnabled`: the same for Typemark, asking for Accessibility when it's switched on, and offering Clipmark's Snippet button only while it's on.
    - `$tilemarkEnabled`: rebuilds the menu and shortcuts, asking for Accessibility when it's switched on.
+   - `$screenmarkEnabled`: rebuilds the menu and shortcuts; switched off, a recording that's running is saved.
    - `ClipmarkSettings.objectWillChange`: `ClipmarkController.applySettings()` (a smaller limit prunes at once; hide-from-captures applies to an open popup).
 
 ## Tools
 
-`DrawerTool` (`Preferences.swift`) lists the tools: `cropmark`, `clipmark`, `typemark` and `tilemark`, with a title and summary for Settings › General. `Preferences.cropmarkEnabled`/`clipmarkEnabled`/`typemarkEnabled`/`tilemarkEnabled` say which are on, and every `CommandID` has a `tool`. The menu starts with **Permissions Needed…** (opens Settings › General) while a permission that a tool in use needs is missing (`Permission.anyMissing`, read each time the menu opens). Then comes a submenu for each tool that's on, with its name and icon (`DrawerTool.symbol`, also its Settings tab's; `makeMenu(for:)`), so the menu stays short:
+`DrawerTool` (`Preferences.swift`) lists the tools: `cropmark`, `clipmark`, `typemark`, `tilemark` and `screenmark`, with a title and summary for Settings › General. `Preferences.cropmarkEnabled`/`clipmarkEnabled`/`typemarkEnabled`/`tilemarkEnabled`/`screenmarkEnabled` say which are on, and every `CommandID` has a `tool`. The menu starts with **Permissions Needed…** (opens Settings › General) while a permission that a tool in use needs is missing (`Permission.anyMissing`, read each time the menu opens). Then comes a submenu for each tool that's on, with its name and icon (`DrawerTool.symbol`, also its Settings tab's; `makeMenu(for:)`), so the menu stays short:
 
 - Cropmark: the six captures, Delayed Capture, Close All Pins.
 - Clipmark: Show Clipboard History, Pause Clipboard History (checked while paused), Clear Clipboard History… (asks first; keeps pins).
 - Typemark: Search Snippets…, Edit Snippets…, Pause Snippets (checked while paused).
 - Tilemark: every layout, with a small picture of each.
+- Screenmark: Record Area or Window…, Record Full Screen…, or Stop Recording and Pause/Resume Recording while it records (`ScreenmarkController.onChange` rebuilds the menu); Edit a Recording…, Open Recordings Folder.
 
 Below them, always: Settings…, About Drawer, Quit Drawer. `--debug-menu` prints the menu.
 
+## Quitting
+
+`applicationShouldTerminate` waits (`.terminateLater`) while Screenmark records or saves, until the file is finished.
+
 ## Commands
 
-The six capture actions, Clipmark's `clipboardHistory`, Typemark's `searchSnippets` and `pauseSnippets`, and Tilemark's layouts (`CommandID.tile`) are `CommandID` cases (defined in `Preferences.swift`; `CommandID.captures` is the six). `clipboardHistory` toggles the popup. Every way of starting a capture ends in `AppDelegate.run(_:fromMenu:)` → `CaptureController.start(_:delay:countdown:)`.
+The six capture actions, Clipmark's `clipboardHistory`, Typemark's `searchSnippets` and `pauseSnippets`, Tilemark's layouts (`CommandID.tile`), and Screenmark's `recordArea`, `recordScreen` and `pauseRecording` are `CommandID` cases (defined in `Preferences.swift`; `CommandID.captures` is the six). `clipboardHistory` toggles the popup. Every way of starting a capture ends in `AppDelegate.run(_:fromMenu:)` → `CaptureController.start(_:delay:countdown:)`.
 
 | Trigger | Where |
 |---|---|

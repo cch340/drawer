@@ -1,0 +1,69 @@
+# Screenmark
+
+Screen recording: `macos/Sources/Drawer/Screenmark/`. It does what [Screenmark on Windows](../../windows/tools/screenmark/README.md) does, with Apple's frameworks: ScreenCaptureKit for the picture and the computer's sound, AVFoundation for the microphone, the camera and the file, Core Image for drawing the edited video. The two share behaviour and the `….track.json` file, not code.
+
+## From a shortcut to a file
+
+`ScreenmarkController` owns the whole path. `RecordingBarModel.stage` says where it is: `ready`, `counting`, `starting`, `recording`, `saving`.
+
+1. `startOrStop(fullScreen:)`, from ⌃⇧7, ⌃⇧8 or the menu. With nothing going on it shows Cropmark's `SelectionOverlayController` (`wholeScreen: true`, so Return takes the display), or takes the screen under the pointer. Later presses hurry it along: `ready` records, `counting` skips the countdown, `recording` stops.
+2. `choose(_:on:)` rounds the area (`ScreenRecorder.fit`), puts marks around it (`CaptureAreaView`, scrolling capture's) and shows `RecordingBar` under it. The bar is a non-activating panel that takes the keyboard (Return, Esc) until Record, then gives it back.
+3. `ScreenRecorder` runs. `RecordingEffects` (rings, shortcuts) and `CameraBubble` are windows of Drawer's own over the area. They have to be on the screen before the recorder starts, because it's told their window numbers.
+4. `stop()` finishes the file, saves the track if there's one, and opens `RecordingPanel` in the corner, or the editor for a recording that's to be polished.
+
+Quitting while it records saves the file first (`AppDelegate.applicationShouldTerminate`), and so does switching the tool off. At launch `rescue()` finishes recordings that were cut off.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `ScreenmarkController.swift` | The steps above, the menu's actions, recovering cut-off recordings |
+| `ScreenmarkSettings.swift` | Settings (`screenmark.*` in UserDefaults), asking for the microphone, camera and Accessibility when one is switched on |
+| `RecordingBar.swift` | The bar, the countdown and the finished recording's panel |
+| `RecordingEffects.swift` | Clicks and shortcuts in every app (`InputWatcher`), what the pointer does (`PointerTracker`), the rings and shortcuts on the screen, the camera |
+| `ScreenRecorder.swift` | One recording, on its own queue |
+| `RecordingClock.swift`, `SoundMixer.swift` | Where a moment falls when there were pauses; keeping two sound sources in step with the clock |
+| `RecordingTrack.swift`, `RecordingMotion.swift` | The pointer's track file; the smoothed path and where a zoom looks |
+| `RecordingScene.swift` | Draws one frame of the edited video |
+| `RecordingExport.swift`, `GifWriter.swift` | Writes the edited video or GIF, and guesses a GIF's size |
+| `RecordingEditorModel.swift`, `RecordingEditor.swift` | The editor: its state and player, and its window |
+| `RecordingFiles.swift` | Names, finishing cut-off files, what the panel shows of one |
+| `ScreenmarkChecks.swift`, `ScreenmarkLiveCheck.swift` | The harness |
+
+## Things to know before changing it
+
+- **Drawer is left out of its own recordings**, windows and sound, by its process (`SCContentFilter`). Only the windows in `Options.ownWindows` are in the picture. So the bar, the marks and the panel can't end up in a video, and anything new that should be in it has to be listed.
+- **macOS sends a picture only when something changed.** Each goes in the file at its own time, on the frame rate's grid. A still screen's last picture is written again about four times a second, and once at the very end, so the file has its full length.
+- **Never set `shouldOptimizeForNetworkUse` on the recorder's writer.** With it, AVAssetWriter puts everything in a hidden file beside `….recording.mp4`, which stays empty until the end, and a crash loses the recording. Without it the file is written in pieces of a second. The finished file is an ordinary MP4 either way.
+- **ScreenCaptureKit labels its pictures wrongly.** The numbers are sRGB, as asked, but it says they use video's own curve (BT.709). The encoder then converts them, and middle gray comes out as 140 instead of 128. `picture(_:)` puts the right label on. macOS 14 can't mark a file as sRGB, so there both the picture and the file say BT.709, which leaves the numbers alone too.
+- **Ask for more than the frame rate.** With `minimumFrameInterval` at exactly the display's rate, macOS leaves out some pictures.
+- **`RecordingScene` draws everything**: the preview (as the player's video composition), the exported video and the GIF. Change how something looks there and all three follow. It never changes after it's made, so each change in the editor makes a new one (at most every 40 ms).
+- **A plain video isn't encoded again.** With no look and no cut at the start, `RecordingExport.video` copies the frames.
+- **Only shortcuts are ever kept**, never typing: keys with ⌘ or ⌃, and function keys (`InputWatcher.shortcut`). ⌥ alone types characters. The ⌘V Drawer presses for Clipmark is left out by its mark.
+- **The track is the same file as on Windows** (`version` 1). Change both or neither.
+
+## Permissions
+
+Screen Recording (the same as Cropmark's), and only when switched on: Microphone, Camera (their texts are in `Info.plist`) and Accessibility for the shortcuts. If the microphone isn't allowed when a recording starts, it records without it and says so.
+
+## Checking changes
+
+From `macos/`, after `swift build`:
+
+- `.build/debug/Drawer --debug-screenmark-checks`: time, sound, areas, the bar's place, the track, motion, drawing, files, GIFs. Records nothing.
+- `--debug-record-check --out f.mp4 [--seconds 8] [--fps 30] [--full] [--pause-at 3 --pause-for 2] [--sample-track]`: records a small window that flashes and beeps quietly, shown by a second process, and checks sync, colors, lost pictures, length, and that only the ring of Drawer's own windows is in it. The computer's sound is in the file too, and with `--full` the whole display, so delete it afterwards.
+- `--debug-screenmark flow|polish --out folder`: the real controller over that window: countdown, pause, stop, the panel or editor, delete, cancel, and quitting while it records.
+- `--debug-screenmark ready|counting|recording|paused|saving|done [--camera]`, `--debug-screenmark editor --file f.mp4 [--gif] [--play]`: each window, without taking the keyboard.
+- `--debug-export f.mp4 --out out.mp4|out.gif [--background 0-7] [--shape wide|square|tall] [--from S] [--to S]`, `--debug-record-read f.mp4`: what Save makes, and what the check finds in a file.
+- `--debug-rescue folder`: finishes cut-off recordings. To test it, `kill -9` a `--debug-record-check` halfway. The file's name has to start with "Recording ".
+
+The harness never uses the microphone or camera: it has no usage texts, and macOS would end it. By hand, in the real app:
+
+- [ ] ⌃⇧7 on an area, a window and a second display with another scale; Return for the full screen.
+- [ ] After Record, what you type goes to the app being recorded.
+- [ ] The microphone and the computer's sound together, in step with the picture.
+- [ ] The camera: it shows, can be dragged and resized, and is in the video where it was.
+- [ ] Rings on real clicks, and shortcuts (with Accessibility allowed).
+- [ ] Zoom and polish: click a few things, stop, play it in the editor with sound, save, and play the file.
+- [ ] Copy pastes the file into a chat and into Finder; dragging the picture out works.
+- [ ] Quit Drawer while it records: the file is there.

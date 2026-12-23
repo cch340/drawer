@@ -235,8 +235,8 @@ final class KeyablePanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
-/// Crop marks around the area being captured, drawn just outside it.
-private final class CaptureAreaView: NSView {
+/// Crop marks around the area being captured (or recorded, by Screenmark), drawn just outside it.
+final class CaptureAreaView: NSView {
     static let margin: CGFloat = 28
 
     override func draw(_ dirtyRect: NSRect) {

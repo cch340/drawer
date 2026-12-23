@@ -70,7 +70,7 @@ swift build
 | `--debug-keys` | Shortcut names, menu keys and macOS clash detection |
 | `--debug-editor img.png [--scale 1] [--zoom 200] [--for-clip] [--width 500]` | The editor. `--for-clip` opens it in clip mode, with Update Clip (which only prints `UPDATED CLIP`). `--width` makes the window too narrow and prints the width it needs and has after widening |
 | `--debug-pin img.png`, `--debug-overlay img.png` | A pin; the selection overlay over an image |
-| `--debug-settings 0-7`, `--debug-toast` | A Settings tab (General: `--transfer export\|import\|windows\|password` opens that sheet); a sample toast |
+| `--debug-settings 0-8`, `--debug-toast` | A Settings tab (General: `--transfer export\|import\|windows\|password` opens that sheet); a sample toast |
 | `--debug-transfer-checks` | Export and Import: the file, its password, merging; no UI |
 | `--debug-clipmark-checks` | Clipmark's checks (store, search, model, clipboard rules), ported from the Windows tests; prints PASS/FAIL per check and a total |
 | `--debug-read` | What Clipmark would keep from the clipboard as it is now. Reads only, and prints types and decisions, never content |
@@ -81,6 +81,8 @@ swift build
 | `--debug-menu [cropmark,tilemark]` | The menu bar menu as text, with those tools on (all when none are named). Opens nothing |
 | `--debug-tilemark-checks` | Tilemark's checks (layouts, sizes, displays, restore) on made-up displays. Moves nothing |
 | `--debug-tilemark-live` | Moves two windows of its own, opened by a second harness process, through Accessibility. Touches no other window |
+| `--debug-screenmark-checks` | Screenmark's checks (time, sound, motion, drawing, files, GIFs). Records nothing |
+| `--debug-record-check`, `--debug-screenmark …`, `--debug-export`, `--debug-record-read`, `--debug-rescue` | Recording a test window for real, Screenmark's windows, and its files: see [Screenmark](screenmark.md) |
 | `--debug-queue` | The paste-in-order panel over the sample collection (never pastes or watches keys) |
 | `--debug-split-checks` | Split Rows' checks, ported from the Windows tests, plus the real OCR on a drawn table |
 | `--debug-split-rows [img.png] [--out folder]` | The cuts, columns and each row's text Split Rows finds (the sample table when no image); `--out` writes the row pictures |

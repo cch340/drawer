@@ -33,5 +33,9 @@
 	<string>14.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Screenmark can show your camera in a screen recording, when you switch it on.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Screenmark can record your voice with the screen, when you switch the microphone on.</string>
 </dict>
 </plist>
