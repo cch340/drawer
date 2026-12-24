@@ -626,7 +626,7 @@ impl Drawer {
             Feature::PauseRecording => tools.screenmark.push(RecEvent::TogglePause),
             Feature::EditRecording => tools.screenmark.push(RecEvent::ChooseFile),
             Feature::RecordingsFolder => tools.screenmark.push(RecEvent::OpenFolder),
-            Feature::Settings(page) => self.open_settings(page, None, el),
+            Feature::Settings => self.open_settings(Page::General, None, el),
         }
     }
 
