@@ -285,11 +285,11 @@ The Windows 11 version is written in Rust, in [windows/](windows/README.md). It 
 
 ## Releasing
 
-One tag releases both apps. GitHub Actions (`.github/workflows/release.yml`) builds the Mac app on a Mac and the Windows app on Windows, then creates the GitHub Release.
+One tag releases both apps. GitHub Actions (`.github/workflows/release.yml`) builds the Mac app on a Mac and the Windows app on Windows, side by side, and creates the GitHub Release as soon as Windows is ready. The Mac app is added to it when its build is done.
 
 1. Set the same version in `macos/Resources/Info.plist` (`CFBundleShortVersionString`, and raise `CFBundleVersion`: Mac copies compare it to find an update), `windows/Cargo.toml` (`[workspace.package] version`), `windows/drawer/assets/drawer.rc` (`FILEVERSION`, `PRODUCTVERSION` and the two version strings) and `integrations/CropmarkPlugin/src/package/metadata/LoupedeckPackage.yaml`.
 2. Commit, then `git tag -a vX.Y.Z -m "Drawer X.Y.Z"` and `git push --follow-tags`.
-3. The workflow refuses to build if a version doesn't match the tag. When it finishes, the release has the Mac installer (`Drawer-macOS-<version>.dmg`), the list Mac copies read to update (`appcast.xml`), the Windows installer (`Drawer-Setup-<version>.exe`) and zip (`Drawer-Windows-<version>.zip`), the list Windows copies read to update (`windows-update.json`) and `SHA256SUMS.txt`.
+3. The workflow refuses to build if a version doesn't match the tag. The release first has the Windows files, and a line in its notes that the Mac app is on its way; until that is added, Macs are still offered the version before. GitHub can take long to find a free Mac, or give up after 15 minutes: open the run and choose **Re-run failed jobs**, which does only the Mac part. When it finishes, the release has the Mac installer (`Drawer-macOS-<version>.dmg`), the list Mac copies read to update (`appcast.xml`), the Windows installer (`Drawer-Setup-<version>.exe`) and zip (`Drawer-Windows-<version>.zip`), the list Windows copies read to update (`windows-update.json`) and `SHA256SUMS.txt`.
 4. The Logi plugin can't be built on GitHub's machines. Build it on a Mac with `macos/scripts/release.sh` and attach the `.lplug4` to the release by hand.
 
 The Mac app, and the updates of both, are signed with keys that are kept outside the repository: see [docs/modules/updates.md](docs/modules/updates.md) for where they are, how to back them up, and the three secrets the workflow needs in GitHub's `release` environment.
