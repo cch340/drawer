@@ -9,7 +9,9 @@ pub struct WindowRect {
     pub title: String,
 }
 
-/// Visible, uncloaked, non-minimized app windows of other processes, front to back.
+/// Visible, uncloaked, non-minimized app windows, front to back. Of this process's own
+/// (`own_pid`), only those captures show, such as Settings and the Snippets window: a click
+/// takes what's in the picture, never something hidden from it.
 pub fn visible_windows(own_pid: u32) -> Vec<WindowRect> {
     use windows::Win32::Foundation::{HWND, LPARAM, RECT};
     use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
@@ -32,7 +34,7 @@ pub fn visible_windows(own_pid: u32) -> Vec<WindowRect> {
             }
             let mut pid = 0u32;
             GetWindowThreadProcessId(hwnd, Some(&mut pid));
-            if pid == state.own_pid {
+            if pid == state.own_pid && drawer_win::exclude::is_excluded(hwnd) {
                 return true.into();
             }
             let mut cloaked = 0u32;
@@ -106,6 +108,42 @@ mod tests {
         let w = vec![wr(2660, 140, 1000, 800)];
         let r = rects_for_monitor(&w, PixelRect { x: 2560, y: 0, w: 3200, h: 1800 });
         assert_eq!(r, vec![PixelRect { x: 100, y: 140, w: 1000, h: 800 }]);
+    }
+
+    /// Its window is far off every screen and never takes the focus.
+    #[test]
+    fn own_windows_are_listed_unless_hidden_from_captures() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, SW_SHOWNOACTIVATE, ShowWindow, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+        };
+        use windows::core::w;
+        const TITLE: &str = "Drawer window list test";
+        let listed = || visible_windows(std::process::id()).iter().any(|w| w.title == TITLE);
+        unsafe {
+            let hwnd = CreateWindowExW(
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                w!("STATIC"),
+                w!("Drawer window list test"),
+                WS_POPUP,
+                -30000,
+                -30000,
+                200,
+                100,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            assert!(!listed(), "not shown yet");
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            assert!(listed(), "captures show it");
+            drawer_win::exclude::set_excluded(hwnd, true);
+            assert!(!listed(), "hidden from captures");
+            drawer_win::exclude::set_excluded(hwnd, false);
+            assert!(listed(), "shown again");
+            let _ = DestroyWindow(hwnd);
+        }
     }
 
     #[test]
