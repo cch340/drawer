@@ -50,11 +50,11 @@ pub fn register_link_scheme_in(root: &str, scheme: &str, description: &str, exe:
     write_string(&format!(r"{key}\shell\open\command"), None, &format!("\"{exe}\" \"%1\""))
 }
 
-/// Adds or removes the `Run` value `value_name` that starts `exe` at sign-in.
-pub fn set_run_value_in(root: &str, value_name: &str, exe: &Path, on: bool) -> std::io::Result<()> {
+/// Adds or removes the `Run` value `value_name` that starts `exe` with `args` at sign-in.
+pub fn set_run_value_in(root: &str, value_name: &str, exe: &Path, args: &str, on: bool) -> std::io::Result<()> {
     let key = format!(r"{root}\{RUN}");
     if on {
-        write_string(&key, Some(value_name), &format!("\"{}\"", exe.display()))
+        write_string(&key, Some(value_name), format!("\"{}\" {args}", exe.display()).trim_end())
     } else {
         delete_value(&key, value_name)
     }
@@ -62,7 +62,12 @@ pub fn set_run_value_in(root: &str, value_name: &str, exe: &Path, on: bool) -> s
 
 /// Whether the `Run` value `value_name` exists (the tool starts at sign-in).
 pub fn run_value_exists_in(root: &str, value_name: &str) -> bool {
-    read_string(&format!(r"{root}\{RUN}"), Some(value_name)).is_some()
+    run_value_in(root, value_name).is_some()
+}
+
+/// What the `Run` value `value_name` runs, if it's there.
+pub fn run_value_in(root: &str, value_name: &str) -> Option<String> {
+    read_string(&format!(r"{root}\{RUN}"), Some(value_name))
 }
 
 /// A string value under `HKCU\<subkey>` (`None` name = the key's default value).
@@ -179,13 +184,15 @@ mod tests {
     fn registry_round_trip() {
         delete_test_root();
         let exe = Path::new(r"C:\x\Tool.exe");
-        set_run_value_in(TEST_ROOT, "Tool", exe, true).unwrap();
+        set_run_value_in(TEST_ROOT, "Tool", exe, "--quietly", true).unwrap();
+        assert_eq!(run_value_in(TEST_ROOT, "Tool").as_deref(), Some(r#""C:\x\Tool.exe" --quietly"#));
+        set_run_value_in(TEST_ROOT, "Tool", exe, "", true).unwrap();
         assert!(run_value_exists_in(TEST_ROOT, "Tool"));
         assert!(!run_value_exists_in(TEST_ROOT, "Other"));
         assert_eq!(read_string(&format!(r"{TEST_ROOT}\{RUN}"), Some("Tool")).as_deref(), Some(r#""C:\x\Tool.exe""#));
-        set_run_value_in(TEST_ROOT, "Tool", exe, false).unwrap();
+        set_run_value_in(TEST_ROOT, "Tool", exe, "", false).unwrap();
         assert!(!run_value_exists_in(TEST_ROOT, "Tool"));
-        set_run_value_in(TEST_ROOT, "Tool", exe, false).expect("removing a missing value is fine");
+        set_run_value_in(TEST_ROOT, "Tool", exe, "", false).expect("removing a missing value is fine");
 
         register_link_scheme_in(TEST_ROOT, "tool", "URL:Tool link", exe).unwrap();
         let command = read_string(&format!(r"{TEST_ROOT}\Classes\tool\shell\open\command"), None);

@@ -4,6 +4,7 @@
 //! carry over as they are.
 
 use drawer_shell::theme::{Appearance, ThemeChoice};
+use drawer_win::shortcut::{MOD_CONTROL, MOD_SHIFT, Shortcut};
 use egui::Color32;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -29,7 +30,14 @@ pub struct DrawerSettings {
     pub last_update_check: u64,
     /// It has run before: the second start asks about daily looks.
     pub started_before: bool,
+    /// Opens Drawer's panel; `None` when removed in Settings.
+    pub open_shortcut: Option<Shortcut>,
+    /// The features started last from the panel, newest first (`Feature::key`).
+    pub recent: Vec<String>,
 }
+
+/// Ctrl+Shift+D.
+pub const DEFAULT_OPEN_SHORTCUT: Shortcut = Shortcut::new(0x44, MOD_CONTROL | MOD_SHIFT);
 
 impl Default for DrawerSettings {
     fn default() -> Self {
@@ -43,6 +51,8 @@ impl Default for DrawerSettings {
             daily_updates: None,
             last_update_check: 0,
             started_before: false,
+            open_shortcut: Some(DEFAULT_OPEN_SHORTCUT),
+            recent: Vec::new(),
         }
     }
 }
@@ -180,6 +190,9 @@ mod tests {
         let old = DrawerSettings::load(&path);
         assert_eq!((old.theme, old.accent), (ThemeChoice::System, AccentChoice::Magenta), "files from before Appearance");
         assert_eq!(old.daily_updates, None, "nobody has been asked yet");
+        assert_eq!(old.open_shortcut.unwrap().display(), "Ctrl+Shift+D");
+        std::fs::write(&path, r#"{ "openShortcut": null }"#).unwrap();
+        assert_eq!(DrawerSettings::load(&path).open_shortcut, None, "a removed shortcut stays removed");
         std::fs::write(&path, "{ nope").unwrap();
         assert_eq!(DrawerSettings::load(&path), DrawerSettings::default());
         assert!(path.with_extension("json.bad").exists());

@@ -11,20 +11,29 @@ use crate::migrate::{self, MUTEX, WINDOW_CLASS};
 use crate::settings::DrawerSettings;
 use crate::settings_window::{HEIGHT as SETTINGS_HEIGHT, MIN_SIZE as SETTINGS_MIN, Page, SettingsWindow, WIDTH as SETTINGS_WIDTH};
 use crate::tray::{Tray, TrayAction};
+use crate::launcher::{self, Feature, Launcher, SIZE as LAUNCHER_SIZE};
 use clipmark::store::Store;
 use drawer_shell::Proxy;
 use drawer_shell::host::GpuPool;
 use drawer_shell::tool::ToolRequest;
+use drawer_win::hotkeys::HotKeys;
 use drawer_win::instance::{self, Instance, MessageWindow, ShellMessage};
 use drawer_win::registry::{self, SOFTWARE};
 use drawer_win::scheduler::Scheduler;
 use drawer_win::{input, winkeys};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use windows::Win32::Foundation::HWND;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::window::WindowId;
+
+/// How long the app in front gets to take the focus back before a feature chosen in the panel
+/// starts over it.
+const FOCUS_DELAY: Duration = Duration::from_millis(80);
+/// How long Windows gets to take the panel off the screen before a picture of it is taken.
+const SCREEN_DELAY: Duration = Duration::from_millis(200);
 
 /// Runs Drawer: one instance, in the tray, until Quit.
 pub fn run(args: &[String]) -> i32 {
@@ -34,10 +43,13 @@ pub fn run(args: &[String]) -> i32 {
         // recording to finish.
         drawer_win::access::wait_for_exit(pid, 120_000);
     }
+    let signed_in = args.iter().any(|a| a == migrate::SIGNED_IN_FLAG);
     let _guard = match instance::acquire(MUTEX) {
         Instance::Primary(guard) => guard,
         Instance::Secondary => {
-            instance::forward_to_primary(WINDOW_CLASS, link.as_deref());
+            if !signed_in {
+                instance::forward_to_primary(WINDOW_CLASS, link.as_deref());
+            }
             return 0;
         }
     };
@@ -72,6 +84,8 @@ pub fn run(args: &[String]) -> i32 {
         eprintln!("couldn't let ordinary apps read what's dragged out: {e}");
     }
     let mut drawer = Drawer::new(event_loop.create_proxy(), true);
+    // Opened by the person, not by Windows at sign-in, a link, or a copy that just updated.
+    drawer.open_panel_at_start = !signed_in && link.is_none() && crate::install::after_pid(args).is_none();
     drawer.pending_link = link;
     match event_loop.run_app(&mut drawer) {
         Ok(()) => 0,
@@ -98,7 +112,7 @@ fn live_tools(proxy: &EventLoopProxy<DrawerEvent>, pool: &GpuPool) -> (Tools, Op
     let typemark = typemark::app::App::open(Proxy::mapped(proxy.clone(), DrawerEvent::Typemark), pool.clone());
     let screenmark = screenmark::app::App::open(Proxy::mapped(proxy.clone(), DrawerEvent::Screenmark), pool.clone());
     let settings = DrawerSettings::load(&DrawerSettings::path(false));
-    (Tools { cropmark, clipmark, typemark, screenmark, settings, login: LoginStore::Registry, updates: crate::updates::Updates::new() }, problem)
+    (Tools { cropmark, clipmark, typemark, screenmark, settings, login: LoginStore::Registry, updates: crate::updates::Updates::new(), open_key: Default::default() }, problem)
 }
 
 /// Tools for the harness and tests: Cropmark's and Typemark's settings in `dir`, a sample
@@ -117,7 +131,7 @@ pub(crate) fn harness_tools_with(
     let clipmark = clipmark::app::App::new(clip, pool.clone(), clipmark::debug::sample_store(), dir.join("clipmark.json"), false);
     let typemark = typemark::app::App::new(typ, pool.clone(), dir.join("typemark.json"), dir.join("snippets.json"), false);
     let screenmark = screenmark::app::App::new(rec, pool, dir.join("screenmark.json"), false);
-    Tools { cropmark, clipmark, typemark, screenmark, settings, login: LoginStore::Local(false), updates: Default::default() }
+    Tools { cropmark, clipmark, typemark, screenmark, settings, login: LoginStore::Local(false), updates: Default::default(), open_key: Default::default() }
 }
 
 /// [`harness_tools_with`] for tests, with no event loop to send to.
@@ -141,6 +155,12 @@ pub struct Drawer {
     pending_problem: Option<String>,
     scheduler: Scheduler<ShellEvent>,
     settings_window: Option<WindowId>,
+    /// The panel, while it's open, and the window it opened over.
+    launcher: Option<(WindowId, Option<HWND>)>,
+    /// Show the panel once Drawer has started.
+    pub(crate) open_panel_at_start: bool,
+    /// Harness: open this panel at start, at this position.
+    pub(crate) launcher_at_start: Option<(Launcher, (i32, i32))>,
     started: bool,
     /// False for the harness: no tray, message window, saved settings or shortcuts.
     live: bool,
@@ -189,8 +209,9 @@ impl Drawer {
                     ShellMessage::AlreadyRunning => ShellEvent::AlreadyRunning,
                     ShellMessage::ThemeChanged => ShellEvent::ThemeChanged,
                     ShellMessage::Quit => ShellEvent::Quit,
-                    // Drawer itself has no shortcuts and doesn't watch the clipboard.
-                    ShellMessage::HotKey(_) | ShellMessage::ClipboardChanged => return,
+                    ShellMessage::HotKey(_) => ShellEvent::HotKey,
+                    // Drawer itself doesn't watch the clipboard.
+                    ShellMessage::ClipboardChanged => return,
                 };
                 let _ = proxy.send_event(event);
             })
@@ -208,6 +229,9 @@ impl Drawer {
             pending_problem: problem,
             scheduler: Scheduler::new(),
             settings_window: None,
+            launcher: None,
+            open_panel_at_start: false,
+            launcher_at_start: None,
             started: false,
             live,
             menu_dirty: false,
@@ -241,7 +265,18 @@ impl Drawer {
                 Err(e) => eprintln!("{e}"),
             }
             install_menu_handler(self.shell_proxy.clone());
-            self.start_updates();
+            // After the tools have theirs.
+            self.tools.open_key.keys = self._message_window.as_ref().map(|w| HotKeys::new(w.hwnd()));
+            self.tools.open_key.register(self.tools.settings.open_shortcut);
+            // The menu shows it.
+            self.menu_dirty = true;
+            let asked = self.start_updates();
+            if std::mem::take(&mut self.open_panel_at_start) && !asked {
+                self.open_launcher(Launcher::default(), None, None, el);
+            }
+        }
+        if let Some((launcher, at)) = self.launcher_at_start.take() {
+            self.open_launcher(launcher, None, Some(at), el);
         }
         if let Some(link) = self.pending_link.take() {
             self.route_link(link);
@@ -268,14 +303,15 @@ impl Drawer {
     }
 
     /// The second time Drawer starts, it asks whether to look for new versions once a day.
-    fn start_updates(&mut self) {
+    /// Returns whether it's asking.
+    fn start_updates(&mut self) -> bool {
         if !self.tools.updates.on {
-            return;
+            return false;
         }
         // Not while the PC is still busy signing in.
         self.scheduler.add(Instant::now() + Duration::from_secs(60), ShellEvent::DailyCheck);
         if !std::mem::replace(&mut self.tools.settings.started_before, true) || self.tools.settings.daily_updates.is_some() {
-            return;
+            return false;
         }
         let proxy = self.shell_proxy.clone();
         std::thread::spawn(move || {
@@ -286,6 +322,7 @@ impl Drawer {
             ) == IDYES;
             let _ = proxy.send_event(ShellEvent::DailyUpdates(yes));
         });
+        true
     }
 
     fn repaint_settings(&self) {
@@ -308,10 +345,12 @@ impl Drawer {
                 if self.settings_window == Some(id) {
                     self.settings_window = None;
                 }
+                self.launcher.take_if(|(open, _)| *open == id);
             }
             ShellEvent::Repaint(id) => self.host.request_repaint(id),
             ShellEvent::GpuLost(generation) => self.host.gpu_lost(generation),
             ShellEvent::Menu(id) => match self.tray.as_ref().and_then(|t| t.action(&id)) {
+                Some(TrayAction::Open) => self.open_launcher(Launcher::default(), None, None, el),
                 Some(TrayAction::Settings) => self.open_settings(Page::General, None, el),
                 Some(TrayAction::About) => self.open_settings(Page::About, None, el),
                 Some(TrayAction::Quit) => el.exit(),
@@ -329,7 +368,12 @@ impl Drawer {
                 }
             },
             ShellEvent::Link(link) => self.route_link(link),
-            ShellEvent::AlreadyRunning => self.open_settings(Page::General, None, el),
+            // What's in front is what Drawer was opened from (Start, a folder), not an app to go back to.
+            ShellEvent::AlreadyRunning => self.open_launcher(Launcher::default(), None, None, el),
+            ShellEvent::HotKey if self.launcher.is_some() => self.launcher_done(None, true, el),
+            ShellEvent::HotKey => self.open_launcher(Launcher::default(), input::foreground_window(), None, el),
+            ShellEvent::LauncherDone { feature, refocus } => self.launcher_done(feature, refocus, el),
+            ShellEvent::Start(feature) => self.start_feature(feature, el),
             ShellEvent::ThemeChanged => {
                 if let Some(tray) = &mut self.tray {
                     tray.set_light_taskbar(registry::taskbar_is_light());
@@ -487,6 +531,92 @@ impl Drawer {
                 use cropmark::ui::toast::{ToastContent, glyphs};
                 self.tools.cropmark.toast(ToastContent::new("Couldn't open Settings", glyphs::WARNING).detail(e));
             }
+        }
+    }
+
+    /// Opens the panel on the monitor under the pointer (or at `at`), above the middle. `target`
+    /// is the window that gets the focus back.
+    fn open_launcher(&mut self, content: Launcher, target: Option<HWND>, at: Option<(i32, i32)>, el: &ActiveEventLoop) {
+        if let Some(hwnd) = self.launcher.and_then(|(id, _)| self.host.hwnd(id)) {
+            input::bring_to_front(hwnd);
+            return;
+        }
+        let (cx, cy) = input::cursor_position();
+        let (area, scale) = input::work_area_at(cx, cy);
+        let (w, h) = ((LAUNCHER_SIZE.0 * scale).round() as i32, (LAUNCHER_SIZE.1 * scale).round() as i32);
+        let (x, y) = at.unwrap_or((area.left + (area.right - area.left - w) / 2, area.top + ((area.bottom - area.top - h) / 3).max(0)));
+        let spec = WindowSpec {
+            title: "Drawer".into(),
+            rect: drawer_shell::PixelRect { x, y, w: w as u32, h: h as u32 },
+            kind: WindowKind::Panel,
+            focus: self.live,
+        };
+        // A recording that's running mustn't show it.
+        let recording = self.tools.screenmark.recording().is_some();
+        match self.host.open_with(el, spec, Box::new(content), &mut self.tools, &mut self.events, |hwnd| drawer_win::exclude::set_excluded(hwnd, recording)) {
+            Ok(id) => {
+                self.launcher = Some((id, target));
+                if self.live
+                    && let Some(hwnd) = self.host.hwnd(id)
+                {
+                    input::bring_to_front(hwnd);
+                }
+            }
+            Err(e) => {
+                use cropmark::ui::toast::{ToastContent, glyphs};
+                self.tools.cropmark.toast(ToastContent::new("Couldn't open Drawer's panel", glyphs::WARNING).detail(e));
+            }
+        }
+    }
+
+    /// The panel was answered: closes it, gives the focus back, and starts what was chosen.
+    fn launcher_done(&mut self, feature: Option<Feature>, refocus: bool, el: &ActiveEventLoop) {
+        let Some((id, target)) = self.launcher.take() else { return };
+        if !self.live {
+            println!("CHOSE {}", feature.map_or("nothing".into(), Feature::key));
+            self.host.close(id);
+            return;
+        }
+        if let Some(feature) = feature {
+            launcher::remember(&mut self.tools.settings.recent, feature);
+            if feature.sees_screen()
+                && let Some(hwnd) = self.host.hwnd(id)
+            {
+                // In case Windows is still fading it out when the picture is taken.
+                drawer_win::exclude::set_excluded(hwnd, true);
+            }
+            if !feature.over_app() {
+                // While the panel still has the focus, so the new window may take it.
+                self.start_feature(feature, el);
+                self.host.close(id);
+                return;
+            }
+        }
+        self.host.close(id);
+        if refocus && let Some(target) = target.filter(|t| input::is_window(*t)) {
+            input::bring_to_front(target);
+        }
+        if let Some(feature) = feature {
+            let wait = if feature.sees_screen() { SCREEN_DELAY } else { FOCUS_DELAY };
+            self.scheduler.add(Instant::now() + wait, ShellEvent::Start(feature));
+        }
+    }
+
+    fn start_feature(&mut self, feature: Feature, el: &ActiveEventLoop) {
+        let tools = &mut self.tools;
+        match feature {
+            Feature::Capture(command) => tools.cropmark.push(AppEvent::Run { command, delay: Duration::ZERO, countdown: 0 }),
+            Feature::History => tools.clipmark.push(ClipEvent::ShowPopup),
+            Feature::TextActions => tools.clipmark.push(ClipEvent::StartActions),
+            Feature::FindSnippet => tools.typemark.push(TypeEvent::OpenSearch),
+            Feature::EditSnippets => tools.typemark.push(TypeEvent::OpenSnippets),
+            Feature::RecordArea => tools.screenmark.push(RecEvent::Begin { full_screen: false }),
+            Feature::RecordScreen => tools.screenmark.push(RecEvent::Begin { full_screen: true }),
+            Feature::StopRecording => tools.screenmark.push(RecEvent::Stop),
+            Feature::PauseRecording => tools.screenmark.push(RecEvent::TogglePause),
+            Feature::EditRecording => tools.screenmark.push(RecEvent::ChooseFile),
+            Feature::RecordingsFolder => tools.screenmark.push(RecEvent::OpenFolder),
+            Feature::Settings(page) => self.open_settings(page, None, el),
         }
     }
 
@@ -704,14 +834,16 @@ impl Drawer {
                 println!("GPU generation {g}");
             }
         }
+        let window = self.launcher.map(|(id, _)| id).or(self.settings_window);
         if self.report_window
-            && let Some(id) = self.settings_window
+            && let Some(id) = window
             && let Some(shown) = self.host.shown_after(id)
         {
             self.report_window = false;
             let r = self.host.outer_rect(id).unwrap_or_default();
             let hwnd = self.host.hwnd(id).map_or(0, |h| h.0 as isize);
-            println!("WINDOW {},{},{},{} \"Drawer Settings\" SHOWN_MS {} HWND {hwnd}", r.x, r.y, r.w, r.h, shown.as_millis());
+            let name = if self.launcher.is_some() { "Drawer" } else { "Drawer Settings" };
+            println!("WINDOW {},{},{},{} \"{name}\" SHOWN_MS {} HWND {hwnd}", r.x, r.y, r.w, r.h, shown.as_millis());
             if self.grab_to.is_some() {
                 // A few frames later, once it has sized itself to its page.
                 self.grab_at = Some(Instant::now() + Duration::from_millis(700));
@@ -721,7 +853,7 @@ impl Drawer {
             && Instant::now() >= at
         {
             self.grab_at = None;
-            if let (Some(path), Some(hwnd)) = (self.grab_to.take(), self.settings_window.and_then(|id| self.host.hwnd(id))) {
+            if let (Some(path), Some(hwnd)) = (self.grab_to.take(), window.and_then(|id| self.host.hwnd(id))) {
                 match drawer_win::grab::own_window(hwnd).and_then(|img| img.save(&path).map_err(|e| e.to_string())) {
                     Ok(()) => println!("GRABBED {}", path.display()),
                     Err(e) => println!("GRAB_FAILED {e}"),

@@ -129,7 +129,7 @@ Full page capture (⌃⇧6), Clipmark's paste, Typemark, Tilemark and showing sh
 **On Windows 11:**
 
 1. Download `Drawer-Setup-<version>.exe` from [Releases](../../releases) and open it. It isn't signed, so SmartScreen may warn: click **More info → Run anyway**. It installs Drawer for you only, so Windows doesn't ask for an administrator. (Up to version 1.2.0 the download was a zip. Drawer keeps your settings and history; delete the `Drawer.exe` you unzipped.)
-2. Open Drawer from Start. It lives in the notification area (tray), by the clock.
+2. Open Drawer from Start. It lives in the notification area (tray), by the clock. **Ctrl+Shift+D** opens its panel, which finds and starts everything it does.
 3. If you want it to work while Task Manager or another app running as administrator is in front, open **Settings › General** and click **Turn On…** under Permissions. Windows asks once, then Drawer moves to `C:\Program Files\Drawer`.
 
 Updates work as on the Mac, with **Check for Updates…** in the tray menu. In Program Files, Windows asks for an administrator's approval each time. To update from version 1.2.0 or earlier, quit Drawer (right-click its tray icon → Quit Drawer), then run the new Setup. To uninstall, use Windows' **Settings › Apps › Installed apps**; it asks whether to delete your settings and history too.

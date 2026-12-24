@@ -41,6 +41,10 @@ pub enum RecEvent {
     TogglePause,
     Stop,
     Discard,
+    /// Chosen in Drawer's panel: begin, as the shortcuts do, or one of the menu's items.
+    Begin { full_screen: bool },
+    ChooseFile,
+    OpenFolder,
     /// The countdown's next second.
     Count,
     /// The recorder is running, or why it isn't. `session` tells an old answer from a new one.

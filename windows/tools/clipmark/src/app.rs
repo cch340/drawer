@@ -491,6 +491,8 @@ impl App {
                 }
             }
             ClipEvent::RereadCollection(id) => self.rereads.push(id),
+            ClipEvent::StartActions if self.enabled && self.shared.settings.text_actions => self.start_actions(),
+            ClipEvent::StartActions => {}
             ClipEvent::ActionStep => self.action_step(el),
             ClipEvent::ActionDone { text, replace, refocus } => self.action_done(text, replace, refocus),
             ClipEvent::RestoreClipboard => self.restore_clipboard(),
