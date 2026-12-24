@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private let typemark = TypemarkController()
     private let tilemark = TilemarkController()
     private let screenmark = ScreenmarkController()
+    private let launcher = LauncherController()
     private let typeSettings = TypemarkSettings.shared
     private let prefs = Preferences.shared
     private let clipSettings = ClipmarkSettings.shared
@@ -73,6 +74,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         screenmark.onChange = { [weak self] in self?.toolsChanged() }
         if prefs.screenmarkEnabled { screenmark.rescue() }
 
+        launcher.entries = { [weak self] in self?.features() ?? [] }
+        launcher.isRecording = { [weak self] in self?.screenmark.isRecording ?? false }
+        launcher.start = { [weak self] in self?.start($0) }
+
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = Brand.menuBarImage()
         statusItem = item
@@ -127,6 +132,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                     self?.toolsChanged()
                 }
             }
+            .store(in: &subscriptions)
+        clipSettings.$textActions.dropFirst()
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.toolsChanged() } }
             .store(in: &subscriptions)
         // Clipmark's settings take effect at once (a smaller limit prunes, the capture setting applies).
         clipSettings.objectWillChange
@@ -185,7 +193,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         case .recordArea: screenmark.startOrStop(fullScreen: false, delay: delay)
         case .recordScreen: screenmark.startOrStop(fullScreen: true)
         case .pauseRecording: screenmark.togglePause()
-        default: if let tile = id.tile { tilemark.run(tile) }
+        case .textActions: clipmark?.textActions.start(nil)
+        case .openDrawer: fromMenu ? launcher.open() : launcher.toggle()
+        default:
+            if let tile = id.tile { tilemark.run(tile) } else if let action = id.textAction { clipmark?.textActions.start(action) }
+        }
+    }
+
+    /// What Drawer's panel offers now.
+    private func features() -> [Launcher.Entry] {
+        Launcher.entries(tools: Set(DrawerTool.allCases.filter(prefs.isEnabled)), textActions: clipSettings.textActions,
+                         shortcuts: prefs.shortcuts.filter { !prefs.unavailableShortcuts.contains($0.key) },
+                         recording: screenmark.isRecording ? screenmark.isPaused : nil)
+    }
+
+    /// Something was chosen in Drawer's panel.
+    private func start(_ feature: Feature) {
+        switch feature {
+        case .command(let id): run(id, fromMenu: false)
+        case .editSnippets: typemark.showSnippets()
+        // It may have ended by itself while the panel was open: don't start another.
+        case .stopRecording: if screenmark.isRecording { screenmark.startOrStop(fullScreen: false) }
+        case .editRecording: screenmark.chooseFile()
+        case .recordingsFolder: screenmark.openFolder()
+        case .settings: openSettings()
         }
     }
 
@@ -259,7 +290,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         defer { if !paused { prefs.unavailableShortcuts = unavailable } }
         for id in CommandID.allCases {
             let item = commandItems[id]
-            guard !paused, prefs.isEnabled(id.tool), let shortcut = shortcuts[id] else {
+            guard !paused, prefs.isEnabled(id), let shortcut = shortcuts[id] else {
                 item?.keyEquivalent = ""
                 continue
             }
@@ -289,6 +320,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         updateItems.forEach(menu.addItem)
         menuNeedsUpdate(menu)
         commandItems = [:]
+
+        let open = item("Open Drawer", #selector(runCommand(_:)), symbol: "square.grid.2x2")
+        open.representedObject = CommandID.openDrawer.rawValue
+        commandItems[.openDrawer] = open
+        menu.addItem(open)
+        menu.addItem(.separator())
 
         let tools = tools ?? DrawerTool.allCases.filter(prefs.isEnabled)
         for tool in tools {
@@ -338,6 +375,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             menu.addItem(item("Close All Pins", #selector(closeAllPins)))
         case .clipmark:
             addCommand(.clipboardHistory)
+            if clipSettings.textActions { addCommand(.textActions, title: "Text Actions…") }
             menu.addItem(item("Pause Clipboard History", #selector(togglePause)))
             menu.addItem(item("Clear Clipboard History…", #selector(clearHistory)))
         case .typemark:
@@ -455,6 +493,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     func applicationWillTerminate(_ notification: Notification) {
         typemark.finish()
+        clipmark?.textActions.stop()
         // As late as possible, and only for an update: the file lasts until the new version opens.
         if Updater.shared.isRelaunching { clipmark?.store.handOverKey() }
     }
@@ -490,9 +529,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
     }
 
-    /// Clicking the Dock icon brings open editors forward.
+    /// Clicking the Dock icon brings open editors forward. Opening Drawer again when it has no
+    /// window (from Finder, Spotlight or Launchpad) shows its panel.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        true
+        if LauncherController.hasWindows { return true }
+        launcher.open()
+        return false
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {

@@ -21,7 +21,8 @@ enum ExpandWhen: String, Codable, CaseIterable, Identifiable, Sendable {
 struct Snippet: Codable, Equatable, Identifiable, Sendable {
     var id: Int
     /// What's typed (`;addr`). Lowercase letters match any case, and the text follows it:
-    /// `;Addr` capitalizes, `;ADDR` types it in capitals.
+    /// `;Addr` capitalizes, `;ADDR` types it in capitals. Empty: the snippet is only kept, to copy in the Snippets
+    /// window or find with the search.
     var abbreviation = ""
     /// What it becomes, with variables (`{date}`, `{cursor}`… see `SnippetRenderer`).
     var text = ""
@@ -88,11 +89,10 @@ struct SnippetLibrary: Codable, Equatable, Sendable {
 
     /// Why a snippet won't expand, to show next to it.
     enum Problem: Equatable {
-        case empty, hasSpaces, duplicate, badPattern, patternMatchesNothing
+        case hasSpaces, duplicate, badPattern, patternMatchesNothing
 
         var message: String {
             switch self {
-            case .empty: "Type an abbreviation to use this snippet"
             case .hasSpaces: "An abbreviation can't have spaces"
             case .duplicate: "Another snippet has this abbreviation; only one of them expands"
             case .badPattern: "This isn't a pattern Typemark can read (a regular expression)"
@@ -184,10 +184,10 @@ struct SnippetLibrary: Codable, Equatable, Sendable {
         updateGroup(group) { $0.snippets.append(snippet) }
     }
 
-    /// Why `id` won't expand, if it won't.
+    /// Why `id` won't expand, if it won't. One without an abbreviation isn't meant to.
     func problem(_ id: Int) -> Problem? {
         guard let s = snippet(id) else { return nil }
-        if s.abbreviation.isEmpty { return .empty }
+        if s.abbreviation.isEmpty { return nil }
         if s.pattern {
             guard let regex = try? NSRegularExpression(pattern: s.abbreviation) else { return .badPattern }
             return regex.firstMatch(in: "", range: NSRange(location: 0, length: 0)) == nil ? nil : .patternMatchesNothing
@@ -200,7 +200,7 @@ struct SnippetLibrary: Codable, Equatable, Sendable {
 
     /// The snippet with this abbreviation: exactly as written, or else in any case.
     func snippet(abbreviation: String) -> Snippet? {
-        let plain = all.map(\.snippet).filter { !$0.pattern }
+        let plain = all.map(\.snippet).filter { !$0.pattern && !$0.abbreviation.isEmpty }
         return plain.first { $0.abbreviation == abbreviation }
             ?? plain.first { $0.abbreviation.lowercased() == abbreviation.lowercased() }
     }

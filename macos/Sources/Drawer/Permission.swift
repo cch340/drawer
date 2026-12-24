@@ -23,7 +23,7 @@ enum Permission: CaseIterable {
     var uses: String {
         switch self {
         case .screenRecording: "Needed for every screenshot, Copy Text, scrolling and full page capture, and screen recording."
-        case .accessibility: "Needed for Clipmark to paste for you, paste in order, Typemark, Tilemark, full page capture, and showing the shortcuts you press in a recording."
+        case .accessibility: "Needed for Clipmark to paste for you, paste in order, text actions, Typemark, Tilemark, full page capture, and showing the shortcuts you press in a recording."
         }
     }
 

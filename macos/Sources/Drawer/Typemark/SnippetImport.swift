@@ -42,6 +42,14 @@ enum SnippetImport {
         return found
     }
 
+    /// What makes a snippet the same as another: its abbreviation in any case, or its exact text
+    /// when it has none. nil when it has neither.
+    static func identity(_ s: Snippet) -> [String]? {
+        let abbreviation = s.abbreviation.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !abbreviation.isEmpty { return [abbreviation.lowercased()] }
+        return s.text.allSatisfy(\.isWhitespace) ? nil : ["", s.text]
+    }
+
     /// Another Drawer's snippets.
     static func found(in library: SnippetLibrary) -> Found {
         var found = Found(groups: library.groups)
@@ -129,16 +137,16 @@ enum SnippetImport {
 extension SnippetLibrary {
     /// Adds what was found, each group into the group of the same name (made if needed, named
     /// after `source` when it has none). An abbreviation that's already used, in any case, is
-    /// left out.
+    /// left out; so is a snippet without one whose text is already here.
     mutating func add(_ found: SnippetImport.Found, source: String) -> (added: Int, skipped: Int) {
-        var taken = Set(all.map { $0.snippet.abbreviation.lowercased() })
+        var taken = Set(all.compactMap { SnippetImport.identity($0.snippet) })
         var added = 0, skipped = 0
         for g in found.groups {
             let name = g.name.isEmpty ? source : g.name
             var target = groups.first { $0.name == name }?.id
             for s in g.snippets {
                 let abbreviation = s.abbreviation.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !abbreviation.isEmpty, taken.insert(abbreviation.lowercased()).inserted else { skipped += 1; continue }
+                guard let identity = SnippetImport.identity(s), taken.insert(identity).inserted else { skipped += 1; continue }
                 if target == nil {
                     target = addGroup(name)
                     updateGroup(target!) { $0.enabled = g.enabled; $0.onlyIn = g.onlyIn }

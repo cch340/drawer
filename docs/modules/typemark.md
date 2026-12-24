@@ -33,6 +33,8 @@ Of the Windows version, the Mac's leaves out:
 
 The snippets are in `~/Library/Application Support/Drawer/Typemark/snippets.json`, in the Windows app's format. A file that can't be understood is set aside as `snippets-unreadable-….json`; one that can't be read stops Typemark rather than being overwritten.
 
+**A snippet without an abbreviation** is one to keep and copy: it's never expanded, the search finds it, and nothing warns about it. Every snippet has a Copy button, in the list when pointed at and by the text (`TypemarkController.copySnippet`). It asks for the blanks first, and the copy carries the formatting. Unlike a paste, Clipmark keeps it. `SnippetImport.identity` tells two of them apart by their text when importing.
+
 ## Watching the keyboard
 
 - **An active event tap** (`CGEvent.tapCreate`, `.defaultTap`), which needs Accessibility, the permission Clipmark's paste already uses. It has to be active, not listen-only, so it can hold back the key that finishes an abbreviation: a Return would otherwise send a chat message before the text is in.
@@ -45,7 +47,7 @@ The snippets are in `~/Library/Application Support/Drawer/Typemark/snippets.json
 ## Expanding
 
 1. Check that the same app is in front and the field isn't protected; otherwise give the held key back.
-2. Ask for the blanks, if any. The form and the search are non-activating panels (`ClipmarkPanel`), so the app stays in front and only needs a moment (`refocus`) to take the keys back.
+2. Ask for the blanks, if any. The form and the search are non-activating panels ([`FloatingPanel`](shared-ui.md)), so the app stays in front and only needs a moment (`refocus`) to take the keys back.
 3. Delete the abbreviation with Backspace, then type the text (Unicode events, no keyboard layout involved), or **paste** it when it has line breaks or tabs, is over 200 characters, or is formatted.
 4. Send the held key, and move back to `{cursor}`. After a paste this waits 150 ms: web-based apps take ⌘V from the menu, so a Return right behind it could be read first.
 
@@ -57,7 +59,7 @@ Every posted event carries `ClipmarkController.ownEventMark`, so neither the wat
 
 - `--debug-typemark-checks`: everything above that's pure, plus how key events are read.
 - `--debug-expand "Today ;date, ok" [--immediately]`: what a text would read as.
-- `--debug-snippets [--select ";reply"]`, `--debug-form ";reply"`, `--debug-search`, `--debug-settings 4`.
+- `--debug-snippets [--select ";reply"|kept]`, `--debug-form ";reply"`, `--debug-search`, `--debug-settings 4`.
 
 None of them watches the keyboard, types or saves. The rest has to be tried at the keyboard, with the real app:
 
@@ -67,6 +69,7 @@ None of them watches the keyboard, types or saves. The rest has to be tried at t
 - [ ] In a chat app, `;thanks` then Return: the whole text is sent, not `;thanks`.
 - [ ] `;reply ` opens the form; Return fills it in, Esc leaves `;reply ` as typed, a click elsewhere types nothing.
 - [ ] A formatted snippet in Mail or Notes and in Gmail comes in bold, with its link.
+- [ ] Copy on a snippet with blanks opens the form, then the filled-in text is on the clipboard.
 - [ ] A password field: nothing expands. An excluded app: nothing expands.
 - [ ] With Pinyin on, nothing expands; back in ABC, it does. Option-E then E still gives é.
 - [ ] An abbreviation that's also in macOS's replacements expands once.

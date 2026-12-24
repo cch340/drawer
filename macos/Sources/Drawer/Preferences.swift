@@ -38,11 +38,18 @@ enum DrawerTool: String, CaseIterable {
     }
 }
 
-/// The commands that can have a global shortcut: Cropmark's captures, Clipmark's history,
-/// Typemark's search and pause, Screenmark's recording, and Tilemark's layouts.
+/// The commands that can have a global shortcut: Drawer's own panel, Cropmark's captures,
+/// Clipmark's history and text actions, Typemark's search and pause, Screenmark's recording, and
+/// Tilemark's layouts.
 enum CommandID: String, CaseIterable, Codable {
+    /// The panel that starts everything. It belongs to no tool.
+    case openDrawer
     case area, fullScreen, text, scrolling, fullPage, lastArea
     case clipboardHistory
+    case textActions
+    // One text action each: `TextAction` has the names, after "action".
+    case actionSearch, actionUpper, actionLower, actionTitle, actionJoinLines, actionTrimSpaces, actionUniqueLines
+    case actionTidyJson, actionTimestamp, actionCleanLinks, actionSum
     case searchSnippets, pauseSnippets
     case recordArea, recordScreen, pauseRecording
     // Tilemark's: `TileAction` has the same names, and their titles and shortcuts.
@@ -55,10 +62,16 @@ enum CommandID: String, CaseIterable, Codable {
     /// What it does with the window in front, for Tilemark's commands.
     var tile: TileAction? { TileAction(rawValue: rawValue) }
 
-    var tool: DrawerTool {
+    /// What it does with the selected text, for a text action's own shortcut.
+    var textAction: TextAction? { TextAction.allCases.first { $0.command == self } }
+
+    /// The tool it belongs to; nil for Drawer's own.
+    var tool: DrawerTool? {
         switch self {
+        case .openDrawer: nil
         case .area, .fullScreen, .text, .scrolling, .fullPage, .lastArea: .cropmark
-        case .clipboardHistory: .clipmark
+        case .clipboardHistory, .textActions, .actionSearch, .actionUpper, .actionLower, .actionTitle, .actionJoinLines, .actionTrimSpaces,
+             .actionUniqueLines, .actionTidyJson, .actionTimestamp, .actionCleanLinks, .actionSum: .clipmark
         case .searchSnippets, .pauseSnippets: .typemark
         case .recordArea, .recordScreen, .pauseRecording: .screenmark
         default: .tilemark
@@ -70,19 +83,21 @@ enum CommandID: String, CaseIterable, Codable {
 
     var title: String {
         switch self {
+        case .openDrawer: "Open Drawer"
         case .area: "Capture Area"
         case .fullScreen: "Capture Full Screen"
         case .text: "Copy Text from Area"
         case .scrolling: "Scrolling Capture"
         case .fullPage: "Capture Full Page"
         case .clipboardHistory: "Show Clipboard History"
+        case .textActions: "Text Actions"
         case .lastArea: "Capture Last Area"
         case .searchSnippets: "Search Snippets"
         case .pauseSnippets: "Pause Snippets"
         case .recordArea: "Record Area or Window, or Stop"
         case .recordScreen: "Record Full Screen, or Stop"
         case .pauseRecording: "Pause or Resume Recording"
-        default: tile?.title ?? rawValue
+        default: tile?.title ?? textAction?.name ?? rawValue
         }
     }
 
@@ -98,6 +113,10 @@ enum CommandID: String, CaseIterable, Codable {
         case .fullPage: Shortcut(keyCode: kVK_ANSI_6, carbonModifiers: ctrlShift)
         // ⌃⌥V, as Ctrl+Alt+V on Windows. ⇧⌘V and ⌥⌘V are left alone: apps use them for pasting.
         case .clipboardHistory: Shortcut(keyCode: kVK_ANSI_V, carbonModifiers: controlKey | optionKey)
+        // Windows' Ctrl+Alt+T is Tilemark's Last Two Thirds here.
+        case .textActions: Shortcut(keyCode: kVK_ANSI_A, carbonModifiers: controlKey | optionKey)
+        // Windows' Ctrl+Shift+D. ⇧⌘D is Finder's Desktop, Mail's Send and Safari's Reading List.
+        case .openDrawer: Shortcut(keyCode: kVK_ANSI_D, carbonModifiers: ctrlShift)
         case .searchSnippets, .pauseSnippets: nil
         case .recordArea: Shortcut(keyCode: kVK_ANSI_7, carbonModifiers: ctrlShift)
         case .recordScreen: Shortcut(keyCode: kVK_ANSI_8, carbonModifiers: ctrlShift)
@@ -328,6 +347,13 @@ final class Preferences: ObservableObject {
         didSet { defaults.set(tilemarkCycles, forKey: "tilemark.cycles") }
     }
 
+    /// Whether a command has its shortcut now: its tool is on, and so are Text actions for theirs.
+    func isEnabled(_ command: CommandID) -> Bool {
+        guard let tool = command.tool else { return true }
+        if command == .textActions || command.textAction != nil, !ClipmarkSettings.shared.textActions { return false }
+        return isEnabled(tool)
+    }
+
     func isEnabled(_ tool: DrawerTool) -> Bool {
         switch tool {
         case .cropmark: cropmarkEnabled
@@ -340,6 +366,11 @@ final class Preferences: ObservableObject {
     /// A command with no entry has no shortcut.
     @Published var shortcuts: [CommandID: Shortcut] {
         didSet { saveShortcuts() }
+    }
+    /// What was started from Drawer's panel last, newest first (`Feature.key`).
+    var recentFeatures: [String] {
+        get { defaults.stringArray(forKey: "recentFeatures") ?? [] }
+        set { defaults.set(newValue, forKey: "recentFeatures") }
     }
     /// True while the Settings window is listening for a new shortcut; global shortcuts pause meanwhile.
     @Published var isRecordingShortcut = false
@@ -416,7 +447,12 @@ final class Preferences: ObservableObject {
 
 /// Names keys the way the current keyboard layout prints them, without Shift or other modifiers.
 enum KeyboardLayout {
-    static func character(for keyCode: Int) -> String? {
+    /// The key that gives `character` while ⌘ is held: ⌘C isn't on the same key in every layout.
+    static func keyCode(forCommand character: String) -> Int? {
+        (0..<50).first { self.character(for: $0, modifiers: cmdKey) == character }
+    }
+
+    static func character(for keyCode: Int, modifiers: Int = 0) -> String? {
         for source in [TISCopyCurrentKeyboardLayoutInputSource(), TISCopyCurrentASCIICapableKeyboardLayoutInputSource()] {
             guard let source = source?.takeRetainedValue(),
                   let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
@@ -427,7 +463,7 @@ enum KeyboardLayout {
             var length = 0
             let status = layoutData.withUnsafeBytes { buffer -> OSStatus in
                 guard let layout = buffer.baseAddress?.assumingMemoryBound(to: UCKeyboardLayout.self) else { return -1 }
-                return UCKeyTranslate(layout, UInt16(keyCode), UInt16(kUCKeyActionDisplay), 0, UInt32(LMGetKbdType()),
+                return UCKeyTranslate(layout, UInt16(keyCode), UInt16(kUCKeyActionDisplay), UInt32(modifiers >> 8), UInt32(LMGetKbdType()),
                                       OptionBits(kUCKeyTranslateNoDeadKeysBit), &deadKeyState, chars.count, &length, &chars)
             }
             if status == noErr, length > 0 {

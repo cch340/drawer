@@ -68,6 +68,8 @@ struct TransferFile: Codable, Sendable {
         var ignoredApps: [String]?
         var excludedApps: [String]?
         var tilemarkCycles: Bool?
+        /// Whether Text actions are on (their shortcuts are with the others).
+        var textActions: Bool?
         var screenmark: Screenmark?
     }
 

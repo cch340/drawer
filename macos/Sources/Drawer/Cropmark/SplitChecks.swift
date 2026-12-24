@@ -26,6 +26,8 @@ enum SplitChecks {
         jobs()
         realTable()
         hashTable()
+        reread()
+        smallText()
         print("RESULT: \(failures == 0 ? "all \(count) checks pass" : "\(failures) of \(count) checks fail")")
         return failures == 0
     }
@@ -289,6 +291,87 @@ enum SplitChecks {
         }.count
         print(String(format: "INFO long table: %d of %d hash endings read in bands (%.1f s); one pass over the whole image read %d", found, endings.count, seconds, wholeFound))
         check(found >= endings.count - 1, "hash endings read in a long table: \(found) of \(endings.count)")
+    }
+
+    // MARK: - Reading rows again (the Windows app's `reread.rs`)
+
+    private static func fix(_ old: String, _ new: [String]) -> String {
+        // Words 100 px apart, in this order.
+        RowReread.corrected(old, new.enumerated().map { w(CGFloat($0.offset) * 100, CGFloat($0.offset) * 100 + 50, $0.element) }, gap: 20)
+    }
+
+    private static func reread() {
+        eq(fix("OxabÆ20...344de7 • Finalized\t2026/12/20\t75", ["0xabf120...344de7", "e", "Finalized", "2026/12/20", "75"]),
+           "0xabf120...344de7 • Finalized\t2026/12/20\t75", "a misread word, in its column")
+        eq(fix("To From Oxsgab1c...27046b\tAcrne", ["From", "0x59ab1c...27046b", "To", "Acme"]), "To From 0x59ab1c...27046b\tAcme",
+           "words read in another order stay where they were")
+        eq(fix("Oxlbbc3d. • Finalized ..c8e14f\t150", ["0x1bbc3d...c8e14f", "Finalized", "150"]), "0x1bbc3d...c8e14f • Finalized\t150",
+           "a split hash is whole again, without its loose end")
+        eq(fix("0x33b2da. • Finalized\t2026/12/17", ["0x33b2da...dc7e95", "Finalized", "2026/12/17"]), "0x33b2da...dc7e95 • Finalized\t2026/12/17")
+        eq(fix("0x41d582...7a6b22\t1200", ["Oxæd582...7a6b22", "I2OO"]), "0x41d582...7a6b22\t1200", "a whole hash and a number stay")
+        eq(fix("OxabÆ20...344de7 Ox0473e8...CDCIOba5", ["OxabÄ20...344de7", "Ox0473ä...CDCIOba5"]), "OxabÆ20...344de7 0x0473e8...CDC10ba5",
+           "a misread hash is only replaced by a whole one")
+        eq(fix("INV-1041\tAcme Ltd", ["Number", "Customer", "INV-1041", "Acme", "PAID"]), "INV-1041\tAcme Ltd", "nothing is lost or added")
+        eq(fix("INV-1041\t\tAcme", []), "INV-1041\t\tAcme")
+        eq(fix("", ["INV-1041", "Acme"]), "INV-1041\tAcme", "a row without text gets what is read")
+
+        guard let png = ClipboardIO.pngData(Bitmap(60, 20, white).image()) else { return check(false, "no PNG") }
+        let rows = [(1, png, "Acrne"), (2, png, "Acme"), (3, Data([0]), "Acrne"), (4, png, "")].map { RowReread.Row(id: $0.0, png: $0.1, text: $0.2) }
+        eq(RowReread.run(rows) { _ in [(RowSplitter.Word(left: 0, right: 50, text: "Acme"), 0, 10)] },
+           [.init(id: 1, old: "Acrne", new: "Acme"), .init(id: 4, old: "", new: "Acme")], "only changed rows come back")
+    }
+
+    // MARK: - Small text, read by the real OCR
+
+    /// Lines of text on a picture made at 1 pixel per point, as on a display that isn't Retina.
+    private static func lines(_ rows: [[(x: Int, text: String)]], width: Int, rowHeight: Int, size: CGFloat, dark: Bool = false) -> CGImage {
+        let h = rowHeight * rows.count
+        let ctx = CGContext(data: nil, width: width, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.translateBy(x: 0, y: CGFloat(h))
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.setFillColor(CGColor(gray: dark ? 0.09 : 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: h))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+        let font: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: size), .foregroundColor: dark ? NSColor.white : NSColor.black]
+        for (r, row) in rows.enumerated() {
+            for cell in row {
+                let text = NSAttributedString(string: cell.text, attributes: font)
+                text.draw(at: NSPoint(x: CGFloat(cell.x), y: CGFloat(r * rowHeight) + ((CGFloat(rowHeight) - text.size().height) / 2).rounded()))
+            }
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        return ctx.makeImage()!
+    }
+
+    /// Windows' engine misread a web table at normal zoom, and found nothing in one short row.
+    private static func smallText() {
+        for height in [18, 24, 32, 39] {
+            let row = lines([[(8, "Invoice"), (80, "48151623"), (200, "Acme")]], width: 420, rowHeight: height, size: 13)
+            eq(TextRecognizer.words(in: row).map(\.word.text), ["Invoice", "48151623", "Acme"], "one row, \(height) px")
+            // Copy Text's automatic language reads some short words as Cyrillic look-alikes on
+            // macOS 27, a separate matter: this is about finding the text at all.
+            eq(TextRecognizer.perform(on: row).text.split(whereSeparator: \.isWhitespace).map { TextRecognizer.latinLookalikes(String($0)) }, ["Invoice", "48151623", "Acme"], "Copy Text on one row, \(height) px")
+        }
+        // The same made-up hashes every time.
+        var seed: UInt64 = 7
+        func hex(_ n: Int) -> String {
+            String((0..<n).map { _ in seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Array("0123456789abcdef")[Int(seed >> 60)] })
+        }
+        let hashes = (0..<20).map { _ in "0x\(hex(6))...\(hex(6))" }
+        // At some of these sizes Vision reads whole columns upside down at first (14, mostly).
+        for (size, dark) in [(CGFloat(13), false), (14, false), (14, true), (12, true)] {
+            let table = lines(hashes.enumerated().map { [(16, $0.element), (240, "Finalized"), (400, "2026/12/\(10 + $0.offset)"), (560, "\(1200 + $0.offset)")] },
+                              width: 700, rowHeight: 40, size: size, dark: dark)
+            let model = SplitModel(image: table, plain: table, name: "Small", collections: [])
+            let texts = model.job().run(read: TextRecognizer.words(in:)).rows.map(\.text)
+            let right = zip(texts, hashes).filter { $0.0.hasPrefix($0.1) }.count
+            print("INFO small table, \(Int(size)) px\(dark ? ", dark" : ""): \(right) of \(hashes.count) hashes read whole")
+            for (text, hash) in zip(texts, hashes) where !text.hasPrefix(hash) { print("  \(hash) read as \(text)") }
+            check(right >= 18, "hashes in small type: \(right) of \(hashes.count)")
+            eq(texts.filter { $0.contains("Finalized") && $0.contains("2026/12/") }.count, hashes.count, "no line of small type is read upside down")
+        }
     }
 
     private static func realTable() {

@@ -237,6 +237,14 @@ enum ClipmarkChecks {
         guard let first = try? s.add(NewClip.text("draft", source: "Notes").withFormatting(html: Data("<b>draft</b>".utf8), rtf: nil)).id,
               let twin = try? s.add(.text("final", source: "Mail")).id,
               let other = try? s.add(.text("unrelated")).id else { return check(false, "clips to edit") }
+        if let rows = try? s.addCollection(name: "Read again", rows: [.text("Acrne"), .text("Bolt")]) {
+            let ids = s.list(limit: 0).filter { $0.collection == rows }.map(\.id)
+            eq(try? s.correctRows([(ids[0], "Acrne", "Acme"), (ids[1], "edited since", "Bo1t"), (first, "draft", "no row"), (9999, "", "x")]), 1,
+               "only a row that still has the text it was read from is corrected")
+            eq(ids.map { s.get($0)?.text }, ["Acme", "Bolt"])
+            eq(s.get(first)?.text, "draft", "the history's clips aren't touched")
+            s.deleteCollection(rows)
+        }
         s.setPinned(twin, true)
         try? s.updateText(first, "draft 2")
         eq(s.get(first)?.text, "draft 2", "the text is replaced")

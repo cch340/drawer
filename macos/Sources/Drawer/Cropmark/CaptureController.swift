@@ -89,7 +89,7 @@ final class CaptureController {
             if let id = screen.displayID { scales[id] = screen.backingScaleFactor }
         }
         do {
-            return try await ScreenCapturer.captureDisplays(scales: scales)
+            return try await ScreenCapturer.captureDisplays(scales: scales, own: CaptureVisibility.windows)
         } catch {
             showAlert(title: "Couldn't capture the screen",
                       message: "\(error.localizedDescription)\n\nIf you just granted Screen Recording permission, quit and reopen the app.")
@@ -115,14 +115,14 @@ final class CaptureController {
         overlay.show()
     }
 
-    /// Frames of normal app windows on screen, front to back, in global top-left coordinates.
+    /// Frames of normal app windows on screen (Drawer's too, if captures show them), front to back, in global top-left coordinates.
     static func onScreenWindowRects() -> [CGRect] {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] else { return [] }
-        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let ownPID = ProcessInfo.processInfo.processIdentifier, own = CaptureVisibility.windows
         return list.compactMap { info in
             guard (info[kCGWindowLayer as String] as? Int) == 0,
-                  (info[kCGWindowOwnerPID as String] as? Int32) != ownPID,
+                  (info[kCGWindowOwnerPID as String] as? Int32) != ownPID || (info[kCGWindowNumber as String] as? CGWindowID).map(own.contains) == true,
                   (info[kCGWindowAlpha as String] as? Double ?? 1) > 0.01,
                   let bounds = info[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary),

@@ -15,7 +15,8 @@ enum TextRecognizer {
         }.value
     }
 
-    private static func perform(on image: CGImage) -> Result {
+    /// Blocking; call it off the main thread.
+    static func perform(on image: CGImage) -> Result {
         let textRequest = VNRecognizeTextRequest()
         textRequest.recognitionLevel = .accurate
         textRequest.usesLanguageCorrection = true
@@ -23,16 +24,48 @@ enum TextRecognizer {
 
         let barcodeRequest = VNDetectBarcodesRequest()
 
-        let handler = VNImageRequestHandler(cgImage: image, options: [:])
-        try? handler.perform([textRequest, barcodeRequest])
+        try? VNImageRequestHandler(cgImage: image, options: [:]).perform([barcodeRequest])
 
         let codes = (barcodeRequest.results ?? []).compactMap(\.payloadStringValue)
-        let pieces: [(box: CGRect, text: String)] = (textRequest.results ?? []).compactMap { observation in
+        let pieces: [(box: CGRect, text: String)] = upright(image, textRequest).compactMap { observation in
             guard let best = observation.topCandidates(1).first else { return nil }
             return (observation.boundingBox, best.string.split(separator: " ", omittingEmptySubsequences: false)
-                .map { zerosInNumbers(String($0)) }.joined(separator: " "))
+                .map { digitsInNumbers(String($0)) }.joined(separator: " "))
         }
         return Result(text: arrangeInReadingOrder(pieces), codes: Array(NSOrderedSet(array: codes)) as? [String] ?? codes)
+    }
+
+    /// What `request` reads in `image`, the right way up. At some sizes of type Vision takes whole
+    /// columns of a table for upside-down text and reads "2026/12/21" as "1Z/Z1/9Z0Z"; which sizes
+    /// seems to be chance, and it happens to large type too. It says so, though: such a line's
+    /// corners are the other way round. Reading at another size nearly always puts it right, so
+    /// it's tried until nothing is upside down, and otherwise the best reading is kept (the first,
+    /// when the text really is upside down).
+    private static func upright(_ image: CGImage, _ request: VNRecognizeTextRequest) -> [VNRecognizedTextObservation] {
+        func read(_ picture: CGImage) -> (lines: [VNRecognizedTextObservation], flipped: Int) {
+            try? VNImageRequestHandler(cgImage: picture, options: [:]).perform([request])
+            let lines = request.results ?? []
+            return (lines, lines.filter { $0.topLeft.x > $0.topRight.x }.count)
+        }
+        var best = read(image)
+        let fits = [1.5, 2, 3].filter { Double(image.width * image.height) * $0 * $0 <= 40_000_000 }
+        for scale in fits.isEmpty ? [0.75] : fits where best.flipped > 0 {
+            guard let picture = scaled(image, by: scale) else { break }
+            let again = read(picture)
+            // Boxes are 0–1, so they fit the original as they are.
+            if again.flipped < best.flipped, !again.lines.isEmpty { best = again }
+        }
+        return best.lines
+    }
+
+    private static func scaled(_ image: CGImage, by scale: Double) -> CGImage? {
+        let w = Int(Double(image.width) * scale), h = Int(Double(image.height) * scale)
+        guard w > 0, h > 0, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage()
     }
 
     /// Every word in `image` with where it is (pixels, top-left origin), for Split Rows: a word
@@ -56,10 +89,9 @@ enum TextRecognizer {
         // "corrects" toward dictionary words. (Copy Text keeps it, for sentences.)
         request.usesLanguageCorrection = false
         request.recognitionLanguages = languages
-        try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
         let w = CGFloat(image.width), h = CGFloat(image.height)
         var out: [(word: RowSplitter.Word, top: CGFloat, bottom: CGFloat)] = []
-        for observation in request.results ?? [] {
+        for observation in upright(image, request) {
             guard let best = observation.topCandidates(1).first else { continue }
             let string = best.string
             var index = string.startIndex
@@ -68,7 +100,7 @@ enum TextRecognizer {
                 let end = string[start...].firstIndex(where: \.isWhitespace) ?? string.endIndex
                 // Vision's boxes are 0–1 with the origin at the bottom-left.
                 let box = (try? best.boundingBox(for: start..<end))?.boundingBox ?? observation.boundingBox
-                let text = zerosInNumbers(latinLookalikes(String(string[start..<end])))
+                let text = digitsInNumbers(latinLookalikes(String(string[start..<end])))
                 let word = RowSplitter.Word(left: box.minX * w, right: box.maxX * w, text: text)
                 out.append((word, (1 - box.maxY) * h, (1 - box.minY) * h))
                 index = end
@@ -92,24 +124,36 @@ enum TextRecognizer {
         return String(word.map { map[$0] ?? $0 })
     }
 
-    /// OCR can read zeros in numbers as the letter O ("OxOf7a…", "2O26"). In a word that is
-    /// plainly a number, O means 0: a hex word starting `0x` (hex has no O), or one made only
-    /// of digits, O and number punctuation with at least one digit. Other words are left alone.
-    /// (The same rule as the Windows app's `capture/ocr.rs`.)
-    static func zerosInNumbers(_ word: String) -> String {
+    /// The hex digit `c` is, or that OCR took for it: hex has no O, l, I, g, q, s or z.
+    private static func hexDigit(_ c: Character) -> Character? {
+        switch c {
+        case "O", "o": "0"
+        case "l", "I": "1"
+        case "z", "Z": "2"
+        case "s", "S": "5"
+        case "g", "q": "9"
+        default: c.isASCII && c.isHexDigit ? c : nil
+        }
+    }
+
+    /// OCR can read digits in numbers as letters like them ("OxOf7a…", "0xgb0c", "2O26"). In a
+    /// word that is plainly a number, those are digits: a hex word starting `0x` (`hexDigit`), or
+    /// one made only of digits, O and number punctuation with at least one digit. Other words are
+    /// left alone. (The same rule as the Windows app's `capture/ocr.rs`.)
+    static func digitsInNumbers(_ word: String) -> String {
         let isO: (Character) -> Bool = { $0 == "O" || $0 == "o" }
+        let isDigit: (Character) -> Bool = { $0.isASCII && $0.isNumber }
+        let isDot: (Character) -> Bool = { $0 == "." || $0 == "…" }
         let chars = Array(word)
         if chars.count >= 2, chars[0] == "0" || isO(chars[0]), chars[1] == "x" || chars[1] == "X" {
             let rest = chars.dropFirst(2)
-            if !rest.isEmpty,
-               rest.allSatisfy({ $0.isHexDigit || isO($0) || $0 == "." || $0 == "…" }),
-               rest.contains(where: { $0.isHexDigit }) {
-                return "0" + String(chars[1]) + String(rest.map { isO($0) ? "0" : $0 })
-            }
-            return word
+            let isHex: (Character) -> Bool = { $0.isASCII && $0.isHexDigit }
+            // Letters other than O need a real digit beside them, so a name ("Oxlade") stays.
+            let sure = rest.allSatisfy { isHex($0) || isO($0) || isDot($0) } ? rest.contains(where: isHex) : rest.contains(where: isDigit)
+            let digits = rest.compactMap { isDot($0) ? $0 : hexDigit($0) }
+            return sure && digits.count == rest.count ? "0" + String(chars[1]) + String(digits) : word
         }
-        let numberish: (Character) -> Bool = { $0.isASCII && $0.isNumber || isO($0) || ".,:/-+%".contains($0) }
-        if chars.contains(where: { $0.isASCII && $0.isNumber }), chars.allSatisfy(numberish) {
+        if chars.contains(where: isDigit), chars.allSatisfy({ isDigit($0) || isO($0) || ".,:/-+%".contains($0) }) {
             return String(chars.map { isO($0) ? "0" : $0 })
         }
         return word

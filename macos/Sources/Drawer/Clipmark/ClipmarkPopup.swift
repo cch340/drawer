@@ -47,6 +47,8 @@ enum PopupAction {
     /// Open the picture in Cropmark's editor.
     case editImage(Int64)
     case deleteCollection(Int64)
+    /// Read the text of a collection's pictures again.
+    case rereadCollection(Int64)
     /// Make a Typemark snippet of the clip's text.
     case saveSnippet(Int64)
     case close
@@ -115,10 +117,19 @@ final class ClipmarkPopupModel: ObservableObject {
     func reset() {
         editing = nil
         previews = [:]
+        literal = nil
         query = ""
         filter = .all
         rematch(keepSelection: false)
     }
+
+    /// Text selected in another app to search for: none of its words is a filter, until the
+    /// search is changed.
+    func searchFor(_ text: String) {
+        literal = text
+        query = text
+    }
+    private var literal: String?
 
     var filters: [ClipFilter] { ClipFilter.fixed + collections.map { .collection($0.id) } }
 
@@ -148,7 +159,11 @@ final class ClipmarkPopupModel: ObservableObject {
     private func rematch(keepSelection: Bool, selectedID: Int64? = nil) {
         let keepID = keepSelection ? (selectedID ?? selectedClip?.id) : nil
         let text = [query, filter.term].filter { !$0.isEmpty }.joined(separator: " ")
-        let q = ClipQuery(parsing: text, fuzzy: fuzzySearch)
+        var q = ClipQuery(parsing: text, fuzzy: fuzzySearch)
+        if query == literal {
+            q = ClipQuery(parsing: filter.term, fuzzy: fuzzySearch)
+            q.words += query.split(whereSeparator: \.isWhitespace).map { $0.lowercased() }
+        }
         if let collection = inCollection {
             // A collection's rows, in their order (a search narrows them).
             let rows = clips.indices.filter { clips[$0].collection == collection }
@@ -433,6 +448,8 @@ struct ClipmarkPopupView: View {
                     if let first = model.firstRow(of: c.id) { model.onAction(.pasteInOrder(from: first)) }
                 }
                 .disabled(c.rows == 0)
+                Button("Read the Text Again") { model.onAction(.rereadCollection(c.id)) }
+                    .disabled(c.rows == 0)
                 Divider()
                 Button("Delete “\(name)” and Its \(rows.capitalized)", role: .destructive) {
                     model.onAction(.deleteCollection(c.id))

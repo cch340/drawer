@@ -11,17 +11,14 @@ enum ScreenCapturer {
     static var hasPermission: Bool { CGPreflightScreenCaptureAccess() }
 
     /// Captures every display. `scales` maps display IDs to their backing scale factor
-    /// (2 on Retina) so the images come out at full pixel resolution.
-    static func captureDisplays(scales: [CGDirectDisplayID: CGFloat]) async throws -> [DisplayShot] {
+    /// (2 on Retina) so the images come out at full pixel resolution. `own`: Drawer's windows that
+    /// are in the picture (`CaptureVisibility.windows`).
+    static func captureDisplays(scales: [CGDirectDisplayID: CGFloat], own: [CGWindowID]) async throws -> [DisplayShot] {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        // Leave our own windows (e.g. an open editor) out of the shot.
-        let ownPID = ProcessInfo.processInfo.processIdentifier
-        let ownApps = content.applications.filter { $0.processID == ownPID }
-
         var shots: [DisplayShot] = []
         for display in content.displays {
             guard let scale = scales[display.displayID] else { continue }
-            let filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
+            let filter = content.filter(display, own: own)
             let config = SCStreamConfiguration()
             config.width = Int((CGFloat(display.width) * scale).rounded())
             config.height = Int((CGFloat(display.height) * scale).rounded())
@@ -31,6 +28,15 @@ enum ScreenCapturer {
             shots.append(DisplayShot(displayID: display.displayID, image: image))
         }
         return shots
+    }
+}
+
+extension SCShareableContent {
+    /// All of a display but Drawer, with the windows `own` of Drawer's.
+    func filter(_ display: SCDisplay, own: [CGWindowID]) -> SCContentFilter {
+        let me = ProcessInfo.processInfo.processIdentifier
+        return SCContentFilter(display: display, excludingApplications: applications.filter { $0.processID == me },
+                               exceptingWindows: windows.filter { own.contains($0.windowID) })
     }
 }
 
@@ -56,14 +62,12 @@ final class RegionCapturer: @unchecked Sendable {
     }
 
     /// `rect` is in points, top-left origin, relative to the display.
-    static func make(displayID: CGDirectDisplayID, rect: CGRect, scale: CGFloat) async throws -> RegionCapturer {
+    static func make(displayID: CGDirectDisplayID, rect: CGRect, scale: CGFloat, own: [CGWindowID]) async throws -> RegionCapturer {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
             throw CocoaError(.featureUnsupported)
         }
-        let ownPID = ProcessInfo.processInfo.processIdentifier
-        let ownApps = content.applications.filter { $0.processID == ownPID }
-        let filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
+        let filter = content.filter(display, own: own)
         let config = SCStreamConfiguration()
         config.sourceRect = rect
         config.width = Int((rect.width * scale).rounded())

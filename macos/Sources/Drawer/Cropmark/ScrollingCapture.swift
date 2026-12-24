@@ -40,7 +40,7 @@ final class ScrollingCaptureSession {
     private func run() async {
         let capturer: RegionCapturer
         do {
-            capturer = try await RegionCapturer.make(displayID: displayID, rect: rect, scale: scale)
+            capturer = try await RegionCapturer.make(displayID: displayID, rect: rect, scale: scale, own: CaptureVisibility.windows)
         } catch {
             status.problem = "Couldn't start: \(error.localizedDescription)"
             return

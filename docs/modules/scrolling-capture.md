@@ -15,7 +15,7 @@ Created by `CaptureController.startScrolling(displayID:rect:scale:)` with the ov
    - A `KeyablePanel` holding the SwiftUI `ScrollPanel` (status, Cancel, Done). It's placed below the area, or above it if there's no room, or inside at the bottom. Return is Done and Esc is Cancel.
    - The selection arrives in display-local top-left points. The window frames need global bottom-left coordinates: `x = screen.frame.minX + rect.minX`, `y = screen.frame.maxY − rect.maxY`.
 2. **`run()`**
-   - Makes a `RegionCapturer` for the rect, using ScreenCaptureKit's `sourceRect` with Cropmark's own windows excluded.
+   - Makes a `RegionCapturer` for the rect, using ScreenCaptureKit's `sourceRect` with Drawer's own windows left out, but for those in `CaptureVisibility`.
    - Then loops: capture → `stitcher.add(frame)` → update `ScrollStatus` → sleep 100 ms.
 
 `finish(keep:)` stops the loop and closes the windows. When keeping, it composes the image and passes it to `onFinish`, which ends in `CaptureController.deliver`, so *After capturing* applies here too. The `.full` outcome finishes automatically.

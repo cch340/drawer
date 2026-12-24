@@ -275,6 +275,23 @@ final class ClipStore {
         clip.collection.map { Self.rowKey($0, clip.position) } ?? hash
     }
 
+    /// Gives collection rows corrected text (read again by Cropmark): each a clip's id, the text
+    /// it was corrected from, and the new text. A row deleted, or given other text, since then is
+    /// left alone. Returns how many changed.
+    func correctRows(_ rows: [(id: Int64, old: String, new: String)]) throws -> Int {
+        try db.transaction {
+            var changed = 0
+            for row in rows {
+                guard let clip = get(row.id), clip.collection != nil, clip.text == row.old else { continue }
+                // Its hash is the key of its place, so it stays.
+                try db.run("UPDATE clips SET body = ? WHERE id = ?", [.blob(sealBody(source: clip.source, text: row.new)), .int(row.id)])
+                bodies[row.id] = nil
+                changed += 1
+            }
+            return changed
+        }
+    }
+
     // MARK: - Reading
 
     /// Up to `limit` clips of the history (pinned ones first, then most recently used first),
