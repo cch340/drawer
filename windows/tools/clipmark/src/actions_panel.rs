@@ -2,8 +2,8 @@
 //! chosen one makes of it on the right. Enter replaces the selection, Ctrl+Enter copies; Esc,
 //! or clicking elsewhere, closes it.
 
-use crate::actions::{Entry, MAX_CHARS, Offset, Outcome, entries, normalized};
-use crate::events::ClipEvent;
+use crate::actions::{Action, Entry, MAX_CHARS, Offset, Outcome, entries, normalized};
+use crate::events::{Answer, ClipEvent};
 use crate::host::{ClipCtx, Clipmark, UiWindow};
 use drawer_shell::style::{palette, palette_for};
 use drawer_shell::theme::{accent, semibold};
@@ -12,7 +12,7 @@ use egui::{Align, FontId, Key, Layout, RichText, Sense, Stroke, Ui, UiBuilder, v
 use winit::event::WindowEvent;
 
 /// Client size in points.
-pub const SIZE: (f32, f32) = (700.0, 490.0);
+pub const SIZE: (f32, f32) = (700.0, 522.0);
 const ROW_H: f32 = 32.0;
 const LIST_W: f32 = 210.0;
 /// More of a result than this isn't drawn (all of it is pasted or copied).
@@ -44,9 +44,22 @@ pub struct ActionsPanel {
     reveal: bool,
 }
 
-/// What a press of Enter does with an outcome.
-fn replaces(source: &Source, outcome: &Outcome) -> bool {
+/// Whether an outcome goes in place of the text (otherwise it's copied).
+pub fn replaces(source: &Source, outcome: &Outcome) -> bool {
     *source == Source::Selection && !outcome.copy_only
+}
+
+/// The text to work on, with `\n` line ends, or why there's none.
+pub fn checked(source: Source, text: &str) -> (Source, String) {
+    let text = normalized(text);
+    let source = match source {
+        Source::Nothing(why) => Source::Nothing(why),
+        Source::Selection if text.trim().is_empty() => Source::Nothing("There's no text in the selection.".into()),
+        Source::Clipboard if text.trim().is_empty() => Source::Nothing(NO_TEXT.into()),
+        _ if text.chars().nth(MAX_CHARS).is_some() => Source::Nothing(format!("That's more than {MAX_CHARS} characters, too long for text actions.")),
+        source => source,
+    };
+    (source, text)
 }
 
 /// As much of `text` as is worth drawing.
@@ -72,13 +85,8 @@ fn shown(text: &str) -> String {
 
 impl ActionsPanel {
     pub fn new(source: Source, text: &str, offset: Offset) -> ActionsPanel {
-        let text = normalized(text);
-        let (source, entries) = match source {
-            Source::Nothing(why) => (Source::Nothing(why), Vec::new()),
-            source if text.trim().is_empty() => (Source::Nothing(if source == Source::Selection { "There's no text in the selection.".into() } else { NO_TEXT.into() }), Vec::new()),
-            _ if text.chars().nth(MAX_CHARS).is_some() => (Source::Nothing(format!("That's more than {MAX_CHARS} characters, too long for text actions.")), Vec::new()),
-            source => (source, entries(&text, offset)),
-        };
+        let (source, text) = checked(source, text);
+        let entries = if matches!(source, Source::Nothing(_)) { Vec::new() } else { entries(&text, offset) };
         let about = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim().chars().take(200).collect();
         ActionsPanel { source, about, entries, query: String::new(), selected: 0, focus_box: true, answered: false, dark: false, reveal: false }
     }
@@ -87,10 +95,10 @@ impl ActionsPanel {
         self.query = query.into();
     }
 
-    fn answer(&mut self, events: &mut Vec<ClipEvent>, text: Option<String>, replace: bool, refocus: bool) {
+    fn answer(&mut self, events: &mut Vec<ClipEvent>, answer: Answer, refocus: bool) {
         if !self.answered {
             self.answered = true;
-            events.push(ClipEvent::ActionDone { text, replace, refocus });
+            events.push(ClipEvent::ActionDone { answer, refocus });
         }
     }
 
@@ -217,10 +225,14 @@ impl UiWindow<Clipmark> for ActionsPanel {
                 let entry = found.get(self.selected).map(|i| &self.entries[*i]);
                 ui.vertical(|ui| self.result(ui, entry));
             });
-            let outcome = found.get(self.selected).and_then(|i| self.entries[*i].outcome.as_ref());
+            let entry = found.get(self.selected).map(|i| &self.entries[*i]);
+            let outcome = entry.and_then(|e| e.outcome.as_ref());
+            let searches = entry.is_some_and(|e| e.action == Action::Search);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if let Some(outcome) = outcome {
-                    if replaces(&self.source, outcome) {
+                    if searches {
+                        picked |= accent_button(ui, Some(glyph::SEARCH), "Search").on_hover_text("Enter").clicked();
+                    } else if replaces(&self.source, outcome) {
                         picked |= accent_button(ui, None, "Replace").on_hover_text("Enter").clicked();
                         copy |= button(ui, Some(glyph::COPY), "Copy").on_hover_text("Ctrl+Enter").clicked();
                     } else {
@@ -229,6 +241,7 @@ impl UiWindow<Clipmark> for ActionsPanel {
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     let keys = match outcome {
+                        Some(_) if searches => "to search   Esc to close",
                         Some(o) if replaces(&self.source, o) => "to replace it   Ctrl+Enter to copy   Esc to close",
                         Some(_) => "to copy the result   Esc to close",
                         None => "",
@@ -245,24 +258,29 @@ impl UiWindow<Clipmark> for ActionsPanel {
         });
         if copy || picked || enter {
             let found = self.found();
-            if let Some(outcome) = found.get(self.selected).and_then(|i| self.entries[*i].outcome.clone()) {
-                let replace = !copy && replaces(&self.source, &outcome);
-                self.answer(app.events, Some(outcome.text), replace, true);
+            let chosen = found.get(self.selected).map(|i| &self.entries[*i]);
+            if let Some((action, outcome)) = chosen.and_then(|e| Some((e.action, e.outcome.clone()?))) {
+                let answer = match action {
+                    Action::Search => Answer::Search(outcome.text),
+                    _ if !copy && replaces(&self.source, &outcome) => Answer::Replace(outcome.text),
+                    _ => Answer::Copy(outcome.text),
+                };
+                self.answer(app.events, answer, true);
             }
         } else if esc {
-            self.answer(app.events, None, false, true);
+            self.answer(app.events, Answer::Nothing, true);
         }
     }
 
     fn raw_event(&mut self, event: &WindowEvent, app: &mut ClipCtx) -> bool {
         if let WindowEvent::Focused(false) = event {
-            self.answer(app.events, None, false, false);
+            self.answer(app.events, Answer::Nothing, false);
         }
         false
     }
 
     fn close_requested(&mut self, app: &mut ClipCtx) -> bool {
-        self.answer(app.events, None, false, true);
+        self.answer(app.events, Answer::Nothing, true);
         false
     }
 
@@ -275,7 +293,6 @@ impl UiWindow<Clipmark> for ActionsPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::actions::Action;
 
     fn panel(source: Source, text: &str) -> ActionsPanel {
         ActionsPanel::new(source, text, &|_| 0)

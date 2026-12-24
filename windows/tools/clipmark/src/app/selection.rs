@@ -6,16 +6,19 @@
 //!   the history.
 //! - The keys of the shortcut must be let go first. A letter still held repeats, and would be
 //!   typed over the selection.
+//! - An action with a shortcut of its own runs without the panel. What it did is said in a toast
+//!   when it doesn't show in the text.
 //! - In a terminal Ctrl+C stops the running program when nothing is selected, so there (and when
 //!   nothing is selected elsewhere) the text already on the clipboard is used, and results are
 //!   only copied.
 
 use super::{App, PASTE_DELAY};
-use crate::actions::for_clipboard;
-use crate::actions_panel::{ActionsPanel, SIZE, Source};
+use crate::actions::{Action, Offset, for_clipboard, search_term};
+use crate::actions_panel::{ActionsPanel, SIZE, Source, checked, replaces};
 use crate::capture::OWN_MARKER;
-use crate::events::ClipEvent;
+use crate::events::{Answer, ClipEvent};
 use crate::host::{WindowKind, WindowSpec};
+use crate::popup::Popup;
 use drawer_shell::PixelRect;
 use drawer_win::clipboard::{self, Data, Snapshot};
 use drawer_win::{clock, focus, input};
@@ -35,12 +38,13 @@ const RESTORE_AFTER: Duration = Duration::from_millis(600);
 /// Images on the clipboard up to this size are put back.
 const MAX_IMAGE: usize = 64 * 1024 * 1024;
 
-/// Text actions under way: at most one of these at a time.
+/// Text actions under way: at most one of these at a time. `run`: the one action whose shortcut
+/// was pressed; without one, the panel opens.
 pub(super) enum Stage {
     /// The shortcut was pressed; waiting for its keys to be let go.
-    Release { target: HWND, until: Instant },
+    Release { target: HWND, run: Option<Action>, until: Instant },
     /// Ctrl+C was typed; waiting for the clipboard to change from `before`.
-    Copying { target: HWND, saved: Snapshot, before: u32, until: Instant },
+    Copying { target: HWND, run: Option<Action>, saved: Snapshot, before: u32, until: Instant },
     /// The panel is open.
     Open { target: HWND, window: WindowId },
     /// The result goes in as soon as the app has the focus back.
@@ -63,6 +67,41 @@ impl Asked {
     }
 }
 
+/// What a single action, run without the panel, comes to.
+#[derive(PartialEq, Debug)]
+enum Doing {
+    Replace(String),
+    /// Copy the text, then say this.
+    Copy { text: String, title: String, detail: String },
+    Search(String),
+    /// There's nothing to do: why.
+    Say(String),
+}
+
+/// What `action` comes to over `text`. `read_only`: the text can't be changed where it is.
+fn doing(action: Action, source: Source, text: &str, read_only: bool, offset: Offset) -> Doing {
+    if action == Action::Search {
+        // Without a selection, the history opens as it always does.
+        return Doing::Search(if source == Source::Selection { search_term(text).unwrap_or_default() } else { String::new() });
+    }
+    let (source, text) = checked(source, text);
+    if let Source::Nothing(why) = source {
+        return Doing::Say(why);
+    }
+    let Some(outcome) = action.apply(&text, offset) else { return Doing::Say(action.nothing().into()) };
+    if replaces(&source, &outcome) && !read_only {
+        return Doing::Replace(outcome.text);
+    }
+    let (title, detail) = if outcome.copy_only {
+        (outcome.text.clone(), "Copied".to_string())
+    } else if source == Source::Clipboard {
+        ("Copied".into(), format!("Nothing was selected, so {} used the text you copied last", action.title()))
+    } else {
+        ("Copied".into(), "This text can't be changed here, so paste the result where you want it".into())
+    };
+    Doing::Copy { text: outcome.text, title, detail }
+}
+
 /// How long after asking for a copy one may still be only that.
 const LATE_WITHIN: Duration = Duration::from_secs(2);
 
@@ -83,11 +122,13 @@ impl App {
         matches!(self.actions, Some(Stage::Copying { .. }))
     }
 
-    /// The Text actions shortcut was pressed.
-    pub(super) fn start_actions(&mut self) {
+    /// The Text actions shortcut was pressed, or that of one action (`run`).
+    pub(super) fn start_actions(&mut self, run: Option<Action>) {
         match &self.actions {
-            Some(Stage::Open { .. }) => return self.action_done(None, false, true),
+            Some(Stage::Open { .. }) => return self.close_actions(true),
             Some(_) => return,
+            // Its own shortcut closes the history again, as the history's does.
+            None if self.popup_visible && run == Some(Action::Search) => return self.hide_popup(true),
             None if self.popup_visible => return,
             None => {}
         }
@@ -95,7 +136,7 @@ impl App {
         self.restore_clipboard();
         let Some(target) = input::foreground_window() else { return };
         input::mask_modifiers();
-        self.actions = Some(Stage::Release { target, until: Instant::now() + RELEASE_WITHIN });
+        self.actions = Some(Stage::Release { target, run, until: Instant::now() + RELEASE_WITHIN });
         self.scheduler.add(Instant::now(), ClipEvent::ActionStep);
     }
 
@@ -103,16 +144,18 @@ impl App {
     pub(super) fn action_step(&mut self, el: &ActiveEventLoop) {
         let now = Instant::now();
         match self.actions.take() {
-            Some(Stage::Release { target, until }) => {
-                let held = self.shared.settings.actions_shortcut.is_some_and(|s| input::shortcut_held(s.key().vk));
+            Some(Stage::Release { target, run, until }) => {
+                let settings = &self.shared.settings;
+                let shortcut = run.map_or(settings.actions_shortcut, |a| settings.action_shortcuts.get(&a).copied());
+                let held = shortcut.is_some_and(|s| input::shortcut_held(s.key().vk));
                 if held && now < until {
-                    self.actions = Some(Stage::Release { target, until });
+                    self.actions = Some(Stage::Release { target, run, until });
                     self.scheduler.add(now + STEP, ClipEvent::ActionStep);
                 } else if !held && input::foreground_window() == Some(target) {
-                    self.read_selection(target, el);
+                    self.read_selection(target, run, el);
                 }
             }
-            Some(Stage::Copying { target, saved, before, until }) => {
+            Some(Stage::Copying { target, run, saved, before, until }) => {
                 // Changed, but maybe still being written: an emptied clipboard isn't the copy yet.
                 let copied = (clipboard::sequence_number() != before).then(|| clipboard::read(None, 0).ok()).flatten().filter(|s| !s.formats.is_empty());
                 match copied {
@@ -127,17 +170,18 @@ impl App {
                         } else {
                             (Source::Selection, copy.text.unwrap_or_default())
                         };
-                        self.open_actions(el, target, source, &text, None);
+                        self.got_text(el, target, run, source, &text);
                     }
                     None if now < until => {
-                        self.actions = Some(Stage::Copying { target, saved, before, until });
+                        self.actions = Some(Stage::Copying { target, run, saved, before, until });
                         self.scheduler.add(now + STEP, ClipEvent::ActionStep);
                     }
                     None => {
                         if clipboard::sequence_number() != before {
                             put_back(&saved);
                         }
-                        self.open_with_clipboard(el, target, saved);
+                        // Nothing of a private copy was read, so there's no text in it here.
+                        self.got_text(el, target, run, Source::Clipboard, &saved.text.unwrap_or_default());
                     }
                 }
             }
@@ -147,7 +191,7 @@ impl App {
     }
 
     /// Copies the selection of the app in front, or says why not.
-    fn read_selection(&mut self, target: HWND, el: &ActiveEventLoop) {
+    fn read_selection(&mut self, target: HWND, run: Option<Action>, el: &ActiveEventLoop) {
         let app = input::process_name(target).unwrap_or_default();
         let stay_out = if self.shared.settings.ignores_app(&app) {
             Some(format!("{app} is one of the apps Clipmark leaves alone (Settings › Clipmark)."))
@@ -158,26 +202,57 @@ impl App {
         };
         if let Some(why) = stay_out {
             self.log(format_args!("text actions: stayed out of {app:?}"));
-            return self.open_actions(el, target, Source::Nothing(why), "", None);
+            return self.got_text(el, target, run, Source::Nothing(why), "");
         }
         let Ok(saved) = clipboard::read(None, MAX_IMAGE) else {
             self.log(format_args!("text actions: the clipboard was busy"));
-            return self.open_actions(el, target, Source::Nothing("Another app is using the clipboard. Try again in a moment.".into()), "", None);
+            return self.got_text(el, target, run, Source::Nothing("Another app is using the clipboard. Try again in a moment.".into()), "");
         };
         if is_terminal(&app, &input::class_name(target)) || focus::focus_is_web_terminal() {
-            return self.open_with_clipboard(el, target, saved);
+            return self.got_text(el, target, run, Source::Clipboard, &saved.text.unwrap_or_default());
         }
         let before = clipboard::sequence_number();
         input::send_copy();
         self.asked_to_copy = Some(Asked { app, text: None, until: Instant::now() + LATE_WITHIN });
-        self.actions = Some(Stage::Copying { target, saved, before, until: Instant::now() + COPY_WITHIN });
+        self.actions = Some(Stage::Copying { target, run, saved, before, until: Instant::now() + COPY_WITHIN });
         self.scheduler.add(Instant::now() + STEP, ClipEvent::ActionStep);
     }
 
-    /// The panel over the text that was on the clipboard already.
-    fn open_with_clipboard(&mut self, el: &ActiveEventLoop, target: HWND, saved: Snapshot) {
-        // Nothing of a private copy was read, so there's no text in it here.
-        self.open_actions(el, target, Source::Clipboard, &saved.text.unwrap_or_default(), None);
+    /// The text is known, or why there's none: open the panel over it, or run the one action.
+    fn got_text(&mut self, el: &ActiveEventLoop, target: HWND, run: Option<Action>, source: Source, text: &str) {
+        let Some(action) = run else { return self.open_actions(el, target, source, text, None) };
+        if !self.enabled {
+            return;
+        }
+        let read_only = source == Source::Selection && focus::focus_is_read_only_page();
+        self.log(format_args!("text actions: {action:?} over {} characters", text.chars().count()));
+        match doing(action, source, text, read_only, &clock::local_offset) {
+            Doing::Replace(text) => self.put_result(target, &text),
+            Doing::Copy { text, title, detail } => {
+                if self.copy_result(&text) {
+                    self.say(title, detail, true);
+                }
+            }
+            Doing::Search(text) => self.search_clips(el, target, &text),
+            Doing::Say(why) => self.say(action.title(), why, false),
+        }
+    }
+
+    /// Opens the history over `target` with a search for `text`.
+    fn search_clips(&mut self, el: &ActiveEventLoop, target: HWND, text: &str) {
+        self.show_popup(el, None);
+        // The app the text was selected in, whatever has the focus just now.
+        self.target = Some(target);
+        if let Some(id) = self.popup {
+            if let Some(popup) = self.host.content_mut::<Popup>(id).filter(|_| !text.is_empty()) {
+                popup.search_for(text);
+            }
+            self.host.request_repaint(id);
+        }
+    }
+
+    fn say(&mut self, title: impl Into<String>, detail: impl Into<String>, copied: bool) {
+        self.messages.push(super::Message { title: title.into(), detail: detail.into(), copied });
     }
 
     /// Opens the panel, where the history opens too. `at` places it exactly (the harness).
@@ -215,25 +290,37 @@ impl App {
         }
     }
 
-    /// The panel was answered: `text` goes into the app in place of the selection, or on the
-    /// clipboard; nothing when it was closed.
-    pub(super) fn action_done(&mut self, text: Option<String>, replace: bool, refocus: bool) {
-        let Some(Stage::Open { target, window }) = self.actions.take_if(|s| matches!(s, Stage::Open { .. })) else { return };
-        self.host.close(window);
+    /// Closes the panel without an answer.
+    fn close_actions(&mut self, refocus: bool) {
+        if let Some(Stage::Open { target, window }) = self.actions.take_if(|s| matches!(s, Stage::Open { .. })) {
+            self.host.close(window);
+            if refocus && self.live && input::is_window(target) {
+                input::bring_to_front(target);
+            }
+        }
+    }
+
+    /// The panel was answered.
+    pub(super) fn action_done(&mut self, answer: Answer, refocus: bool, el: &ActiveEventLoop) {
+        let Some(Stage::Open { target, .. }) = self.actions else { return };
         if !self.live {
-            println!("PICKED {}", text.map_or("nothing".into(), |t| format!("{}: {t}", if replace { "replace" } else { "copy" })));
+            println!("PICKED {answer:?}");
+        }
+        // The history takes the focus next, not the app.
+        self.close_actions(refocus && !matches!(answer, Answer::Search(_)));
+        if !self.live {
             return;
         }
-        if refocus && input::is_window(target) {
-            input::bring_to_front(target);
-        }
-        match text {
-            Some(text) if replace => {
+        match answer {
+            Answer::Replace(text) => {
                 self.actions = Some(Stage::Putting { target, text });
                 self.scheduler.add(Instant::now() + PASTE_DELAY, ClipEvent::ActionStep);
             }
-            Some(text) => self.copy_result(&text),
-            None => {}
+            Answer::Copy(text) => {
+                self.copy_result(&text);
+            }
+            Answer::Search(text) => self.search_clips(el, target, &text),
+            Answer::Nothing => {}
         }
     }
 
@@ -241,7 +328,10 @@ impl App {
     fn put_result(&mut self, target: HWND, text: &str) {
         if input::foreground_window() != Some(target) || focus::focus_is_password() {
             self.log(format_args!("text actions: the app didn't take the focus back, so the result was copied"));
-            return self.copy_result(text);
+            if self.copy_result(text) {
+                self.say("Copied", "The app didn't take the focus back, so paste the result yourself", true);
+            }
+            return;
         }
         let saved = clipboard::read(None, MAX_IMAGE);
         if let Err(e) = clipboard::write(&[Data::Text(&for_clipboard(text)), Data::Marker(OWN_MARKER)]) {
@@ -257,11 +347,14 @@ impl App {
         }
     }
 
-    /// An ordinary copy, which joins the history like any other.
-    fn copy_result(&mut self, text: &str) {
-        if let Err(e) = clipboard::write(&[Data::Text(&for_clipboard(text))]) {
+    /// An ordinary copy, which joins the history like any other. Says so when it fails.
+    fn copy_result(&mut self, text: &str) -> bool {
+        let copied = clipboard::write(&[Data::Text(&for_clipboard(text))]);
+        if let Err(e) = &copied {
             self.log(format_args!("text actions: couldn't copy the result: {e}"));
+            self.say("Couldn't copy the result", "Another app is using the clipboard. Try again in a moment.", false);
         }
+        copied.is_ok()
     }
 
     /// Puts back what was on the clipboard before a result was pasted, unless something was
@@ -312,6 +405,24 @@ mod tests {
         assert!(!asked.explains("winword.exe", Some("something else"), now), "the person copied that");
         assert!(!asked.explains("chrome.exe", Some("selected"), now));
         assert!(!asked.explains("winword.exe", Some("selected"), now + LATE_WITHIN));
+    }
+
+    #[test]
+    fn one_action_replaces_copies_searches_or_says_why() {
+        let over = |action, source, text: &str, read_only| doing(action, source, text, read_only, &|_| 0);
+        assert_eq!(over(Action::Upper, Source::Selection, "abc", false), Doing::Replace("ABC".into()));
+        let Doing::Copy { text, title, detail } = over(Action::Upper, Source::Selection, "abc", true) else { panic!("a page can't be changed") };
+        assert!(text == "ABC" && title == "Copied" && detail.contains("can't be changed"));
+        let Doing::Copy { detail, .. } = over(Action::Upper, Source::Clipboard, "abc", false) else { panic!("nothing to replace") };
+        assert!(detail.contains("Nothing was selected"), "{detail}");
+        let Doing::Copy { text, title, .. } = over(Action::Sum, Source::Selection, "1\r\n2", false) else { panic!("a total is copied") };
+        assert!(text == "3" && title == "3", "the total shows");
+        assert_eq!(over(Action::TidyJson, Source::Selection, "abc", false), Doing::Say(Action::TidyJson.nothing().into()));
+        assert_eq!(over(Action::Upper, Source::Nothing("why".into()), "", false), Doing::Say("why".into()));
+
+        assert_eq!(over(Action::Search, Source::Selection, "INV-1041\r\n", true), Doing::Search("INV-1041".into()));
+        assert_eq!(over(Action::Search, Source::Clipboard, "copied before", false), Doing::Search(String::new()), "nothing selected: the whole history");
+        assert_eq!(over(Action::Search, Source::Nothing("why".into()), "", false), Doing::Search(String::new()));
     }
 
     #[test]

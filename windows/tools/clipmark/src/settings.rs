@@ -1,7 +1,9 @@
 //! Clipmark's settings, kept as JSON in `%APPDATA%\Clipmark\settings.json`. Drawer's Settings
 //! window changes them (Clipboard and Shortcuts pages).
 
+use crate::actions::Action;
 use drawer_win::shortcut::{MOD_ALT, MOD_CONTROL, MOD_WIN};
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -69,6 +71,18 @@ pub struct Settings {
     pub text_actions: bool,
     /// Opens Text actions; `None` when removed in Settings.
     pub actions_shortcut: Option<Shortcut>,
+    /// Shortcuts that run one text action straight away, without the panel. None at first: each
+    /// takes its keys from every other app.
+    #[serde(deserialize_with = "known_actions")]
+    pub action_shortcuts: BTreeMap<Action, Shortcut>,
+}
+
+/// Reads shortcuts by action, leaving out what this version doesn't know, so that an action from
+/// a newer one doesn't make the whole file unreadable.
+pub fn known_actions<'de, D: serde::Deserializer<'de>>(from: D) -> Result<BTreeMap<Action, Shortcut>, D::Error> {
+    let all: BTreeMap<String, serde_json::Value> = serde::Deserialize::deserialize(from)?;
+    let known = |(name, keys)| Some((serde_json::from_value(serde_json::Value::String(name)).ok()?, serde_json::from_value(keys).ok()?));
+    Ok(all.into_iter().filter_map(known).collect())
 }
 
 impl Default for Settings {
@@ -85,6 +99,7 @@ impl Default for Settings {
             fuzzy_search: false,
             text_actions: true,
             actions_shortcut: Some(DEFAULT_ACTIONS_SHORTCUT),
+            action_shortcuts: BTreeMap::new(),
         }
     }
 }
@@ -187,6 +202,18 @@ mod tests {
         std::fs::write(&path, "{ not json").unwrap();
         assert_eq!(Settings::load(&path), Settings::default());
         assert!(path.with_extension("json.bad").exists());
+    }
+
+    #[test]
+    fn an_action_from_a_newer_version_is_left_out() {
+        let dir = tempdir();
+        let path = dir.join("settings.json");
+        std::fs::write(&path, r#"{ "maxClips": 100, "actionShortcuts": { "tidyJson": { "vk": 74, "mods": 3 }, "translate": { "vk": 75, "mods": 3 } } }"#).unwrap();
+        let settings = Settings::load(&path);
+        assert_eq!(settings.max_clips, 100, "the rest still loads");
+        assert_eq!(settings.action_shortcuts, BTreeMap::from([(Action::TidyJson, Shortcut::new(74, MOD_CONTROL | MOD_ALT))]));
+        settings.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), settings);
     }
 
     #[test]

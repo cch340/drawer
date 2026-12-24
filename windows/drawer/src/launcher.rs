@@ -149,7 +149,7 @@ pub fn entries(tools: &Tools, recording: Option<bool>) -> Vec<Entry> {
         add(Feature::History, Some(Page::Clipmark), "Clipboard history", "History", "paste copied clips", keys, glyph::HISTORY);
         if clip.settings().text_actions {
             let keys = clip.settings().actions_shortcut.filter(|_| !clip.is_taken(ClipKey::Actions));
-            let words = "selection uppercase lowercase title case join lines trim spaces duplicates json timestamp links sum total";
+            let words = "selection uppercase lowercase title case join lines trim spaces duplicates json timestamp links sum total search find clips";
             add(Feature::TextActions, Some(Page::Clipmark), "Text actions", "Text actions", words, keys, glyph::RENAME);
         }
     }

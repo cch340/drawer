@@ -9,8 +9,15 @@ use std::collections::HashSet;
 /// Longer text than this (in characters) isn't worked on.
 pub const MAX_CHARS: usize = 500_000;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// The most of a selection that's searched for, in characters.
+const MAX_SEARCH: usize = 200;
+
+/// Its names are in the settings and in `.drawer` files (`tidyJson`).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Action {
+    /// Finds the text in the clipboard history. The only one that makes no text of its own.
+    Search,
     Upper,
     Lower,
     Title,
@@ -56,7 +63,8 @@ pub struct Entry {
 pub type Offset<'a> = &'a dyn Fn(i64) -> i64;
 
 impl Action {
-    pub const ALL: [Action; 10] = [
+    pub const ALL: [Action; 11] = [
+        Action::Search,
         Action::Upper,
         Action::Lower,
         Action::Title,
@@ -71,6 +79,7 @@ impl Action {
 
     pub fn title(self) -> &'static str {
         match self {
+            Action::Search => "Search my clips",
             Action::Upper => "UPPERCASE",
             Action::Lower => "lowercase",
             Action::Title => "Title Case",
@@ -87,6 +96,7 @@ impl Action {
     /// Other words that find it.
     fn keywords(self) -> &'static str {
         match self {
+            Action::Search => "find look up clipboard history",
             Action::Upper => "capitals caps case",
             Action::Lower => "small case",
             Action::Title => "capitalize",
@@ -103,6 +113,7 @@ impl Action {
     /// Why there's nothing to do.
     pub fn nothing(self) -> &'static str {
         match self {
+            Action::Search => "There's no text to search for.",
             Action::Upper | Action::Lower | Action::Title => "It's like that already.",
             Action::JoinLines => "There are no line breaks in it.",
             Action::TrimSpaces => "There are no extra spaces or blank lines in it.",
@@ -123,6 +134,10 @@ impl Action {
     /// What it makes of `text`, or `None` when it would change nothing.
     pub fn apply(self, text: &str, offset: Offset) -> Option<Outcome> {
         let outcome = match self {
+            // What to search for, even when that's all of the text.
+            Action::Search => {
+                return search_term(text).map(|term| Outcome { note: Some("Opens the clipboard history with the clips that have this.".into()), ..Outcome::new(term) });
+            }
             Action::Upper => Outcome::new(text.to_uppercase()),
             Action::Lower => Outcome::new(text.to_lowercase()),
             Action::Title => Outcome::new(title_case(text)),
@@ -148,6 +163,14 @@ pub fn entries(text: &str, offset: Offset) -> Vec<Entry> {
         None => 2,
     });
     all
+}
+
+/// What to look for in the history: the first line with anything on it, without the comma or full
+/// stop it ends with (a clip may have it in another place), and not more than `MAX_SEARCH`.
+pub fn search_term(text: &str) -> Option<String> {
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let bare = line.trim_end_matches([',', '.', ';', ':']).trim_end();
+    Some(if bare.is_empty() { line } else { bare }.chars().take(MAX_SEARCH).collect())
 }
 
 /// `text` with `\n` line ends.
@@ -813,9 +836,19 @@ mod tests {
         assert_eq!(order("1766534400")[0], Action::Timestamp);
         assert_eq!(order("10\n20\n30")[0], Action::Sum);
         let plain = entries("Hello there", &kl);
-        assert_eq!(plain[..3].iter().map(|e| e.action).collect::<Vec<_>>(), [Action::Upper, Action::Lower, Action::Title]);
-        assert!(plain[3..].iter().all(|e| e.outcome.is_none()));
+        assert_eq!(plain[..4].iter().map(|e| e.action).collect::<Vec<_>>(), [Action::Search, Action::Upper, Action::Lower, Action::Title]);
+        assert!(plain[4..].iter().all(|e| e.outcome.is_none()));
         assert_eq!(plain.len(), Action::ALL.len());
+    }
+
+    #[test]
+    fn searches_for_the_first_line() {
+        let term = |text: &str| Action::Search.apply(text, &kl).map(|o| o.text);
+        assert_eq!(term("INV-1041").as_deref(), Some("INV-1041"), "all of the text");
+        assert_eq!(term("\n\n  Acme Ltd,  \nsecond line").as_deref(), Some("Acme Ltd"));
+        assert_eq!(term("...").as_deref(), Some("..."), "nothing but full stops");
+        assert_eq!(term(" \n\t"), None);
+        assert_eq!(term(&"é".repeat(5_000)).unwrap().chars().count(), MAX_SEARCH);
     }
 
     #[test]

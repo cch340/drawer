@@ -11,7 +11,7 @@ Tilemark ([modules/tilemark.md](modules/tilemark.md)) does the layouts. Left out
 
 ## Text actions (Mac and Windows)
 
-Windows has the first version, in Clipmark ([Text actions](../windows/tools/clipmark/README.md#text-actions)): ten fixed actions. Still open:
+Windows has the first version, in Clipmark ([Text actions](../windows/tools/clipmark/README.md#text-actions)): eleven fixed actions. Still open:
 
 - **The Mac app** (see [platforms.md](platforms.md#still-to-do)).
 - **Actions of the person's own**, such as a find and replace.

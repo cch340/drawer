@@ -12,6 +12,7 @@
 
 mod selection;
 
+use crate::actions::Action;
 use crate::capture::{Decision, OWN_MARKER, decide};
 use crate::events::ClipEvent;
 use crate::host::{GpuPool, Host, Shared, WindowKind, WindowSpec, hwnd_of, new_host};
@@ -66,6 +67,17 @@ pub enum ClipKey {
     WinV,
     /// Text actions (Ctrl+Alt+T unless changed).
     Actions,
+    /// One text action, straight away (none unless given in Settings).
+    Run(Action),
+}
+
+/// Something to tell the person; Drawer shows it as a toast.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Message {
+    pub title: String,
+    pub detail: String,
+    /// It's about something copied, not something that couldn't be done.
+    pub copied: bool,
 }
 
 pub struct App {
@@ -113,6 +125,8 @@ pub struct App {
     menu_actions: HashMap<MenuId, TrayAction>,
     /// For Drawer (`take_requests`).
     requests: Vec<ToolRequest>,
+    /// For Drawer to show (`take_messages`).
+    messages: Vec<Message>,
     /// Collections whose rows to read again (`take_rereads`).
     rereads: Vec<i64>,
     /// Images to open in Cropmark's editor (`take_image_edits`).
@@ -182,6 +196,7 @@ impl App {
             shortcuts_paused: false,
             menu_actions: HashMap::new(),
             requests: Vec::new(),
+            messages: Vec::new(),
             rereads: Vec::new(),
             image_edits: Vec::new(),
             snippet_saves: Vec::new(),
@@ -256,6 +271,11 @@ impl App {
     /// What Clipmark asked of Drawer since the last call.
     pub fn take_requests(&mut self) -> Vec<ToolRequest> {
         std::mem::take(&mut self.requests)
+    }
+
+    /// What to tell the person since the last call.
+    pub fn take_messages(&mut self) -> Vec<Message> {
+        std::mem::take(&mut self.messages)
     }
 
     pub fn settings(&self) -> &Settings {
@@ -361,11 +381,14 @@ impl App {
         }
         if self.enabled && !self.shortcuts_paused {
             let settings = &self.shared.settings;
-            let wanted = [
+            let mut wanted = vec![
                 (ClipKey::History, settings.shortcut.map(|s| s.key())),
                 (ClipKey::WinV, settings.win_v.then(|| WIN_V.key())),
                 (ClipKey::Actions, settings.actions_shortcut.filter(|_| settings.text_actions).map(|s| s.key())),
             ];
+            if settings.text_actions {
+                wanted.extend(settings.action_shortcuts.iter().map(|(a, s)| (ClipKey::Run(*a), Some(s.key()))));
+            }
             self.unavailable = self.hotkeys.register_all(wanted);
         } else {
             self.hotkeys.unregister_all();
@@ -412,7 +435,8 @@ impl App {
             }
             ClipEvent::Repaint(id) => self.host.request_repaint(id),
             ClipEvent::GpuLost(generation) => self.host.gpu_lost(generation),
-            ClipEvent::HotKey(id) if self.hotkeys.action_for(id) == Some(ClipKey::Actions) => self.start_actions(),
+            ClipEvent::HotKey(id) if self.hotkeys.action_for(id) == Some(ClipKey::Actions) => self.start_actions(None),
+            ClipEvent::HotKey(id) if let Some(ClipKey::Run(action)) = self.hotkeys.action_for(id) => self.start_actions(Some(action)),
             ClipEvent::HotKey(_) | ClipEvent::AlreadyRunning | ClipEvent::ShowPopup => {
                 if !self.enabled {
                     return;
@@ -491,10 +515,10 @@ impl App {
                 }
             }
             ClipEvent::RereadCollection(id) => self.rereads.push(id),
-            ClipEvent::StartActions if self.enabled && self.shared.settings.text_actions => self.start_actions(),
+            ClipEvent::StartActions if self.enabled && self.shared.settings.text_actions => self.start_actions(None),
             ClipEvent::StartActions => {}
             ClipEvent::ActionStep => self.action_step(el),
-            ClipEvent::ActionDone { text, replace, refocus } => self.action_done(text, replace, refocus),
+            ClipEvent::ActionDone { answer, refocus } => self.action_done(answer, refocus, el),
             ClipEvent::RestoreClipboard => self.restore_clipboard(),
             ClipEvent::DeleteCollection(id) => {
                 let rows: Vec<i64> = self.shared.clips.iter().filter(|c| c.collection == Some(id)).map(|c| c.id).collect();
@@ -960,7 +984,7 @@ impl ApplicationHandler<ClipEvent> for App {
                     && let Some(popup) = self.host.content_mut::<Popup>(id)
                 {
                     if let Some(query) = query {
-                        popup.set_query(&query);
+                        if std::env::args().any(|a| a == "--from-selection") { popup.search_for(&query) } else { popup.set_query(&query) }
                     }
                     if let Some(filter) = filter {
                         // `Collection(-1)`: the first collection.
