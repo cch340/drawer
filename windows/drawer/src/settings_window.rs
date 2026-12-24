@@ -98,7 +98,7 @@ pub enum Row {
     Clipmark,
     /// Clipmark's Text actions shortcut.
     TextActions,
-    /// One text action's, on the Clipmark page (the other rows are on the Shortcuts page).
+    /// One text action's.
     Action(Action),
     /// Typemark's pause shortcut.
     Typemark,
@@ -123,11 +123,6 @@ impl Row {
             .chain(Command::ALL.into_iter().map(Row::Cropmark))
             .chain(RecKey::ALL.into_iter().map(Row::Screenmark))
             .chain(Action::ALL.into_iter().map(Row::Action))
-    }
-
-    /// The page it's on.
-    fn page(self) -> Page {
-        if matches!(self, Row::Action(_)) { Page::Clipmark } else { Page::Shortcuts }
     }
 
     fn shortcut(self, tools: &mut crate::host::Tools) -> Option<Shortcut> {
@@ -177,18 +172,16 @@ pub fn assign_shortcut(tools: &mut crate::host::Tools, row: Row, s: Option<Short
     tools.shortcuts_changed();
 }
 
-/// The Shortcuts page's Restore defaults. Single text actions keep theirs (they're on another
-/// page), but for those a default takes back.
+/// The Shortcuts page's Restore defaults.
 fn restore_default_shortcuts(tools: &mut crate::host::Tools) {
     tools.settings.open_shortcut = Some(DEFAULT_OPEN_SHORTCUT);
     tools.cropmark.settings_mut().restore_default_shortcuts();
     tools.clipmark.settings_mut().shortcut = Some(DEFAULT_SHORTCUT);
     tools.clipmark.settings_mut().actions_shortcut = Some(DEFAULT_ACTIONS_SHORTCUT);
+    tools.clipmark.settings_mut().action_shortcuts.clear();
     tools.typemark.settings_mut().pause_shortcut = None;
     tools.typemark.settings_mut().search_shortcut = None;
     tools.screenmark.settings_mut().restore_default_shortcuts();
-    let taken: Vec<Shortcut> = Row::all().filter(|r| r.page() == Page::Shortcuts).filter_map(|r| r.shortcut(tools)).collect();
-    tools.clipmark.settings_mut().action_shortcuts.retain(|_, s| !taken.contains(s));
     tools.shortcuts_changed();
 }
 
@@ -211,8 +204,10 @@ pub struct SettingsWindow {
     confirm_delete: Option<i64>,
     /// Win+V was just turned off: say when Windows takes it back.
     win_v_turned_off: bool,
-    /// The Clipmark page lists each text action, to give it a shortcut.
+    /// The Shortcuts page lists each text action, to give it a shortcut.
     pub(crate) show_actions: bool,
+    /// Harness: start scrolled down this far.
+    pub(crate) scroll_to: Option<f32>,
     /// The last thing that failed, shown on the page (cleared when the page changes).
     problem: Option<String>,
     /// Settings › General › Move to another device.
@@ -239,6 +234,7 @@ impl SettingsWindow {
             confirm_delete: None,
             win_v_turned_off: false,
             show_actions: false,
+            scroll_to: None,
             problem: None,
             transfer: Default::default(),
             ui_access: drawer_win::access::has_ui_access(),
@@ -332,22 +328,13 @@ impl SettingsWindow {
         }
     }
 
-    /// Recording belongs to the row's page: when the row is no longer shown the recording ends,
-    /// so the global shortcuts come back.
+    /// When the row being recorded is no longer shown the recording ends, so the global
+    /// shortcuts come back.
     fn stop_recording_out_of_sight(&mut self, app: &mut DrawerCtx) {
         let Some(row) = self.recorder.recording() else { return };
         let listed = !matches!(row, Row::Action(_)) || (self.show_actions && app.tools.clipmark.settings().text_actions);
-        if row.page() != self.page || !listed {
+        if self.page != Page::Shortcuts || !listed {
             self.stop_recording(app);
-        }
-    }
-
-    /// A row's keys were clicked: record new ones, or stop.
-    fn toggle_recording(&mut self, row: Row, app: &mut DrawerCtx) {
-        if self.recorder.is_recording(row) {
-            self.stop_recording(app);
-        } else {
-            self.start_recording(row, app);
         }
     }
 
@@ -563,7 +550,6 @@ impl SettingsWindow {
             );
         });
         section(ui, "Text actions");
-        let mut clicked = None;
         card(ui, |ui| {
             let keys = clipmark.settings().actions_shortcut.map(|s| s.display());
             let what = match &keys {
@@ -572,35 +558,8 @@ impl SettingsWindow {
             };
             let on = &mut clipmark.settings_mut().text_actions;
             setting_row(ui, Some(glyph::EDIT), "Text actions", Some(&what), |ui| switch(ui, on, accent()));
-            if !*on {
-                return;
-            }
-            divider(ui);
-            let what = match clipmark.settings().action_shortcuts.len() {
-                0 => "Give an action its own shortcut to run it straight away, without the list".to_string(),
-                1 => "1 action has its own shortcut, which runs it straight away".to_string(),
-                n => format!("{n} actions have their own shortcuts, which run them straight away"),
-            };
-            let open = self.show_actions;
-            if setting_row(ui, Some(glyph::KEYBOARD), "Shortcuts for single actions", Some(&what), |ui| button(ui, None, if open { "Hide" } else { "Show" }).clicked()) {
-                self.show_actions = !open;
-            }
-            if open {
-                for action in Action::ALL {
-                    divider(ui);
-                    let shortcut = clipmark.settings().action_shortcuts.get(&action).copied();
-                    let warning = clipmark.is_taken(ClipKey::Run(action)).then_some("Another app or Windows already uses this shortcut.");
-                    if self.shortcut_row(ui, Row::Action(action), action.title(), shortcut, warning) {
-                        clicked = Some(Row::Action(action));
-                    }
-                }
-            }
         });
-        if let Some(row) = clicked {
-            self.toggle_recording(row, app);
-        }
-        let clipmark = &mut app.tools.clipmark;
-        note(ui, "Drawer copies the selection to read it, then puts back what was on the clipboard. Text you only select never joins the history.");
+        note(ui, "Its shortcut, and shortcuts for single actions, are in Settings › Shortcuts. Drawer copies the selection to read it, then puts back what was on the clipboard. Text you only select never joins the history.");
         section(ui, "History");
         let unpinned = clipmark.unpinned_clips();
         let mut clear = false;
@@ -871,11 +830,28 @@ impl SettingsWindow {
                     if self.shortcut_row(ui, Row::TextActions, "Text actions on what's selected", clipmark.settings().actions_shortcut, warning) {
                         clicked = Some(Row::TextActions);
                     }
+                    divider(ui);
+                    let taken = |a: Action| clipmark.is_taken(ClipKey::Run(a));
+                    let what = match clipmark.settings().action_shortcuts.len() {
+                        _ if Action::ALL.into_iter().any(taken) => "Another app or Windows already uses one of these shortcuts.".to_string(),
+                        0 => "Give an action its own shortcut to run it straight away, without the list".to_string(),
+                        1 => "1 action has its own shortcut, which runs it straight away".to_string(),
+                        n => format!("{n} actions have their own shortcuts, which run them straight away"),
+                    };
+                    let open = self.show_actions;
+                    if setting_row(ui, None, "Shortcuts for single text actions", Some(&what), |ui| button(ui, None, if open { "Hide" } else { "Show" }).clicked()) {
+                        self.show_actions = !open;
+                    }
+                    for action in Action::ALL.into_iter().filter(|_| open) {
+                        divider(ui);
+                        let shortcut = clipmark.settings().action_shortcuts.get(&action).copied();
+                        let warning = taken(action).then_some("Another app or Windows already uses this shortcut.");
+                        if self.shortcut_row(ui, Row::Action(action), action.title(), shortcut, warning) {
+                            clicked = Some(Row::Action(action));
+                        }
+                    }
                 }
             });
-            if app.tools.clipmark.settings().text_actions {
-                note(ui, "Each text action can have a shortcut of its own too: Settings › Clipmark.");
-            }
         }
         if app.tools.settings.typemark {
             section(ui, "Typemark");
@@ -929,7 +905,11 @@ impl SettingsWindow {
             app.events.push(ShellEvent::RestartExplorer);
         }
         if let Some(row) = clicked {
-            self.toggle_recording(row, app);
+            if self.recorder.is_recording(row) {
+                self.stop_recording(app);
+            } else {
+                self.start_recording(row, app);
+            }
         }
     }
 
@@ -1049,7 +1029,11 @@ impl UiWindow<DrawerUi> for SettingsWindow {
             .frame(egui::Frame::new().fill(p.window).inner_margin(egui::Margin { left: 12, right: 8, top: 8, bottom: 8 }))
             .show(ui, |ui| self.sidebar(ui, app));
         egui::CentralPanel::default().frame(egui::Frame::new().fill(p.window).inner_margin(egui::Margin { left: 16, right: 8, top: 4, bottom: 0 })).show(ui, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
+            if let Some(y) = self.scroll_to.take() {
+                area = area.vertical_scroll_offset(y);
+            }
+            area.show(ui, |ui| {
                 ui.set_max_width(ui.available_width() - 24.0);
                 ui.spacing_mut().item_spacing.y = 6.0;
                 match self.page {
@@ -1272,9 +1256,10 @@ mod tests {
         assert_eq!(tools.clipmark.settings().shortcut, None, "taken from the history");
         restore_default_shortcuts(&mut tools);
         assert_eq!(tools.clipmark.settings().shortcut, Some(DEFAULT_SHORTCUT));
-        assert_eq!((of(&tools, Action::Lower), of(&tools, Action::Search)), (None, Some(free)), "only what a default needs is given back");
+        assert!(tools.clipmark.settings().action_shortcuts.is_empty(), "none is their default");
+        assign_shortcut(&mut tools, Row::Action(Action::Search), Some(free));
         assign_shortcut(&mut tools, Row::Action(Action::Search), None);
-        assert!(tools.clipmark.settings().action_shortcuts.is_empty());
+        assert!(tools.clipmark.settings().action_shortcuts.is_empty(), "removed");
     }
 
     #[test]

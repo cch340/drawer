@@ -1,7 +1,8 @@
 //! Opening Drawer: one panel to reach every feature, over whatever app is in front.
 //!
 //! - Just opened, it lists the features used last, so Enter repeats the last one.
-//! - Typing searches every feature and every page of Settings (`found`).
+//! - Typing searches every feature (`found`). Settings is one of them: a single entry, not one
+//!   for each page or tool.
 //! - The row of tools at the bottom never moves. Clicking one shows its features as tiles in
 //!   place of the list.
 //!
@@ -48,7 +49,7 @@ pub enum Feature {
     PauseRecording,
     EditRecording,
     RecordingsFolder,
-    Settings(Page),
+    Settings,
 }
 
 impl Feature {
@@ -66,14 +67,15 @@ impl Feature {
             Feature::PauseRecording => "pause-recording".into(),
             Feature::EditRecording => "edit-recording".into(),
             Feature::RecordingsFolder => "recordings-folder".into(),
-            Feature::Settings(page) => format!("settings-{}", page.title().to_lowercase()),
+            // From when each page had an entry.
+            Feature::Settings => "settings-general".into(),
         }
     }
 
     /// It works on, or over, the app that was in front, so that app gets the focus back first.
     /// The others open a window of their own.
     pub fn over_app(self) -> bool {
-        !matches!(self, Feature::Settings(_) | Feature::EditSnippets | Feature::EditRecording | Feature::RecordingsFolder)
+        !matches!(self, Feature::Settings | Feature::EditSnippets | Feature::EditRecording | Feature::RecordingsFolder)
     }
 
     /// It takes a picture of the screen, which the panel must be gone from.
@@ -114,7 +116,7 @@ pub struct Entry {
 }
 
 /// Everything that can be started now: the features of the tools that are on, each tool's
-/// tiles in order, then Drawer's own pages of Settings.
+/// tiles in order, then Settings.
 pub fn entries(tools: &Tools, recording: Option<bool>) -> Vec<Entry> {
     let mut list = Vec::new();
     let mut add = |feature, tool, name: &str, short, words, keys: Option<drawer_win::shortcut::Shortcut>, glyph| {
@@ -182,20 +184,11 @@ pub fn entries(tools: &Tools, recording: Option<bool>) -> Vec<Entry> {
         add(Feature::EditRecording, page, "Edit a recording", "Edit", "video trim zoom gif open", None, glyph::EDIT);
         add(Feature::RecordingsFolder, page, "Open recordings folder", "Recordings", "video files saved", None, glyph::FOLDER);
     }
-    for page in TOOLS {
-        if page.shown(&tools.settings) {
-            add(Feature::Settings(page), Some(page), &format!("{} settings", page.title()), "Settings", "options preferences", None, glyph::SETTINGS);
-        }
-    }
-    let own = [
-        (Page::General, "General settings", "options preferences sign in login startup tools administrator export import backup"),
-        (Page::Appearance, "Appearance settings", "options preferences theme dark light mode accent color colour"),
-        (Page::Shortcuts, "Shortcut settings", "options preferences shortcuts keys keyboard hotkeys"),
-        (Page::About, "About and updates", "settings version new"),
-    ];
-    for (page, name, words) in own {
-        add(Feature::Settings(page), None, name, page.title(), words, None, page.glyph());
-    }
+    // What's on its pages finds it too. The tools' names are there for "clipmark settings".
+    let words = "options preferences general sign in login startup tools administrator export import backup \
+                 appearance theme dark light mode accent color colour shortcuts keys keyboard hotkeys \
+                 about updates version cropmark clipmark typemark screenmark";
+    add(Feature::Settings, None, "Drawer settings", "Settings", words, None, glyph::SETTINGS);
     list
 }
 
@@ -561,12 +554,12 @@ mod tests {
         let all = features(&entries(&t, None));
         assert!(all.contains(&Feature::Capture(Command::Area)) && all.contains(&Feature::TextActions));
         assert!(!all.contains(&Feature::FindSnippet) && !all.contains(&Feature::RecordArea), "tools that are off");
-        assert!(!all.contains(&Feature::Settings(Page::Typemark)) && all.contains(&Feature::Settings(Page::General)));
+        assert_eq!(all.iter().filter(|f| **f == Feature::Settings).count(), 1);
         t.clipmark.settings_mut().text_actions = false;
         assert!(!features(&entries(&t, None)).contains(&Feature::TextActions), "it has its own switch");
         let none = DrawerSettings { cropmark: false, clipmark: false, typemark: false, screenmark: false, ..Default::default() };
         let all = entries(&tools("off", none), None);
-        assert_eq!(features(&starting(&all, &[])), [Page::General, Page::Appearance, Page::Shortcuts, Page::About].map(Feature::Settings));
+        assert_eq!(features(&starting(&all, &[])), [Feature::Settings]);
     }
 
     #[test]
@@ -575,7 +568,7 @@ mod tests {
         let mut keys: Vec<String> = entries(&t, None).into_iter().chain(entries(&t, Some(false))).map(|e| e.feature.key()).collect();
         keys.sort();
         keys.dedup();
-        assert_eq!(keys.len(), 6 + 2 + 2 + 6 + 8);
+        assert_eq!(keys.len(), 6 + 2 + 2 + 6 + 1);
     }
 
     #[test]
@@ -593,9 +586,10 @@ mod tests {
         let list = features(&starting(&all, &recent));
         assert_eq!(list[..3], [Feature::History, Feature::RecordScreen, Feature::Capture(Command::Area)]);
         assert_eq!(list.iter().filter(|f| **f == Feature::History).count(), 1);
-        for page in Page::ALL {
-            remember(&mut recent, Feature::Settings(page));
+        for command in Command::ALL {
+            remember(&mut recent, Feature::Capture(command));
         }
+        remember(&mut recent, Feature::Settings);
         assert_eq!(recent.len(), RECENT);
     }
 
@@ -618,13 +612,18 @@ mod tests {
         assert_eq!(find("ocr"), [Feature::Capture(Command::Text)]);
         assert_eq!(find("area rec"), [Feature::RecordArea], "every word, in any order");
         assert_eq!(find("  TEXT act "), [Feature::TextActions]);
-        assert_eq!(find("theme"), [Feature::Settings(Page::Appearance)]);
-        assert_eq!(find("update"), [Feature::Settings(Page::About)]);
-        assert_eq!(find("clipmark set"), [Feature::Settings(Page::Clipmark)]);
         assert_eq!(find("shot").len(), Command::ALL.len(), "a part of a word");
-        assert_eq!(find("settings").len(), Page::ALL.len());
+        for typed in ["setting", "settings", "preferences", "drawer", "theme", "shortcut", "update", "clipmark set"] {
+            assert_eq!(find(typed), [Feature::Settings], "{typed}");
+        }
         assert!(find("zzz").is_empty());
-        assert_eq!(find("clip")[0], Feature::History, "the tool's features before its settings");
+        assert_eq!(find("clip"), [Feature::History, Feature::TextActions, Feature::Settings], "the tool's features before Settings");
+        let mut l = Launcher::default();
+        for tool in TOOLS {
+            l.show_tool(Some(tool));
+            let tiles = features(&l.shown(&all, &[]));
+            assert!(!tiles.is_empty() && !tiles.contains(&Feature::Settings), "{tool:?}");
+        }
     }
 
     #[test]

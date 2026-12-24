@@ -161,8 +161,10 @@ pub struct Drawer {
     pub(crate) open_panel_at_start: bool,
     /// Harness: open this panel at start, at this position.
     pub(crate) launcher_at_start: Option<(Launcher, (i32, i32))>,
-    /// Harness: list the text actions on the Clipmark page (`--actions`).
+    /// Harness: list the text actions on the Shortcuts page (`--actions`).
     pub(crate) show_actions_at_start: bool,
+    /// Harness: start scrolled down this far (`--scroll`, in points).
+    pub(crate) scroll_at_start: Option<f32>,
     started: bool,
     /// False for the harness: no tray, message window, saved settings or shortcuts.
     live: bool,
@@ -235,6 +237,7 @@ impl Drawer {
             open_panel_at_start: false,
             launcher_at_start: None,
             show_actions_at_start: false,
+            scroll_at_start: None,
             started: false,
             live,
             menu_dirty: false,
@@ -291,10 +294,9 @@ impl Drawer {
         }
         if let Some((page, (x, y))) = self.open_at_start.take() {
             self.open_settings(page, Some((x, y)), el);
-            if self.show_actions_at_start
-                && let Some(win) = self.settings_window.and_then(|id| self.host.content_mut::<SettingsWindow>(id))
-            {
-                win.show_actions = true;
+            if let Some(win) = self.settings_window.and_then(|id| self.host.content_mut::<SettingsWindow>(id)) {
+                win.show_actions = self.show_actions_at_start;
+                win.scroll_to = self.scroll_at_start;
             }
             if let Some(start) = self.transfer_at_start.take()
                 && let Some(id) = self.settings_window
@@ -624,7 +626,7 @@ impl Drawer {
             Feature::PauseRecording => tools.screenmark.push(RecEvent::TogglePause),
             Feature::EditRecording => tools.screenmark.push(RecEvent::ChooseFile),
             Feature::RecordingsFolder => tools.screenmark.push(RecEvent::OpenFolder),
-            Feature::Settings(page) => self.open_settings(page, None, el),
+            Feature::Settings => self.open_settings(Page::General, None, el),
         }
     }
 
