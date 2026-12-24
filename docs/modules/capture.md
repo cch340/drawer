@@ -52,7 +52,7 @@ macOS usually only applies a newly granted permission after the app restarts. Th
 `captureDisplays(scales:)`:
 - Uses ScreenCaptureKit: `SCShareableContent` plus `SCScreenshotManager.captureImage`, one display at a time.
 - Captures at `display.width × backingScale`, without the cursor.
-- **Excludes Cropmark's own app** from the filter, so open editors, pins and toasts never appear in captures.
+- **Leaves out Drawer's own windows** (the filter excludes the app), so open editors, pins and toasts never appear in captures, except those marked with `CaptureVisibility.show`: Settings, the Snippets window, the clipboard history (when its setting lets captures see it) and the panels over other apps. Sheets and popovers go with their window. A new window of Drawer's is left out until it's marked. The marked ones can also be clicked in the overlay (`onScreenWindowRects`). Scrolling capture and recordings follow the same list.
 - Returns `DisplayShot`s (display ID plus `CGImage`).
 
 `NSScreen.displayID` and `NSScreen.underMouse` are small helpers used throughout.
@@ -63,10 +63,11 @@ macOS usually only applies a newly granted permission after the app restarts. Th
 
 - Runs on a detached task, using Vision's `VNRecognizeTextRequest` (accurate, language correction, automatic language) and `VNDetectBarcodesRequest` in one pass.
 - Vision returns text pieces in no fixed order. `arrangeInReadingOrder` groups pieces whose vertical centres are within half a line height into lines, sorts lines top to bottom and pieces left to right, and joins pieces on one line with two spaces.
-- `zerosInNumbers` fixes zeros read as the letter O, word by word: in a hex word starting `0x`, or a word of only digits, O and number punctuation with at least one digit, O becomes 0 ("2O26" → "2026"). Other words stay as read. The same rule as the Windows app.
+- `digitsInNumbers` puts back digits read as letters, word by word. In a hex word starting `0x`, letters that can't be in one become the digit they look like: O is 0, l and I are 1, g and q are 9, s is 5, z is 2. In a word of only digits, O and number punctuation with at least one digit, O becomes 0 ("2O26" → "2026"). Other words stay as read. The same rule as the Windows app.
+- **Lines read upside down.** Vision sometimes takes whole columns of a table, mostly small text, for upside down: "2026/12/21" comes back as "Z1/Z1/920Z". Such a line's `topLeft` is to the right of its `topRight`. `upright` then reads the picture again at 1.5, 2 and 3 times its size (0.75 when that's over 40 megapixels) and keeps the reading with the fewest such lines. No one size is safe: enlarging can bring it on too. Split Rows uses it as well.
 
 ## Checking changes
 
 - `--debug-ocr image.png` prints the recognised text and codes.
-- `--debug-zeros` checks `zerosInNumbers` against the Windows app's test cases.
+- `--debug-zeros` checks `digitsInNumbers` against the Windows app's test cases.
 - `--debug-capture area|fullscreen|text` runs the real flow (see [Tooling](tooling.md)).

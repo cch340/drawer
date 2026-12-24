@@ -12,13 +12,7 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 
 ## Still to do
 
-- **Mac: Read the text again** on a collection's right-click menu (Windows has it), for rows whose text was misread when they were split. Windows' `reread.rs` has the rules: correct the saved text word by word, never touch a hash that was read whole.
-- **Mac: letters that can't be in a hash.** `TextRecognizer.zerosInNumbers` turns O into 0 in a `0x` word, but not l or I into 1, g or q into 9, s into 5, or z into 2, as Windows now does (`digits_in_numbers`). It gives up on the whole word when it meets one.
-- **Mac: check small text** in Split Rows and Copy Text: a web table at normal zoom, and one spreadsheet row under 40 px high. Windows' engine misread the first and found nothing in the second. Vision is a different engine, so it may do neither.
-- **Mac: one frame from a pause.** Found by reading the code, not seen yet. `ScreenRecorder.tick` repeats a still screen's picture for a moment 0.1 s ago, but uses `latest`. If the screen was still for a while and changes within 0.1 s after Pause, that frame shows the change. `close` already uses `recorded` while paused; `tick` should too.
-- **Mac: snippets kept without an abbreviation** (Windows has them): no warning on one, a Copy button in the list and by the text (through the form when it has blanks), and brought in by Import. Until then the Mac's Import leaves them out of a `.drawer` file or `snippets.json` from Windows (`SnippetLibrary.Problem.empty` and `add` in `SnippetImport.swift` treat an empty abbreviation as a mistake). Its search finds them already.
-- **Mac: Text actions** (Windows has them): select text in any app, press a shortcut, pick one of eleven actions; it replaces the selection, copies the result, or searches the history for it. Each action can have a shortcut of its own, none at first. Windows' `clipmark/src/actions.rs` has the actions and their tests, and `app/selection.rs` how the selection is read: wait for the shortcut's keys to be let go, copy, put the clipboard back, keep none of it in the history, and never press Copy in a terminal. The Mac may read the selection through Accessibility instead.
-- **Mac: the panel that opens everything** (Windows has it): one shortcut, or opening Drawer again, shows a search box over every feature and Settings (one entry, not one per page or tool), with a row of the tools below it. Windows' `drawer/src/launcher.rs` has the list, the search's ranking and their tests. Choose its shortcut first: Command+Shift+D is taken in Finder (Desktop), Mail (Send) and Safari (Reading List), so Control+Shift+D is suggested, still to be checked.
+- **Windows: click Settings or the Snippets window to capture it.** They're in captures, but `windows_list::visible_windows` leaves out every window of Drawer's, so a click on one while selecting takes the window behind it (dragging over it works). The Mac lets you click them (`CaptureVisibility`).
 
 Ideas for new tools are in [backlog.md](backlog.md).
 
@@ -32,7 +26,7 @@ Ideas for new tools are in [backlog.md](backlog.md).
 |---|---|---|---|
 | One app, one icon, one Settings window, tools switched on and off | Yes | Yes | Same |
 | Menu with a submenu and icon for each tool | Yes | Yes | Same (the tray menu on Windows) |
-| A panel to search and start every feature, from one shortcut or by opening Drawer | No | Yes | Still to do on the Mac |
+| A panel to search and start every feature, from one shortcut or by opening Drawer again | Yes | Yes | Same, with Tilemark's layouts in it on the Mac. ⌃⇧D, Ctrl+Shift+D on Windows. On the Mac it doesn't show at the first launch by hand, only once Drawer runs |
 | Appearance: light, dark, accent color | Yes | Yes | Same |
 | Open at login | Yes | Yes | Same |
 | Shortcuts you can record, with clash warnings | Yes | Yes | Tilemark's are in its own tab on the Mac |
@@ -57,6 +51,7 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | Copy Text | Yes | Yes | Mac: detects the language. Windows: English and Simplified Chinese |
 | Reading codes | QR and barcodes | QR only | Each system's own reader |
 | Split Rows, into a collection or the history | Yes | Yes | Same |
+| Capture or record Drawer's own Settings, Snippets window and panels | Yes | Yes | Same: Cropmark's editor, pins and toasts and Screenmark's windows are left out. The clipboard history follows its setting. Clicking one to take just that window works on the Mac only: still to do on Windows |
 | Pins and toasts hidden from other apps' screen captures | No | Yes | Cropmark's own captures leave them out on both |
 
 ### Clipmark (clipboard history)
@@ -66,10 +61,10 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | Encrypted history of text, images and files; ignored apps; pause; clear | Yes | Yes | Same. Key in the Keychain on the Mac, DPAPI on Windows |
 | Two-pane popup, filters, fuzzy search, pins, editing clips | Yes | Yes | Same |
 | Collections, table rows, paste in order | Yes | Yes | Same |
-| Read a collection's text again (right-click its chip) | No | Yes | Still to do on the Mac |
+| Read a collection's text again (right-click its chip) | Yes | Yes | Same |
 | A search from All finds rows in collections | Yes | Yes | Same: ranked with the history's matches |
 | Save a clip as a snippet | Yes | Yes | Same |
-| Text actions: change, tidy, convert, add up or search the clips for the text selected in any app; a shortcut for each | No | Yes | Still to do on the Mac |
+| Text actions: change, tidy, convert, add up or search the clips for the text selected in any app; a shortcut for each | Yes | Yes | Same actions. ⌃⌥A on the Mac (⌃⌥T is Tilemark's), Ctrl+Alt+T on Windows. In a terminal the Mac reads the selection and only copies the result; Windows says to copy first |
 | Also opens with Win+V | No | Yes | By design: there's no such key on a Mac |
 
 ### Typemark (snippets)
@@ -79,7 +74,7 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | On at first | No | Yes | By design: macOS has text replacement of its own, and Typemark needs a permission there |
 | Expanding, variables, blanks, `{if}`, formatted text, patterns, groups, search | Yes | Yes | Same, and `snippets.json` is the same file |
 | A private copy isn't put back on the clipboard after a paste | Yes | Yes | Same |
-| Snippets without an abbreviation, kept to copy; a Copy button on every snippet | No | Yes | Still to do on the Mac |
+| Snippets without an abbreviation, kept to copy; a Copy button on every snippet | Yes | Yes | Same |
 | Pictures (`{image:…}`) | No | Yes | By design: Clipmark's pinned clips do it |
 | Suggestions from what you type often | No | Yes | By design: the Mac app promises to keep nothing typed |
 | Import | macOS replacements, `snippets.json`, CSV | Beeftext, Espanso, CSV | By design: what's found on each system |
@@ -108,23 +103,33 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
-| 2026-12-24 | Windows | Text actions: Search my clips opens the clipboard history with the clips that have the selected text. Any action can have a shortcut of its own (Settings › Shortcuts), which runs it without the list | Mac: still to do, with Text actions |
-| 2026-12-24 | Windows | Ctrl+Shift+D, or opening Drawer again, shows a panel with every feature, and one entry for Settings: search it, or pick a tool from the row at the bottom. What was used last comes first | Mac: still to do |
-| 2026-12-24 | Windows | Clipmark: Text actions. Select text in any app, press Ctrl+Alt+T and change its case, remove line breaks, tidy JSON, convert a timestamp, remove link tracking, add up numbers and more. Has its own switch | Mac: still to do |
-| 2026-12-23 | Windows | Typemark: a snippet doesn't need an abbreviation. One without is kept in the Snippets window, with a Copy button (every snippet has one), and the search finds it. Imports bring them in | Mac: still to do |
+| 2026-12-24 | Mac | ⌃⇧D, **Open Drawer** in the menu, or opening Drawer again shows a panel with every feature and one entry for Settings: search it, or pick a tool from the row at the bottom. What was used last comes first | Windows had it first |
+| 2026-12-24 | Mac | Clipmark: Text actions. Select text in any app, press ⌃⌥A and change its case, remove line breaks, tidy JSON, convert a timestamp, remove link tracking, add up numbers, search the clips for it and more. Each can have a shortcut of its own. Has its own switch | Windows had it first |
+| 2026-12-24 | Mac | Typemark: a snippet doesn't need an abbreviation. One without is kept in the Snippets window; every snippet has a Copy button. Imports bring them in | Windows had it first |
+| 2026-12-24 | Mac | Clipmark: right-click a collection › Read the Text Again corrects rows whose text was misread, keeping their columns | Windows had it first |
+| 2026-12-24 | Mac | Split Rows and Copy Text: macOS sometimes read whole columns of a table upside down ("2026/12/21" as "Z1/Z1/920Z"). Those lines are noticed and read again. Rows under 40 px high were read already | Windows: not needed as far as is known. It uses another engine, and this wasn't seen there |
+| 2026-12-24 | Mac | OCR: in a `0x` word, l and I are read as 1, g and q as 9, s as 5, z as 2, as O already was as 0 | Windows had it first |
+| 2026-12-24 | Mac | Screenmark: a screen that changes just after Pause can't get one frame of the change into the recording | Windows had it first |
+| 2026-12-24 | Mac | Screenshots and recordings show Drawer's Settings, Snippets window and panels. They used to vanish from the picture as soon as a capture started. Clicks in them get rings and zooms in a recording | Windows showed them already. Clicking one to take just that window: still to do there |
+| 2026-12-24 | Mac | Settings is wider, so every tab shows. Shortcuts and About were in a » menu, and while it was open no shortcut worked, so Settings couldn't be captured | Windows: not needed (its pages are in a sidebar) |
+| 2026-12-24 | Mac | Settings: Clipmark and Shortcuts scroll instead of growing taller than the screen | Windows: not needed (its pages scroll) |
+| 2026-12-24 | Windows | Text actions: Search my clips opens the clipboard history with the clips that have the selected text. Any action can have a shortcut of its own (Settings › Shortcuts), which runs it without the list | Done on the Mac (above) |
+| 2026-12-24 | Windows | Ctrl+Shift+D, or opening Drawer again, shows a panel with every feature, and one entry for Settings: search it, or pick a tool from the row at the bottom. What was used last comes first | Done on the Mac (above) |
+| 2026-12-24 | Windows | Clipmark: Text actions. Select text in any app, press Ctrl+Alt+T and change its case, remove line breaks, tidy JSON, convert a timestamp, remove link tracking, add up numbers and more. Has its own switch | Done on the Mac (above) |
+| 2026-12-23 | Windows | Typemark: a snippet doesn't need an abbreviation. One without is kept in the Snippets window, with a Copy button (every snippet has one), and the search finds it. Imports bring them in | Done on the Mac (above) |
 | 2026-12-23 | Windows | Emoji show in color in Drawer's windows (snippets, clips, the search) instead of as boxes. Not in Cropmark's text annotations, which still can't draw them | Mac: not needed, macOS draws them |
 | 2026-12-23 | Windows | Drawer updates itself: Check for Updates… in the tray menu, a daily check (it asks first) that adds a menu item, and one click to install. Only updates signed with our key are accepted | The Mac had it first |
 | 2026-12-23 | Windows | The download is an installer, `Drawer-Setup-<version>.exe`: no administrator needed, adds Drawer to Start, and uninstalls from Installed apps. The copy in Program Files can be uninstalled from there too. The zip is still there | The Mac has a `.dmg` |
 | 2026-12-23 | Windows | Importing a `.drawer` file never switches on Screenmark's microphone, camera or showing shortcuts, and says so | The Mac had it first |
-| 2026-12-23 | Windows | Screenmark: on a busy PC, the last frames before a pause or the end could show what came on the screen after it. They no longer do | Mac: a smaller version of it is still to do |
+| 2026-12-23 | Windows | Screenmark: on a busy PC, the last frames before a pause or the end could show what came on the screen after it. They no longer do | Done on the Mac (above) |
 | 2026-12-23 | Mac | Clipmark: an update no longer has macOS ask for the login password to read the history. The old version passes its key to the new one. Moving from 1.2.0 or earlier still asks once | Windows: not needed (DPAPI goes by the account, not the app) |
 | 2026-12-23 | Mac | Drawer updates itself: Check for Updates… in the menu, a daily check that adds a menu item, and one click to install. Permissions stay as they were. Only updates signed with our key are accepted | Done on Windows (above) |
 | 2026-12-23 | Mac | The download is an installer (`.dmg`): open it and drag Drawer to Applications. It works on Intel Macs too. macOS still blocks the first launch until Open Anyway, as before | Done on Windows (above) |
 | 2026-12-23 | Mac | Screenmark: records an area, a window or the full screen with sound, voice and camera, recovers a recording after a crash, and has the editor with cuts, zooms on clicks, backgrounds and GIFs. Its settings are in the `.drawer` file for another Mac, but importing never switches on the microphone, camera or shortcuts | Windows had it first |
 | 2026-12-22 | Windows | Screenmark: records the screen with sound, voice and camera, and has an editor with cuts, zooms on clicks, backgrounds and GIFs | Done on the Mac (above) |
-| 2026-12-22 | Windows | Clipmark: right-click a collection › Read the text again corrects rows whose text was misread, keeping their columns | Still to do on the Mac |
-| 2026-12-22 | Windows | Split Rows and Copy Text read small text far better (pictures are enlarged 1.5 times first), read rows under 40 px high (they gave no text at all), and put a shortened hash split at its dots back together. On 650 real rows, those with a whole hash went from 476 to 641 | Mac: to check, see Still to do |
-| 2026-12-22 | Windows | OCR: in a `0x` word, l and I are read as 1, g and q as 9, s as 5, z as 2, as O already was as 0 | Still to do on the Mac |
+| 2026-12-22 | Windows | Clipmark: right-click a collection › Read the text again corrects rows whose text was misread, keeping their columns | Done on the Mac (above) |
+| 2026-12-22 | Windows | Split Rows and Copy Text read small text far better (pictures are enlarged 1.5 times first), read rows under 40 px high (they gave no text at all), and put a shortened hash split at its dots back together. On 650 real rows, those with a whole hash went from 476 to 641 | Done on the Mac (above) |
+| 2026-12-22 | Windows | OCR: in a `0x` word, l and I are read as 1, g and q as 9, s as 5, z as 2, as O already was as 0 | Done on the Mac (above) |
 | 2026-12-22 | Windows | Import no longer looks at a save folder on a network share (`\\server\share`), which could have Windows sign in to a server a file named. It says yours stays, to be chosen in Settings › Cropmark | Mac: nothing to do (its paths can't name a server) |
 | 2026-12-22 | Windows | Turn On… (working over administrator apps) runs Windows' own PowerShell by its full path with only its own modules, and makes the signing key where only administrators can use it, not exportable | Mac: nothing to do (no such install) |
 | 2026-12-22 | Mac | Clipmark: collection rows a search from All finds are ranked with the history's matches, without a heading | Windows had it first |

@@ -53,6 +53,9 @@ final class ScreenmarkController {
     private var before: NSRunningApplication?
     private var saving: Task<Void, Never>?
     private var cameraSwitch: Any?
+    private var keyWindows: Any?
+    /// Drawer's own windows in the recording that's running.
+    private var included: Set<CGWindowID> = []
 
     init(live: Bool = true, takesKeys: Bool = true) {
         self.live = live
@@ -66,6 +69,10 @@ final class ScreenmarkController {
         // The camera opens as soon as it's switched on, to be put in place before recording.
         cameraSwitch = settings.$camera.dropFirst().sink { [weak self] on in
             MainActor.assumeIsolated { self?.updateCamera(on) }
+        }
+        // Settings or another window that captures show, opened while it records.
+        keyWindows = NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification).sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.includeOwnWindows() }
         }
     }
 
@@ -336,7 +343,8 @@ final class ScreenmarkController {
             let marks = !settings.polish && (settings.clicks || settings.keys)
             session = self.session ?? session
             if marks { session.effects = RecordingEffects(area: session.area) }
-            let own = [session.effects?.window, session.camera?.window].compactMap { $0.map { CGWindowID($0.windowNumber) } }
+            let own = Self.ownWindows(session)
+            included = Set(own)
             let url = RecordingFiles.new(in: settings.saveFolder)
             let options = ScreenRecorder.Options(
                 displayID: session.displayID, rect: session.rect, size: session.size, fps: settings.fps, pointer: settings.pointer && !settings.polish,
@@ -360,6 +368,23 @@ final class ScreenmarkController {
         }
     }
 
+    private static func ownWindows(_ session: Session) -> [CGWindowID] {
+        [session.effects?.window, session.camera?.window].compactMap { $0.map { CGWindowID($0.windowNumber) } } + CaptureVisibility.windows
+    }
+
+    private func includeOwnWindows() {
+        guard isRecording else { return }
+        Task { // once the window is on the screen
+            try? await Task.sleep(for: .milliseconds(50))
+            guard isRecording, let session, let recorder = session.recorder else { return }
+            let own = Self.ownWindows(session)
+            // One that closed needn't be taken out.
+            guard !included.isSuperset(of: own) else { return }
+            included.formUnion(own)
+            await recorder.include(own)
+        }
+    }
+
     private func began(at start: Double) {
         model.timeline = RecordingTimeline(start: start)
         let keys = Preferences.shared.shortcuts
@@ -372,6 +397,7 @@ final class ScreenmarkController {
         }
         session?.effects?.watch(clicks: settings.clicks, keys: settings.keys, leavingOut: own) { [weak self] in self?.isPaused ?? true }
         setStage(.recording)
+        includeOwnWindows()
     }
 
     /// Ends the recording and finishes its file. `deleting`: throws it away instead.

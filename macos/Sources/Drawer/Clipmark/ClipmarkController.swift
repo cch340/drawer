@@ -23,7 +23,7 @@ final class ClipmarkController {
     private(set) var enabled = false
     /// The harness's `--show-in-captures`: lets a screenshot see the popup whatever the setting.
     static var showInCaptures = false
-    private var sharingType: NSWindow.SharingType {
+    var sharingType: NSWindow.SharingType {
         settings.hideFromCapture && !Self.showInCaptures ? .none : .readOnly
     }
 
@@ -57,6 +57,9 @@ final class ClipmarkController {
     /// Marks the ⌘V Clipmark posts, so paste in order doesn't count it as the person's.
     nonisolated static let ownEventMark: Int64 = 0x434C_4D4B // "CLMK"
 
+    /// Text actions over the text selected in any app.
+    private(set) lazy var textActions = TextActionsController(self)
+
     init(store: ClipStore, live: Bool) {
         self.store = store
         self.live = live
@@ -88,14 +91,20 @@ final class ClipmarkController {
             watchTimer = nil
             hidePopup()
             stopQueue()
+            textActions.stop()
         }
+    }
+
+    /// What's on the clipboard now isn't a copy to keep.
+    func skipClipboardChange() {
+        lastChangeCount = NSPasteboard.general.changeCount
     }
 
     // MARK: - Watching the clipboard
 
     private func checkClipboard() {
         let pasteboard = NSPasteboard.general
-        guard pasteboard.changeCount != lastChangeCount else { return }
+        guard pasteboard.changeCount != lastChangeCount, !textActions.isReading else { return }
         lastChangeCount = pasteboard.changeCount
         guard !settings.paused else { return }
         let app = NSWorkspace.shared.frontmostApplication
@@ -103,7 +112,8 @@ final class ClipmarkController {
         // Copies made in Drawer's own windows come from Cropmark (the editor, Copy Text).
         let name = ownApp ? "Cropmark" : (app?.localizedName ?? "")
         let snapshot = ClipboardIO.read(pasteboard)
-        guard case .keep(let clip) = ClipboardIO.decide(snapshot, appName: name, bundleID: app?.bundleIdentifier ?? "", settings: settings)
+        guard case .keep(let clip) = ClipboardIO.decide(snapshot, appName: name, bundleID: app?.bundleIdentifier ?? "", settings: settings),
+              !textActions.explains(app: app?.processIdentifier ?? 0, clip.text)
         else { return }
         do {
             try store.add(clip)
@@ -130,6 +140,7 @@ final class ClipmarkController {
         store.prune(keep: settings.maxClips)
         panel?.sharingType = sharingType
         if panel != nil { reload() }
+        if !settings.textActions { textActions.stop() }
     }
 
     // MARK: - The popup
@@ -142,12 +153,13 @@ final class ClipmarkController {
 
     /// Opens the popup over the app in front, centered on the screen under the pointer (always
     /// the same place, like Cropmark's editor). `at` places it exactly (top-left, global points;
-    /// the harness).
-    func showPopup(at: CGPoint? = nil) {
+    /// the harness). `search` starts with a search for that text, none of it taken as a filter.
+    func showPopup(at: CGPoint? = nil, search: String = "") {
         guard enabled, panel == nil else { return }
         // In this order: the selection starts on the newest clip of the list as it is now.
         reload()
         model.reset()
+        if !search.isEmpty { model.searchFor(search) }
         let host = NSHostingView(rootView: ClipmarkPopupView(model: model))
         host.frame = NSRect(origin: .zero, size: clipmarkPopupSize)
         host.autoresizingMask = [.width, .height]
@@ -172,6 +184,7 @@ final class ClipmarkController {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.hidesOnDeactivate = false
         panel.sharingType = sharingType
+        CaptureVisibility.show(panel)
         panel.contentView = background
         panel.onResignKey = { [weak self] in self?.hidePopup() }
 
@@ -267,6 +280,8 @@ final class ClipmarkController {
             onEditImage(id, image, scale)
         case .deleteCollection(let id):
             deleteCollection(id)
+        case .rereadCollection(let id):
+            rereadCollection(id)
         case .saveSnippet(let id):
             guard let clip = store.get(id) else { return }
             hidePopup()
@@ -381,6 +396,34 @@ final class ClipmarkController {
         if panel != nil { reload() }
     }
 
+    /// Collections being read again, so choosing it twice doesn't do the work twice.
+    private var rereading: Set<Int64> = []
+
+    /// Reads the text of a collection's pictures again and corrects what was misread when the
+    /// rows were split (`RowReread`).
+    private func rereadCollection(_ id: Int64) {
+        guard let name = store.collections().first(where: { $0.id == id })?.name, !rereading.contains(id) else { return }
+        let rows = store.list(limit: 0).filter { $0.collection == id }.compactMap { clip in
+            store.imagePNG(clip.id).map { RowReread.Row(id: clip.id, png: $0, text: clip.text) }
+        }
+        guard !rows.isEmpty else { return Toast.show("“\(name)” has no pictures to read", symbol: "info.circle.fill") }
+        rereading.insert(id)
+        Toast.show("Reading \(rows.count) row\(rows.count == 1 ? "" : "s") again…", symbol: "text.viewfinder", duration: 3)
+        Task { [weak self] in
+            let changed = await Task.detached(priority: .userInitiated) { RowReread.run(rows, read: TextRecognizer.words(in:)) }.value
+            guard let self else { return }
+            self.rereading.remove(id)
+            do {
+                let count = try self.store.correctRows(changed.map { ($0.id, $0.old, $0.new) })
+                if self.panel != nil { self.reload() }
+                Toast.show("Read “\(name)” again", detail: count == 0 ? "Nothing to correct" : "Corrected the text of \(count) row\(count == 1 ? "" : "s")",
+                           symbol: "checkmark.circle.fill")
+            } catch {
+                Toast.show("Couldn't correct the rows", detail: error.localizedDescription, symbol: "exclamationmark.triangle.fill", duration: 3)
+            }
+        }
+    }
+
     private static func rowClips(_ rows: [(image: CGImage, text: String)]) -> [NewClip] {
         rows.compactMap { row in
             var clip = ClipboardIO.imageClip(row.image, source: "Cropmark")
@@ -493,6 +536,7 @@ final class ClipmarkController {
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.sharingType = sharingType
+        CaptureVisibility.show(panel)
         panel.contentView = host
         if let visible = (NSScreen.underMouse ?? NSScreen.main)?.visibleFrame {
             panel.setFrameOrigin(NSPoint(x: visible.midX - host.frame.width / 2, y: visible.minY + 24))

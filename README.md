@@ -48,9 +48,13 @@ Press **⌃⌥V** in any app. The clipboard history opens in the middle of the s
 | ⌥↑, ⌥↓ | Move the row up or down |
 | ⌘↩ | **Paste in order** from this row: it's pasted now, and each time you press ⌘V in any app the next row is ready. A small panel at the bottom of the screen says which row is next; Esc (or its Stop) ends it, and so does the last row |
 
+If a row's text was misread, right-click the collection's chip and choose **Read the Text Again**.
+
 Double-clicking a row pastes it, and clicking elsewhere closes the history. While nothing is typed, clips are grouped under Pinned, Today, Yesterday and Earlier; a search lists them by how well they match. You can also type filters: `is:pinned`, `type:text`, `type:image`, `type:file`, `type:link`, `type:email`, `type:color`, `type:path`, and `app:<name>` (`app:safari`).
 
 Pasting types ⌘V for you, and paste in order watches for your ⌘V and Esc. macOS allows both only with **Accessibility** permission (the same one full page capture uses). Without it, the clip is only put on the clipboard, and you press ⌘V yourself: a dialog explains this the first time after Drawer opens, and a short message says so after that.
+
+**Text actions.** Select text in any app and press **⌃⌥A** to change its case, remove line breaks, extra spaces or duplicate lines, tidy JSON, convert a timestamp, remove tracking from links, add up numbers, or search your clips for it. Return puts the result in place of the text, ⌘↩ copies it. With nothing selected, they work on the text you copied last. In a terminal or on a web page, where the text can't be changed, the result is copied. Any action can have a shortcut of its own (Settings › Shortcuts). What was on your clipboard is put back, and the history keeps none of it. This needs Accessibility too.
 
 **What it keeps:** text (with its formatting, when the app offered it), images (up to 20 MB) and file lists. Copying the same thing again moves it to the top. The 500 most recent unpinned clips are kept (change it in Settings); pinned clips are always kept.
 
@@ -69,6 +73,7 @@ macOS has text replacement of its own (System Settings › Keyboard › Text Rep
 - **Blanks to fill in:** `{ask:Name}`, or a choice, `{ask:Status=Open|Closed}`. A small form asks before the text goes in. `{if:Name}…{else}…{end}` includes a part only when a blank is filled.
 - **Formatted text**, written as Markdown: bold, italic, links, lists and headings.
 - **Patterns:** the abbreviation `#(\d+)` with the text `https://example.com/ticket/{match:1}` turns `#123` into a link.
+- **Text to keep and copy:** a snippet doesn't need an abbreviation. Every snippet has a **Copy** button in the Snippets window.
 - **Search Snippets…** finds a snippet whose abbreviation you forgot, and puts it in. Give it a shortcut in Settings › Shortcuts.
 
 An abbreviation expands after a space, Return or punctuation, or right away if you prefer (Settings › Typemark, or per snippet). `;Addr` starts the text with a capital, `;ADDR` types it all in capitals.
@@ -142,6 +147,7 @@ Change these in **Settings → Shortcuts**.
 
 | Shortcut | Does |
 |---|---|
+| ⌃⇧D | Open Drawer's panel |
 | ⌃⇧1 | Capture the full screen |
 | ⌃⇧2 | Capture an area |
 | ⌃⇧3 | Copy the text in an area |
@@ -149,9 +155,12 @@ Change these in **Settings → Shortcuts**.
 | ⌃⇧5 | Capture the last area again |
 | ⌃⇧6 | Full page capture (Cropmark scrolls for you) |
 | ⌃⌥V | Clipboard history |
+| ⌃⌥A | Text actions on the selected text |
 | ⌃⇧7 | Record an area or window, or stop recording |
 | ⌃⇧8 | Record the full screen, or stop recording |
 | ⌃⇧9 | Pause or resume a recording |
+
+**Drawer's panel** has everything Drawer can do. Type to search it, choose with ↑ ↓ and Return, or press Tab for one tool's features. Before you type, it lists what you used last. **Open Drawer** in the menu bar menu shows it too, and so does opening Drawer again while it runs.
 
 **While selecting:** drag to select, click a window to take just that window, press **C** to copy the color under the pointer, and press **Esc** or right-click to cancel.
 
@@ -176,7 +185,7 @@ Change these in **Settings → Shortcuts**.
 - **General:** the permissions macOS has given Drawer, open at login, and which tools are on. A tool that's off has no shortcuts or menu items; Clipmark off doesn't watch the clipboard, and Typemark off (as it is at first) doesn't watch the keyboard. Their history and snippets are kept. **Export…** and **Import…** move Drawer to another device (below).
 - **Appearance:** light, dark, or the macOS setting (the default), and one accent color for Drawer's own controls and marks: magenta (the default), the macOS accent color, or nine others. Open windows change at once. Annotation colors don't change.
 - **Cropmark:** what happens after a capture (open the editor, copy, save, copy and save, or pin), whether Copy closes the editor, the tool the editor starts with (Box by default), whether Split Rows keeps a table's rows together as a collection, the save folder, and the shutter sound.
-- **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing, fuzzy search (off by default), clips to keep (100 to 5000), Clear History (keeps pins), what pasting a table row puts on the clipboard, the collections (to delete one), and the apps whose copies are never kept.
+- **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing, fuzzy search (off by default), text actions, clips to keep (100 to 5000), Clear History (keeps pins), what pasting a table row puts on the clipboard, the collections (to delete one), and the apps whose copies are never kept.
 - **Typemark:** expand snippets (off pauses it), Edit Snippets…, when abbreviations expand, and the apps where they never do.
 - **Tilemark:** its shortcuts, and whether pressing a half again changes its size.
 - **Screenmark:** what to record, what to show whoever watches, frames per second, the countdown, and the folder for recordings.
@@ -191,7 +200,7 @@ Change these in **Settings → Shortcuts**.
 - Importing replaces the settings, and adds the snippets and clips to what's there. Nothing is deleted; where an abbreviation is already used, the snippet there stays.
 - Copied files aren't included, and macOS asks for Drawer's permissions again on the other Mac. Between a Mac and a PC, shortcuts, app lists and the save folder stay as they are, since they differ between the systems.
 
-The menu bar icon's menu has a submenu for each tool that's on, with everything it does and the shortcuts, then Settings, About and Quit.
+The menu bar icon's menu has **Open Drawer** and a submenu for each tool that's on, with everything it does and the shortcuts, then Settings, About and Quit.
 
 ## Start captures from other apps
 
@@ -267,7 +276,7 @@ How each part works is written up in [docs/modules](docs/modules/README.md). The
 - Scrolling capture works scrolling down only. Fixed footers and lists of identical rows can confuse it.
 - **Full page capture** selects an area the same way, then scrolls it for you: to the top first, then down to the end (the pointer moves over the area while it runs, so leave the mouse alone; Done stops early and keeps what it has). It works in any app that scrolls, not only browsers, but it sees the page as it's shown, so a header that stays at the top of the page can repeat in the picture.
 - A selection can't span two displays.
-- Drawer leaves its own windows out of captures, so pinned screenshots never appear in new ones.
+- Drawer leaves its editors, pinned screenshots and messages out of captures and recordings. Its Settings, Snippets window and panels do show.
 - Release builds aren't notarized, so macOS asks you to allow the app the first time (see [Install](#install)).
 
 ## Windows

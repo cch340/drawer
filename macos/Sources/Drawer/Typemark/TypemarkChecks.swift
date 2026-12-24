@@ -240,7 +240,7 @@ enum TypemarkChecks {
 
         let a = lib.addSnippet(to: first), b = lib.addSnippet(to: first)
         func name(_ id: Int, _ text: String) { lib.updateSnippet(id) { $0.abbreviation = text } }
-        eq(lib.problem(a), .empty)
+        eq(lib.problem(a), nil, "no abbreviation: only kept")
         name(a, "my addr"); eq(lib.problem(a), .hasSpaces)
         name(a, ";addr"); name(b, ";ADDR"); eq(lib.problem(a), .duplicate)
         eq(SnippetMatcher.entries(lib, expand: .immediately).count, 1, "the first of two wins")
@@ -291,6 +291,19 @@ enum TypemarkChecks {
             let found = try SnippetImport.csv("btw,\"by the way, \"\"really\"\"\",Work\r\n;addr,1 Main St\n,empty")
             eq(found.groups.map(\.name), ["Work", ""])
             eq(found.groups[0].snippets[0].text, "by the way, \"really\"")
+
+            // Snippets without an abbreviation go by their text, and come in once.
+            var forms = SnippetImport.Found()
+            for text in ["🔵 Claim form\nName:", "Another", "Another", ""] { forms.add("", text, group: "Forms") }
+            var kept = SnippetLibrary()
+            check(kept.add(forms, source: "x") == (2, 2), "one of each, and no empty one")
+            check(kept.add(forms, source: "x") == (0, 4), "again: they're here")
+            check(kept.all.allSatisfy { kept.problem($0.snippet.id) == nil }, "nothing wrong with them")
+            eq(kept.snippet(abbreviation: ""), nil, "an empty abbreviation finds none")
+            check(SnippetMatcher.entries(kept, expand: .immediately).isEmpty, "and they never expand")
+            var again = SnippetLibrary()
+            check(again.add(try SnippetImport.csv(SnippetImport.toCSV(kept)), source: "x") == (2, 0), "CSV and back without abbreviations")
+            eq(SnippetSearchModel(library: kept).results.count, 2, "the search has them")
         } catch {
             check(false, "CSV: \(error)")
         }

@@ -23,17 +23,21 @@ import ImageIO
 ///   Drawer --debug-capture area|fullscreen|text|scrolling|fullpage [--quit-after 6]   (the real capture flow)
 ///   Drawer --debug-fullpage tall.png [--frame-height 600] [--per-point 2] [--start 0] [--inverted] [--instant] [--lazy N]
 ///                                          (full page capture on a simulated page; prints whether the result is identical)
-///   Drawer --debug-zeros                   (checks OCR's 0-for-O rule and exits)
+///   Drawer --debug-zeros                   (checks OCR's rule for digits read as letters, and exits)
 ///   Drawer --debug-popup [--query text] [--filter images] [--edit] [--quit-after 6]   (Clipmark's history over sample clips; --edit: the selected clip being edited)
 ///   Drawer --debug-read                    (what Clipmark would do with the clipboard as it is; prints no content)
 ///   Drawer --debug-clipmark-checks         (Clipmark's logic: model, search, store, capture rules)
+///   Drawer --debug-action-checks           (text actions: each action, what one comes to, late copies)
+///   Drawer --debug-actions [--text "…"] [--from-clipboard|--read-only] [--query json] [--quit-after 6]   (the text actions panel; choosing only prints it)
+///   Drawer --debug-launcher-checks         (Drawer's panel: what it offers, the search, its keys)
+///   Drawer --debug-launcher [--query rec] [--tool cropmark] [--recording running|paused] [--quit-after 6]   (the panel, every tool on; choosing only prints it)
 ///   Drawer --debug-split-checks            (Split Rows: finding rows, row text, the real OCR on a drawn table)
 ///   Drawer --debug-split-rows [image.png] [--out folder]   (the rows and text Split Rows finds; no UI)
 ///   Drawer --debug-split [image.png] [--into] [--quit-after 6]   (the editor in Split Rows, over a sample Clipmark)
 ///   Drawer --debug-queue [--quit-after 6]  (the paste-in-order panel over a sample collection)
 ///   Drawer --debug-typemark-checks         (Typemark's logic: matching, variables, formatting, import, the file)
 ///   Drawer --debug-expand "Today ;date, ok" [--immediately]   (the text as it would read, over the example snippets; types nothing)
-///   Drawer --debug-snippets [--select ";reply"] [--quit-after 6]   (the Snippets window over the example snippets)
+///   Drawer --debug-snippets [--select ";reply"|kept] [--quit-after 6]   (the Snippets window over the example snippets)
 ///   Drawer --debug-form ";reply" [--quit-after 6]   (the fill-in form)
 ///   Drawer --debug-search [--quit-after 6]   (the snippet search)
 ///   Drawer --debug-menu [cropmark,tilemark] [--update 1.3.0]   (the menu bar menu as text, with those tools on, or all; opens nothing)
@@ -44,6 +48,8 @@ import ImageIO
 ///                                          (records a small window that flashes and beeps quietly, and checks the file; the computer's
 ///                                           sound is in it too, so delete it after. --full: the whole display. --sample-track: a made-up
 ///                                           pointer beside it, for the editor)
+///   Drawer --debug-capture area --with-settings [--out f.png] [--quit-after 5]   (an area capture with Settings open first; --out: the picture it starts from)
+///   Drawer --debug-own-windows             (which of Drawer's own windows a capture and a recording show, over windows it opens; no sound; debug builds only)
 ///   Drawer --debug-record-read f.mp4      (what that check finds in a file, such as an edited one with a plain look)
 ///   Drawer --debug-screenmark ready|counting|recording|paused|saving|done [--quit-after 6]   (its windows; records nothing, takes no keys)
 ///   Drawer --debug-screenmark editor --file f.mp4 [--gif] [--play] [--quit-after 6]
@@ -111,7 +117,7 @@ enum DebugHarness {
             print(AppDelegate().menuOutline(tools))
             exit(0)
         }
-        if ["--debug-screenmark-checks", "--debug-record-check", "--debug-record-pattern", "--debug-record-read", "--debug-screenmark", "--debug-export", "--debug-rescue"].contains(flag) {
+        if ["--debug-screenmark-checks", "--debug-record-check", "--debug-record-pattern", "--debug-record-read", "--debug-own-windows", "--debug-screenmark", "--debug-export", "--debug-rescue"].contains(flag) {
             runScreenmark(flag)
             return true
         }
@@ -130,6 +136,36 @@ enum DebugHarness {
             exit(0)
         }
         // Typemark's windows over the example snippets: nothing is watched, typed or saved.
+        if flag == "--debug-action-checks" { exit(TextActionChecks.run() ? 0 : 1) }
+        if flag == "--debug-launcher-checks" { exit(LauncherChecks.run() ? 0 : 1) }
+        if flag == "--debug-launcher" {
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            app.mainMenu = MainMenu.make()
+            let entries = Launcher.entries(tools: Set(DrawerTool.allCases), textActions: true, shortcuts: Preferences.defaultShortcuts,
+                                           recording: argument("--recording").map { $0 == "paused" })
+            let model = LauncherModel(entries: entries, recent: [])
+            if let tool = argument("--tool").flatMap(DrawerTool.init(rawValue:)) { model.show(tool) }
+            if let query = argument("--query") { model.query = query }
+            let launcher = LauncherController()
+            launcher.showForTesting(model)
+            withExtendedLifetime(launcher) {
+                scheduleQuit()
+                app.run()
+            }
+            return true
+        }
+        if flag == "--debug-actions" {
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            app.mainMenu = MainMenu.make()
+            let text = argument("--text") ?? "INV-1041\tAcme Ltd\t1,200.00\nINV-1042\tBolt   GmbH\t800.00\nhttps://example.com/pay?id=7&utm_source=mail"
+            sampleClipmark().textActions.showForTesting(args.contains("--from-clipboard") ? .clipboard : .selection(editable: !args.contains("--read-only")), text, query: argument("--query"))
+            scheduleQuit()
+            app.run()
+            return true
+        }
+
         if ["--debug-snippets", "--debug-form", "--debug-search"].contains(flag) {
             let app = NSApplication.shared
             app.setActivationPolicy(.accessory)
@@ -137,7 +173,13 @@ enum DebugHarness {
             let typemark = sampleTypemark()
             switch flag {
             case "--debug-snippets":
-                typemark.showSnippets(argument("--select").flatMap { typemark.model.library.snippet(abbreviation: $0) }.map { .snippet($0.id) })
+                if argument("--select") == "kept" {
+                    let id = typemark.model.library.addSnippet(to: nil)
+                    typemark.model.library.updateSnippet(id) { $0.text = "🔵 Claim form\nName: {ask:Name}\nDate: {date}\n🔶 Amount:" }
+                    typemark.showSnippets(.snippet(id))
+                } else {
+                    typemark.showSnippets(argument("--select").flatMap { typemark.model.library.snippet(abbreviation: $0) }.map { .snippet($0.id) })
+                }
             case "--debug-search":
                 typemark.toggleSearch()
             default:
@@ -230,13 +272,14 @@ enum DebugHarness {
         if flag == "--debug-zeros" {
             let cases: [(String, String)] = [
                 ("OxOf7a27...2e34fd", "0x0f7a27...2e34fd"), ("oXo1", "0X01"), ("2O26/12/15", "2026/12/15"),
-                ("1O42", "1042"), ("47,74O.5O", "47,740.50"),
+                ("1O42", "1042"), ("Oxgb0cd8...6ee8a2", "0x9b0cd8...6ee8a2"), ("Oxsgab1c...27046b", "0x59ab1c...27046b"),
+                ("Oxlbbc3d.", "0x1bbc3d."), ("0xzI0q…", "0x2109…"), ("47,74O.5O", "47,740.50"),
                 ("0x0f7a2749acc200cbc7a41921a6ba5e859138f0c57eab6d18d170d069e02e34fd".replacingOccurrences(of: "0", with: "O"),
                  "0x0f7a2749acc200cbc7a41921a6ba5e859138f0c57eab6d18d170d069e02e34fd"),
-            ] + ["OK", "Order", "O", "Ox", "Oxford", "0xZZ", "A12-O53", "To", "From", "Finalized", "", "·"].map { ($0, $0) }
+            ] + ["OK", "Order", "O", "Ox", "Oxford", "Oxlade", "0xZZ", "A12-O53", "To", "From", "Finalized", "", "·"].map { ($0, $0) }
             var failed = 0
             for (input, expected) in cases {
-                let got = TextRecognizer.zerosInNumbers(input)
+                let got = TextRecognizer.digitsInNumbers(input)
                 if got != expected { failed += 1; print("FAIL \"\(input)\" -> \"\(got)\", expected \"\(expected)\"") }
             }
             print("RESULT: \(failed == 0 ? "all \(cases.count) cases pass" : "\(failed) of \(cases.count) cases fail")")
@@ -273,6 +316,24 @@ enum DebugHarness {
             app.mainMenu = MainMenu.make()
             let controller = CaptureController()
             self.controller = controller
+            if args.contains("--with-settings") {
+                // Settings open first, as when someone wants a picture of it.
+                SettingsWindowController.clipmark = sampleClipmark()
+                SettingsWindowController.typemark = sampleTypemark()
+                SettingsWindowController.shared.show(.general)
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    print("SHOWN \(CaptureVisibility.windows)")
+                    if let path = argument("--out"), let id = NSScreen.underMouse?.displayID,
+                       let shot = await CaptureController.captureAllDisplays()?.first(where: { $0.displayID == id }) {
+                        try? ImageExport.pngData(shot.image, scale: 1)?.write(to: URL(fileURLWithPath: path))
+                    }
+                    controller.start(.area)
+                }
+                scheduleQuit()
+                app.run()
+                return true
+            }
             switch argument("--debug-capture") {
             case "fullscreen": controller.start(.fullScreen)
             case "text": controller.start(.text)
@@ -390,6 +451,8 @@ enum DebugHarness {
                                                        stopPaused: args.contains("--stop-paused"))
                 exit(ok ? 0 : 1)
             }
+        case "--debug-own-windows":
+            Task { exit(await ScreenmarkLiveCheck.ownWindows(folder: FileManager.default.temporaryDirectory) ? 0 : 1) }
         case "--debug-record-read":
             let from = URL(fileURLWithPath: argument(flag) ?? ""), scale = NSScreen.screens[0].backingScaleFactor
             Task {
@@ -438,7 +501,7 @@ enum DebugHarness {
             Task { exit(await ScreenmarkLiveCheck.flow(folder: out, polish: argument(flag) == "polish") ? 0 : 1) }
         #endif
         #if !DEBUG
-        case "--debug-record-pattern", "--debug-record-check", "--debug-record-read": print("only in debug builds"); exit(1)
+        case "--debug-record-pattern", "--debug-record-check", "--debug-record-read", "--debug-own-windows": print("only in debug builds"); exit(1)
         case "--debug-screenmark" where ["flow", "polish"].contains(argument(flag)): print("only in debug builds"); exit(1)
         #endif
         default:
@@ -471,6 +534,9 @@ enum DebugHarness {
         Task {
             try? await Task.sleep(for: .seconds(1.5))
             printWindowFrames()
+            for toolbar in NSApp.windows.filter(\.isVisible).compactMap(\.toolbar) {
+                print("TABS \(toolbar.visibleItems?.count ?? 0) of \(toolbar.items.count) fit")
+            }
             if let path = argument("--grab-to") { grab(to: path) }
             if let seconds = Double(argument("--quit-after") ?? "") {
                 try? await Task.sleep(for: .seconds(max(seconds - 1.5, 0)))

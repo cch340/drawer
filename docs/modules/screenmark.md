@@ -32,10 +32,10 @@ Quitting while it records saves the file first (`AppDelegate.applicationShouldTe
 
 ## Things to know before changing it
 
-- **Drawer is left out of its own recordings**, windows and sound, by its process (`SCContentFilter`). Only the windows in `Options.ownWindows` are in the picture. So the bar, the marks and the panel can't end up in a video, and anything new that should be in it has to be listed.
+- **Drawer is left out of its own recordings**, windows and sound, by its process (`SCContentFilter`). Only the windows in `Options.ownWindows` are in the picture: the rings and shortcuts, the camera, and the windows any capture shows (`CaptureVisibility`, such as Settings). So the bar, the marks and the panel can't end up in a video, and anything new that should be in it has to be listed. When such a window opens while it records, `includeOwnWindows` adds it (`ScreenRecorder.include`). `InputWatcher` sees clicks and shortcuts in those windows too. A menu dropped down in one isn't in the video.
 - **macOS sends a picture only when something changed.** Each goes in the file at its own time, on the frame rate's grid. A still screen's last picture is written again about four times a second, and once at the very end, so the file has its full length.
 - **Never set `shouldOptimizeForNetworkUse` on the recorder's writer.** With it, AVAssetWriter puts everything in a hidden file beside `….recording.mp4`, which stays empty until the end, and a crash loses the recording. Without it the file is written in pieces of a second. The finished file is an ordinary MP4 either way.
-- **What's on the screen during a pause must never get in.** `latest` is the screen now, `recorded` the last picture that belongs. Stopping while paused ends on `recorded`.
+- **What's on the screen during a pause must never get in.** `latest` is the screen now, `recorded` the last picture that belongs. While paused, `tick` (which repeats a still picture for a moment 0.1 s ago) and `close` use `recorded`.
 - **The flags that record are only in debug builds** (`#if DEBUG`). The installed app may record the screen, so with them any program could have it do so unseen.
 - **An import never switches on the microphone, camera or shortcuts** (`Transfer.leftOut` says so).
 - **ScreenCaptureKit labels its pictures wrongly.** The numbers are sRGB, as asked, but it says they use video's own curve (BT.709). The encoder then converts them, and middle gray comes out as 140 instead of 128. `picture(_:)` puts the right label on. macOS 14 can't mark a file as sRGB, so there both the picture and the file say BT.709, which leaves the numbers alone too.
@@ -55,6 +55,7 @@ From `macos/`, after `swift build`:
 
 - `.build/debug/Drawer --debug-screenmark-checks`: time, sound, areas, the bar's place, the track, motion, drawing, files, GIFs. Records nothing.
 - `--debug-record-check --out f.mp4 [--seconds 8] [--fps 30] [--full] [--pause-at 3 --pause-for 2] [--pause-at 3 --stop-paused] [--sample-track]`: records a small window that flashes and beeps quietly, shown by a second process, and checks sync, colors, lost pictures, length, and that only the ring of Drawer's own windows is in it. The computer's sound is in the file too, and with `--full` the whole display, so delete it afterwards.
+- `--debug-own-windows`: which of Drawer's own windows a capture and a recording show, one opened while it records too. Over windows it opens, without sound.
 - `--debug-screenmark flow|polish --out folder`: the real controller over that window: countdown, pause, stop, the panel or editor, delete, cancel, and quitting while it records.
 - `--debug-screenmark ready|counting|recording|paused|saving|done [--camera]`, `--debug-screenmark editor --file f.mp4 [--gif] [--play]`: each window, without taking the keyboard.
 - `--debug-export f.mp4 --out out.mp4|out.gif [--background 0-7] [--shape wide|square|tall] [--from S] [--to S]`, `--debug-record-read f.mp4`: what Save makes, and what the check finds in a file.

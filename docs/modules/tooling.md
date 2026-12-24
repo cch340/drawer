@@ -90,18 +90,22 @@ swift build
 | `--debug-stitch tall.png --frame-height N --steps a,b,c [--out r.png]` | Simulated scrolling plus stitching; prints "identical to the original" when it works |
 | `--debug-fullpage tall.png [--frame-height N] [--per-point P] [--start Y] [--inverted] [--instant] [--lazy N]` | Full page capture on a simulated page; prints "identical to the original" when it works |
 | `--debug-ocr img.png` | Recognised text and codes |
-| `--debug-zeros` | Checks OCR's rule that reads O as 0 in numbers (`TextRecognizer.zerosInNumbers`) |
+| `--debug-zeros` | Checks OCR's rule that puts back digits read as letters (`TextRecognizer.digitsInNumbers`) |
 | `--debug-keys` | Shortcut names, menu keys and macOS clash detection |
 | `--debug-editor img.png [--scale 1] [--zoom 200] [--for-clip] [--width 500]` | The editor. `--for-clip` opens it in clip mode, with Update Clip (which only prints `UPDATED CLIP`). `--width` makes the window too narrow and prints the width it needs and has after widening |
 | `--debug-pin img.png`, `--debug-overlay img.png` | A pin; the selection overlay over an image |
 | `--debug-settings 0-8`, `--debug-toast` | A Settings tab (General: `--transfer export\|import\|windows\|password` opens that sheet); a sample toast |
 | `--debug-transfer-checks` | Export and Import: the file, its password, merging; no UI |
 | `--debug-clipmark-checks` | Clipmark's checks (store, search, model, clipboard rules), ported from the Windows tests; prints PASS/FAIL per check and a total |
+| `--debug-launcher-checks` | Drawer's panel: what it offers, the search, the arrows and the keys; no UI |
+| `--debug-launcher [--query rec] [--tool cropmark] [--recording running\|paused]` | Drawer's panel with every tool on. Choosing only prints `CHOSE …`. Takes the keyboard while it's open |
+| `--debug-action-checks` | Text actions: each action, what a single one comes to, late copies; no UI |
+| `--debug-actions [--text "…"] [--from-clipboard\|--read-only] [--query json]` | The Text actions panel over a sample text. Choosing only prints `PICKED …`. Takes the keyboard while it's open |
 | `--debug-read` | What Clipmark would keep from the clipboard as it is now. Reads only, and prints types and decisions, never content |
 | `--debug-popup [--query text] [--filter images] [--edit] [--show-in-captures]` | Clipmark's history over sample clips in an in-memory store (never the real history). `--filter` also takes the start of a collection's name; `--edit` starts with the selected clip being edited. It takes the keyboard while it's open, and closes when another window (or another harness popup) does. It's hidden from captures unless `--show-in-captures` is given |
 | `--debug-typemark-checks` | Typemark's checks (matching, variables, formatting, import, the file), mostly ported from the Windows tests |
 | `--debug-expand "text" [--immediately]` | The text as it would read over the example snippets. Types nothing |
-| `--debug-snippets [--select ";reply"]`, `--debug-form ";reply"`, `--debug-search` | Typemark's windows over the example snippets. None watches the keyboard, types or saves |
+| `--debug-snippets [--select ";reply"\|kept]`, `--debug-form ";reply"`, `--debug-search` | Typemark's windows over the example snippets. None watches the keyboard, types or saves |
 | `--debug-menu [cropmark,tilemark]` | The menu bar menu as text, with those tools on (all when none are named). Opens nothing |
 | `--debug-tilemark-checks` | Tilemark's checks (layouts, sizes, displays, restore) on made-up displays. Moves nothing |
 | `--debug-tilemark-live` | Moves two windows of its own, opened by a second harness process, through Accessibility. Touches no other window |
@@ -111,7 +115,7 @@ swift build
 | `--debug-split-checks` | Split Rows' checks, ported from the Windows tests, plus the real OCR on a drawn table |
 | `--debug-split-rows [img.png] [--out folder]` | The cuts, columns and each row's text Split Rows finds (the sample table when no image); `--out` writes the row pictures |
 | `--debug-split [img.png] [--into]` | The editor open in Split Rows over a sample Clipmark |
-| `--debug-capture area\|fullscreen\|text\|scrolling\|fullpage` | The real capture flow on the real screens. `scrolling` skips the overlay and uses a 600 × 400 pt area around the pointer. `fullpage` scrolls other apps for real, so don't use it in an unattended session. |
+| `--debug-capture area\|fullscreen\|text\|scrolling\|fullpage` | The real capture flow on the real screens. `scrolling` skips the overlay and uses a 600 × 400 pt area around the pointer. `fullpage` scrolls other apps for real, so don't use it in an unattended session. `area --with-settings [--out f.png]` opens Settings first, to see that it's in the picture. |
 | `--theme light\|dark`, `--accent teal` | With any window flag: the appearance and accent to show it in |
 
 Window-opening flags print `WINDOW x,y,w,h <class> "<title>" ID <n>` (global top-left points, and the window number), `POLICY` (Dock or menu-bar only) and `MOUSE x,y`. Add `--quit-after N` so it closes by itself, and capture just that window. `screencapture -l<ID>` grabs it even when it's behind other windows, which it usually is, because macOS doesn't let the harness come to the front:

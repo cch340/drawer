@@ -48,6 +48,9 @@ final class ClipmarkSettings: ObservableObject {
     /// default: with IDs, hashes and amounts it mostly adds noise.
     @Published var fuzzySearch: Bool { didSet { defaults.set(fuzzySearch, forKey: "clipmark.fuzzySearch") } }
 
+    /// Text actions: the shortcut for the text selected in any app, and those of single actions.
+    @Published var textActions: Bool { didSet { defaults.set(textActions, forKey: "clipmark.textActions") } }
+
     private init() {
         maxClips = defaults.object(forKey: "clipmark.maxClips") as? Int ?? 500
         maxImageMB = defaults.object(forKey: "clipmark.maxImageMB") as? Int ?? 20
@@ -56,6 +59,7 @@ final class ClipmarkSettings: ObservableObject {
         ignoredApps = defaults.stringArray(forKey: "clipmark.ignoredApps") ?? Self.defaultIgnoredApps
         rowsAs = RowsAs(rawValue: defaults.string(forKey: "clipmark.rowsAs") ?? "") ?? .image
         fuzzySearch = defaults.bool(forKey: "clipmark.fuzzySearch")
+        textActions = defaults.object(forKey: "clipmark.textActions") as? Bool ?? true
     }
 
     func ignores(appName: String, bundleID: String) -> Bool {

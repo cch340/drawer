@@ -22,7 +22,8 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
         var pointer: Bool
         var computerSound: Bool
         var microphone: Bool
-        /// Drawer's own windows that belong in the video: rings, shortcuts, the camera.
+        /// Drawer's own windows that belong in the video as it starts: rings, shortcuts, the camera,
+        /// and those in `CaptureVisibility`. `include` changes them.
         var ownWindows: [CGWindowID]
         var url: URL
     }
@@ -89,9 +90,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
     func start() async throws -> Double {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         guard let display = content.displays.first(where: { $0.displayID == options.displayID }) else { throw RecordingError("That display is gone.") }
-        let me = ProcessInfo.processInfo.processIdentifier
-        let filter = SCContentFilter(display: display, excludingApplications: content.applications.filter { $0.processID == me },
-                                     exceptingWindows: content.windows.filter { options.ownWindows.contains($0.windowID) })
+        let filter = content.filter(display, own: options.ownWindows)
         let config = SCStreamConfiguration()
         config.sourceRect = options.rect
         config.width = Int(options.size.width)
@@ -133,6 +132,15 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
             await discard()
             throw error
         }
+    }
+
+    /// Drawer's own windows in the picture from now on. One that opened while it records isn't in
+    /// it until then.
+    func include(_ own: [CGWindowID]) async {
+        guard let stream = queue.sync(execute: { ended ? nil : self.stream }),
+              let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false),
+              let display = content.displays.first(where: { $0.displayID == options.displayID }) else { return }
+        try? await stream.updateContentFilter(content.filter(display, own: own))
     }
 
     private func prepareWriter() throws {
@@ -265,8 +273,10 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
         guard let timeline, stoppedAt == nil else { return }
         if writer?.status == .failed { return end(writer?.error?.localizedDescription ?? "The file can't be written.") }
         // The screen is still. A picture that's on its way was on the screen after this.
-        if let latest, let at = timeline.position(at: HostClock.now - 0.1), at - Double(lastTick) / Double(options.fps) > 0.25 {
-            write(latest, Int(at * Double(options.fps)))
+        // Just paused, `latest` can already be what came on the screen after it.
+        if let still = timeline.isPaused ? recorded : latest,
+           let at = timeline.position(at: HostClock.now - 0.1), at - Double(lastTick) / Double(options.fps) > 0.25 {
+            write(still, Int(at * Double(options.fps)))
         }
         // Sound is mixed a little after it was heard, so that every source's has arrived.
         writeSound(until: timeline.elapsed(at: HostClock.now - 0.25))

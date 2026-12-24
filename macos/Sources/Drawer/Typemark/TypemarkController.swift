@@ -14,6 +14,18 @@ final class TypemarkModel: ObservableObject {
     @Published var focusAbbreviation = false
     /// What the last import or export did.
     @Published var notice: String?
+    /// The snippet just copied: its Copy shows a tick for a moment.
+    @Published private(set) var justCopied: Int?
+    private var tick: Task<Void, Never>?
+
+    func copied(_ id: Int) {
+        justCopied = id
+        tick?.cancel()
+        tick = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { self?.justCopied = nil }
+        }
+    }
 }
 
 /// Typemark: type an abbreviation in any app, and it becomes its text. A port of the Windows
@@ -57,8 +69,7 @@ final class TypemarkController {
     private var unsaved = false
     private var composing = false
     private var snippetsWindow: NSWindow?
-    private var panel: ClipmarkPanel?
-    private var panelKeys: Any?
+    private var panel: FloatingPanel?
     /// What was on the clipboard before a snippet was pasted, and the paste's change count.
     private var savedClipboard: (items: [[NSPasteboard.PasteboardType: Data]], text: String?, change: Int)?
     private var restoreTask: Task<Void, Never>?
@@ -277,7 +288,7 @@ final class TypemarkController {
         let text = model.library.fullText(snippet)
         let fields = SnippetRenderer.fields(text)
         guard !fields.isEmpty else { return insert(text, snippet, match, pending, values: [:]) }
-        let form = FillFormModel(abbreviation: snippet.abbreviation, template: text, formatted: snippet.formatted, fields: fields, captured: match.captureValues)
+        let form = FillFormModel(snippet, template: text, fields: fields, captured: match.captureValues)
         form.onAnswer = { [weak self] values in
             guard let self else { return }
             self.closePanel()
@@ -288,6 +299,40 @@ final class TypemarkController {
         }
         // Leaving for another window cancels, and types nothing there.
         openPanel(FillForm(model: form), keys: form.key) { [weak self] in self?.closePanel() }
+    }
+
+    /// The Snippets window's Copy: puts `id`'s text on the clipboard as it would be typed now,
+    /// after the fill-in form if it has blanks. An ordinary copy, so Clipmark keeps it too.
+    func copySnippet(_ id: Int) {
+        guard let snippet = model.library.snippet(id) else { return }
+        let text = model.library.fullText(snippet)
+        let fields = SnippetRenderer.fields(text)
+        guard !fields.isEmpty else { return copy(text, snippet, values: [:]) }
+        let form = FillFormModel(snippet, template: text, fields: fields, captured: [:], copies: true)
+        form.onAnswer = { [weak self] values in
+            guard let self else { return }
+            self.closePanel()
+            if let values { self.copy(text, snippet, values: values) }
+            self.snippetsWindow?.makeKeyAndOrderFront(nil)
+        }
+        openPanel(FillForm(model: form), keys: form.key) { [weak self] in self?.closePanel() }
+    }
+
+    private func copy(_ template: String, _ snippet: Snippet, values: [String: String]) {
+        let pasteboard = NSPasteboard.general
+        let rendered = SnippetRenderer.render(template, clipboard: { pasteboard.string(forType: .string) }, values: values)
+        model.copied(snippet.id)
+        guard live else { return print("COPIED \(snippet.id)") }
+        pasteboard.clearContents()
+        pasteboard.writeObjects([snippet.formatted ? Self.item(FormattedSnippet(rendered)) : rendered.text as NSString])
+    }
+
+    private static func item(_ formatted: FormattedSnippet) -> NSPasteboardItem {
+        let item = NSPasteboardItem()
+        item.setString(formatted.plain, forType: .string)
+        item.setString(formatted.html, forType: .html)
+        if let rtf = formatted.rtf { item.setData(rtf, forType: .rtf) }
+        return item
     }
 
     /// Runs `then` once the app in front has the keys again, if it's still `pid`.
@@ -317,11 +362,7 @@ final class TypemarkController {
         if snippet.formatted {
             let formatted = FormattedSnippet(rendered, letterCase: match.letterCase)
             back = formatted.cursorBack
-            let item = NSPasteboardItem()
-            item.setString(formatted.plain, forType: .string)
-            item.setString(formatted.html, forType: .html)
-            if let rtf = formatted.rtf { item.setData(rtf, forType: .rtf) }
-            pasted = paste(item)
+            pasted = paste(Self.item(formatted))
             if !pasted { Typist.type(formatted.plain) }
         } else {
             let text = match.letterCase.apply(rendered.text)
@@ -387,14 +428,7 @@ final class TypemarkController {
         savedClipboard = nil
         let pasteboard = NSPasteboard.general
         guard pasteboard.changeCount == saved.change else { return } // something new was copied since
-        pasteboard.clearContents()
-        let items = saved.items.filter { !$0.isEmpty }.map { types in
-            let item = NSPasteboardItem()
-            for (type, data) in types { item.setData(data, forType: type) }
-            item.setData(Data(), forType: ClipboardIO.ownMarker) // Clipmark has it already
-            return item
-        }
-        if !items.isEmpty { pasteboard.writeObjects(items) }
+        ClipboardIO.putBack(saved.items, on: pasteboard)
     }
 
     /// `text` as it would read once typed: each abbreviation expanded, blanks at their first
@@ -432,6 +466,7 @@ final class TypemarkController {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 640),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             window.title = "Snippets"
+            CaptureVisibility.show(window)
             window.isReleasedWhenClosed = false
             window.contentMinSize = NSSize(width: 760, height: 500)
             window.contentView = NSHostingView(rootView: SnippetsView(model: model, controller: self))
@@ -472,72 +507,16 @@ final class TypemarkController {
         openPanel(SnippetSearch(model: search), keys: search.key) { [weak self] in self?.closePanel() }
     }
 
-    /// Opens a panel that takes the keys while the app in front stays in front (as Clipmark's
-    /// history does), above the middle of the screen the pointer is on.
     private func openPanel(_ view: some View, keys: @escaping (NSEvent) -> Bool, onLeave: @escaping () -> Void) {
         closePanel()
-        let host = NSHostingView(rootView: view)
-        host.frame = NSRect(origin: .zero, size: host.fittingSize)
-        host.autoresizingMask = [.width, .height]
-        let background = NSVisualEffectView(frame: host.frame)
-        background.material = .popover
-        background.blendingMode = .behindWindow
-        background.state = .active
-        background.wantsLayer = true
-        background.layer?.cornerRadius = 14
-        background.layer?.cornerCurve = .continuous
-        background.layer?.masksToBounds = true
-        background.addSubview(host)
-        let panel = ClipmarkPanel(contentRect: host.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.level = .popUpMenu
-        panel.isReleasedWhenClosed = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        panel.hidesOnDeactivate = false
-        panel.contentView = background
-        panel.onResignKey = onLeave
-        if let visible = (NSScreen.underMouse ?? NSScreen.main)?.visibleFrame {
-            panel.setFrameOrigin(NSPoint(x: visible.midX - host.frame.width / 2,
-                                         y: max(visible.minY, visible.midY - host.frame.height / 2 + visible.height * 0.08)))
-        }
-        self.panel = panel
+        panel = FloatingPanel(view, keys: keys, onLeave: onLeave)
         updateSuspended()
-        panel.makeKeyAndOrderFront(nil)
-        focusFirstField(panel)
-        Task { [weak self, weak panel] in // SwiftUI makes the field in its first layout
-            try? await Task.sleep(for: .milliseconds(50))
-            if let self, let panel, panel === self.panel, !(panel.firstResponder is NSTextView) { self.focusFirstField(panel) }
-        }
-        panelKeys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            let handled = MainActor.assumeIsolated {
-                guard let self, let panel = self.panel, event.window === panel else { return false }
-                // Return and Esc belong to an input method while it's writing.
-                if (panel.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
-                return keys(event)
-            }
-            return handled ? nil : event
-        }
-    }
-
-    private func focusFirstField(_ panel: NSPanel) {
-        func field(in view: NSView) -> NSTextField? {
-            if let f = view as? NSTextField, f.isEditable { return f }
-            for sub in view.subviews { if let f = field(in: sub) { return f } }
-            return nil
-        }
-        panel.contentView?.layoutSubtreeIfNeeded()
-        if let view = panel.contentView, let first = field(in: view) { panel.makeFirstResponder(first) }
     }
 
     private func closePanel() {
         guard let panel else { return }
         self.panel = nil
-        if let panelKeys { NSEvent.removeMonitor(panelKeys) }
-        panelKeys = nil
-        panel.onResignKey = nil
-        panel.orderOut(nil)
+        panel.close()
         updateSuspended()
     }
 

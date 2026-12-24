@@ -141,6 +141,87 @@ enum ScreenmarkLiveCheck {
     /// Where the made-up click goes, in the pattern from its top left: in the gray patch.
     private nonisolated static let click = CGPoint(x: 300, y: 70)
 
+    /// Drawer's own windows in a capture and a recording: only those marked in `CaptureVisibility`,
+    /// one that opens while it records too. Records nothing but windows of its own.
+    static func ownWindows(folder: URL) async -> Bool {
+        var ok = true
+        func say(_ good: Bool, _ what: String) { print("\(good ? "PASS" : "FAIL") \(what)"); if !good { ok = false } }
+        guard let screen = NSScreen.screens.first, let displayID = screen.displayID else { return false }
+        func window(_ frame: NSRect, _ color: NSColor, level: Int, titled: Bool = false) -> NSWindow {
+            let window = NSWindow(contentRect: frame, styleMask: titled ? [.titled] : .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.backgroundColor = color
+            window.level = .init(NSWindow.Level.floating.rawValue + level)
+            window.orderFrontRegardless()
+            return window
+        }
+        let left = screen.visibleFrame.minX + 120, bottom = screen.visibleFrame.minY + 120
+        // Green is shown. Yellow (a toast, say) is on top of it and isn't. Red is hidden by a setting.
+        let green = window(NSRect(x: left, y: bottom, width: 400, height: 240), NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1), level: 0, titled: true)
+        let yellow = window(NSRect(x: left + 40, y: bottom + 40, width: 80, height: 80), .yellow, level: 2)
+        let red = window(NSRect(x: left + 160, y: bottom + 40, width: 80, height: 80), .red, level: 2)
+        red.sharingType = .none
+        for shown in [green, red] { CaptureVisibility.show(shown) }
+        var blue: NSWindow?
+        defer { for window in [green, yellow, red, blue] { window?.orderOut(nil) } }
+        try? await Task.sleep(for: .milliseconds(400))
+
+        // The middles of yellow, red and (later) blue, from the green window's top left.
+        let area = CGRect(x: left - screen.frame.minX, y: screen.frame.maxY - bottom - 240, width: 400, height: 240)
+        let spots = [CGPoint(x: 80, y: 160), CGPoint(x: 200, y: 160), CGPoint(x: 320, y: 160)]
+        /// "g", "b" or "?" at each spot.
+        func colors(_ image: CGImage) -> String {
+            let perPoint = CGFloat(image.width) / area.width, rep = NSBitmapImageRep(cgImage: image)
+            return spots.map { at in
+                guard let c = rep.colorAt(x: Int(at.x * perPoint), y: Int(at.y * perPoint))else { return "?" }
+                // In the display's own colors, where green has some red in it.
+                if c.greenComponent > 0.8, c.redComponent < 0.6, c.blueComponent < 0.5 { return "g" }
+                return c.blueComponent > 0.8 && c.greenComponent < 0.5 && c.redComponent < 0.5 ? "b" : "?"
+            }.joined()
+        }
+        let scale = screen.backingScaleFactor
+        let shot = await CaptureController.captureAllDisplays()?.first { $0.displayID == displayID }?.image
+            .cropping(to: CGRect(x: area.minX * scale, y: area.minY * scale, width: area.width * scale, height: area.height * scale))
+        say(shot.map(colors) == "ggg", "a capture shows a marked window, and neither what's on it nor one that's hidden: \(shot.map(colors) ?? "no picture")")
+        // Only windows at the ordinary level are for clicking.
+        green.level = .normal
+        yellow.level = .normal
+        try? await Task.sleep(for: .milliseconds(200))
+        let sizes = CaptureController.onScreenWindowRects().map(\.size)
+        say(sizes.contains(green.frame.size) && !sizes.contains(yellow.frame.size), "a marked window can be clicked, another of Drawer's can't")
+        green.level = .floating
+        yellow.level = .init(NSWindow.Level.floating.rawValue + 2)
+
+        guard let (rect, size) = ScreenRecorder.fit(area, display: screen.frame.size, scale: scale) else { return false }
+        let url = folder.appendingPathComponent("own-windows.mp4")
+        try? FileManager.default.removeItem(at: url)
+        let recorder = ScreenRecorder(.init(displayID: displayID, rect: rect, size: size, fps: 30, pointer: false, computerSound: false, microphone: false,
+                                            ownWindows: CaptureVisibility.windows, url: url)) { print("ENDED BY ITSELF") }
+        do {
+            let start = try await recorder.start()
+            try? await Task.sleep(for: .seconds(1))
+            let opened = window(NSRect(x: left + 280, y: bottom + 40, width: 80, height: 80), NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1), level: 2)
+            blue = opened
+            CaptureVisibility.show(opened)
+            await recorder.include(CaptureVisibility.windows)
+            let at = HostClock.now - start
+            try? await Task.sleep(for: .seconds(1))
+            _ = try await recorder.stop(at: HostClock.now)
+            let frames = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            frames.requestedTimeToleranceBefore = .zero
+            frames.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 10)
+            for (time, expected) in [(0.5, "ggg"), (at + 0.6, "ggb")] {
+                let seen = colors(try await frames.image(at: CMTime(seconds: time, preferredTimescale: 600)).image)
+                say(seen == expected, "the recording at \(String(format: "%.1f", time)) s: \(seen), expected \(expected)")
+            }
+        } catch {
+            say(false, "recording: \(error)")
+        }
+        try? FileManager.default.removeItem(at: url)
+        print("RESULT: \(ok ? "PASS" : "FAIL")")
+        return ok
+    }
+
     /// The pattern in a process of its own, and where it is.
     private static func openPattern() async -> (Process, NSPoint)? {
         let child = Process(), pipe = Pipe()

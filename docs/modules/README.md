@@ -6,19 +6,19 @@ All Swift code is one target, `macos/Sources/Drawer`. The shell and shared code 
 
 | Module | Files | Read it before changing… |
 |---|---|---|
-| [App shell](app-shell.md) | `App.swift`, `AppDelegate.swift`, `HotKeys.swift`, `DockPresence.swift` | the menu bar menu, turning tools on and off, single instance, global shortcuts, `cropmark://` links, Dock and ⌘Tab behaviour |
-| [Capture](capture.md) | `CaptureController.swift`, `ScreenCapturer.swift`, `TextRecognizer.swift` | how screens are grabbed, permissions, what happens after a capture, OCR |
+| [App shell](app-shell.md) | `App.swift`, `AppDelegate.swift`, `Launcher.swift`, `HotKeys.swift`, `DockPresence.swift` | the menu bar menu, the panel that starts everything, turning tools on and off, single instance, global shortcuts, `cropmark://` links, Dock and ⌘Tab behaviour |
+| [Capture](capture.md) | `CaptureController.swift`, `ScreenCapturer.swift`, `CaptureVisibility.swift`, `TextRecognizer.swift` | how screens are grabbed, permissions, what happens after a capture, OCR |
 | [Selection overlay](selection-overlay.md) | `SelectionOverlay.swift`, `PixelBuffer.swift` | the frozen-screen selection, window picking, the magnifier |
-| [Editor](editor.md) | `EditorWindowController.swift`, `EditorToolbar.swift`, `EditorCanvasView.swift`, `RowSplitter.swift`, `SplitRows.swift` | the editor window, toolbar, palette, mouse handling, zoom, undo, Split Rows |
+| [Editor](editor.md) | `EditorWindowController.swift`, `EditorToolbar.swift`, `EditorCanvasView.swift`, `RowSplitter.swift`, `SplitRows.swift`, `RowReread.swift` | the editor window, toolbar, palette, mouse handling, zoom, undo, Split Rows |
 | [Annotations](annotations.md) | `Annotations.swift` | annotation types, how they're drawn and exported, adding a tool |
 | [Scrolling capture](scrolling-capture.md) | `ScrollingCapture.swift`, `ScrollStitcher.swift`, `FullPageCapture.swift` | long screenshots, the stitching algorithm, and full page capture (Cropmark scrolls) |
-| [Clipmark](clipmark.md) | `Clipmark/*.swift` | the clipboard history: watching, the encrypted store, search, the popup, pasting, collections, paste in order |
+| [Clipmark](clipmark.md) | `Clipmark/*.swift` | the clipboard history: watching, the encrypted store, search, the popup, pasting, collections, paste in order, text actions |
 | [Typemark](typemark.md) | `Typemark/*.swift` | snippets: watching the keyboard, matching, variables, expanding, the Snippets window |
 | [Tilemark](tilemark.md) | `Tilemark/*.swift` | window layouts: where windows go, moving them, next display, restore |
 | [Screenmark](screenmark.md) | `Screenmark/*.swift` | screen recording: the recorder, the bar, rings and camera, the editor, exporting, GIFs |
 | [Settings and shortcuts](settings-and-shortcuts.md) | `Preferences.swift`, `SettingsWindow.swift` | stored settings, the Settings window, recording shortcuts |
 | [Export and Import](transfer.md) | `Transfer/*.swift` | moving settings, snippets and clips to another device, the `.drawer` file |
-| [Shared UI](shared-ui.md) | `Brand.swift`, `Toast.swift`, `PinWindow.swift`, `ImageExport.swift`, `Permission.swift` | the look, pop-up messages, macOS permissions, pinned screenshots, PNG and clipboard output |
+| [Shared UI](shared-ui.md) | `Brand.swift`, `FloatingPanel.swift`, `Toast.swift`, `PinWindow.swift`, `ImageExport.swift`, `Permission.swift` | the look, pop-up messages, macOS permissions, pinned screenshots, PNG and clipboard output |
 | [Logi Options+ plugin](logi-plugin.md) | `integrations/CropmarkPlugin/` | the C# plugin that adds Cropmark actions to Logi Options+ |
 | [Updates](updates.md) | `Updater.swift`, `scripts/make-keys.sh`, `scripts/make-appcast.sh`; on Windows `updates.rs`, `install.rs`, `installer/drawer.iss` | how both apps update themselves, the keys releases are signed with |
 | [Tooling](tooling.md) | `scripts/`, `DebugHarness.swift` | building, releasing, the icon, checking changes without key presses |

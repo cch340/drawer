@@ -1,6 +1,6 @@
 # Shared UI
 
-**Files:** `Brand.swift`, `Toast.swift`, `PinWindow.swift`, `ImageExport.swift`, `Permission.swift` (the macOS permissions: whether Drawer has them, opening System Settings, and the Accessibility dialog that Clipmark's paste, Typemark and full page capture use)
+**Files:** `Brand.swift`, `FloatingPanel.swift`, `Toast.swift`, `PinWindow.swift`, `ImageExport.swift`, `Permission.swift` (the macOS permissions: whether Drawer has them, opening System Settings, and the Accessibility dialog that Clipmark's paste, Typemark and full page capture use)
 
 The visual language, plus the small pieces several modules use: pop-up messages, pinned screenshots, and image output.
 
@@ -31,7 +31,16 @@ The app icon is drawn by `macos/scripts/make-icon.swift`, not in this file (see 
 - Fades in over 0.15 s, stays for `duration` (default 1.8 s), then fades out.
 - A new toast replaces the current one.
 
-Wording: name what happened, with the object, for example "Copied screenshot", "Saved to Desktop" or "No text found". Toasts are app windows, so captures leave them out.
+Wording: name what happened, with the object, for example "Copied screenshot", "Saved to Desktop" or "No text found". Captures leave toasts out, as every window of Drawer's that isn't marked in `CaptureVisibility` (see [Capture](capture.md)).
+
+## Panels over other apps (`FloatingPanel`)
+
+Typemark's search and form, Text actions and Drawer's panel (Clipmark's history has its own window code). A non-activating `ClipmarkPanel`: it takes the keys while the app in front stays in front.
+
+- It opens a little above the middle of the screen the pointer is on, with the focus in its first text field.
+- `keys` gets each key first and says whether it used it, except while an input method is writing. `events: [.keyDown, .keyUp]` sends keys being let go too.
+- Captures show it, unless `sharing` is `.none`.
+- `onLeave` runs when it loses the keys, such as for a click elsewhere. `close()` doesn't call it.
 
 ## Pins (`PinWindowController`)
 

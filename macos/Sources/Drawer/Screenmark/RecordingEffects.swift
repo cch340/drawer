@@ -1,8 +1,8 @@
 import AppKit
 @preconcurrency import AVFoundation
 
-/// Mouse clicks and shortcuts in every app, while a recording runs. Clicks on Drawer's own
-/// windows (the bar) aren't seen. Mouse clicks need no permission; shortcuts need Accessibility.
+/// Mouse clicks and shortcuts in every app, while a recording runs. In Drawer itself, only those
+/// in windows the recording shows (`CaptureVisibility`), so not clicks on the bar. Mouse clicks need no permission; shortcuts need Accessibility.
 @MainActor
 final class InputWatcher {
     enum Seen {
@@ -16,22 +16,30 @@ final class InputWatcher {
     init(mouse: Bool, keys: Bool, _ seen: @escaping @MainActor (Seen) -> Void) {
         if mouse {
             let kinds: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseUp, .rightMouseUp, .otherMouseUp]
-            add(NSEvent.addGlobalMonitorForEvents(matching: kinds) { event in
+            watch(kinds) { event in
                 let down = [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type)
                 let at = event.cgEvent?.location, time = event.timestamp
                 MainActor.assumeIsolated { seen(down ? .down(at ?? Self.pointer, time) : .up(time)) }
-            })
+            }
         }
         if keys {
-            add(NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { event in
+            watch(.keyDown) { event in
                 guard let shortcut = Self.shortcut(event) else { return }
                 let time = event.timestamp
                 MainActor.assumeIsolated { seen(.keys(shortcut, time)) }
-            })
+            }
         }
     }
 
-    private func add(_ monitor: Any?) { if let monitor { monitors.append(monitor) } }
+    /// A global monitor gets what goes to other apps, a local one what goes to Drawer.
+    private func watch(_ kinds: NSEvent.EventTypeMask, _ handle: @escaping (NSEvent) -> Void) {
+        let others = NSEvent.addGlobalMonitorForEvents(matching: kinds, handler: handle)
+        let own = NSEvent.addLocalMonitorForEvents(matching: kinds) { event in
+            if MainActor.assumeIsolated({ event.window.map(CaptureVisibility.shows) ?? false }) { handle(event) }
+            return event
+        }
+        monitors += [others, own].compactMap { $0 }
+    }
 
     func stop() {
         monitors.forEach(NSEvent.removeMonitor)

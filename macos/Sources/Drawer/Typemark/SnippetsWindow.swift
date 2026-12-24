@@ -17,6 +17,8 @@ struct SnippetsView: View {
     @ObservedObject private var prefs = Preferences.shared
     @State private var query = ""
     @State private var tryText = ""
+    /// The snippet under the pointer: its row shows Copy.
+    @State private var pointedAt: Int?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -27,11 +29,12 @@ struct SnippetsView: View {
                 Group {
                     switch model.pane {
                     case .snippet(let id) where model.library.snippet(id) != nil:
-                        SnippetEditor(model: model, id: id).id(id)
+                        SnippetEditor(model: model, id: id, copy: controller.copySnippet).id(id)
                     case .group(let id) where model.library.group(id) != nil:
                         GroupEditor(model: model, id: id).id(id)
                     default:
-                        Text("Choose a snippet, or make a new one")
+                        Text("Choose a snippet, or make a new one.\nOne without an abbreviation is only kept: copy it from here, or find it with Search Snippets.")
+                            .multilineTextAlignment(.center)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
@@ -119,21 +122,40 @@ struct SnippetsView: View {
 
     private func snippetRow(_ s: Snippet, in group: SnippetGroup) -> some View {
         HStack(spacing: 8) {
-            Text(s.abbreviation.isEmpty ? "(new)" : s.abbreviation)
-                .font(.system(size: 12, design: .monospaced))
-                .lineLimit(1)
-                .layoutPriority(1)
-            Text(s.text.split(whereSeparator: \.isNewline).first.map(String.init) ?? "")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            let firstLine = s.text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+            if s.abbreviation.isEmpty {
+                // Its text is what it goes by.
+                Text(firstLine.isEmpty ? "(new)" : firstLine)
+                    .font(.system(size: 12))
+                    .foregroundStyle(firstLine.isEmpty ? .secondary : .primary)
+                    .lineLimit(1)
+            } else {
+                Text(s.abbreviation)
+                    .font(.system(size: 12, design: .monospaced))
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                Text(firstLine)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
             Spacer(minLength: 0)
+            let copied = model.justCopied == s.id
+            if copied || (pointedAt == s.id && !s.text.isEmpty) {
+                Button { controller.copySnippet(s.id) } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc").frame(width: 18, height: 16).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(copied ? "Copied" : "Copy")
+            }
             if let problem = model.library.problem(s.id) {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).help(problem.message)
             }
         }
         .padding(.leading, 14)
         .opacity(group.enabled ? 1 : 0.5)
+        .contentShape(Rectangle())
+        .onHover { over in if over { pointedAt = s.id } else if pointedAt == s.id { pointedAt = nil } }
     }
 
     private func newSnippet() {
@@ -160,7 +182,7 @@ struct SnippetsView: View {
     private func add(_ found: SnippetImport.Found, _ source: String) {
         let (added, skipped) = model.library.add(found, source: source)
         var notice = added + skipped == 0 ? "No snippets found (\(source))" : "Imported \(added) snippet\(added == 1 ? "" : "s")"
-        if skipped > 0 { notice += "; \(skipped) left out (abbreviation already used, or empty)" }
+        if skipped > 0 { notice += "; \(skipped) left out (already here, or empty)" }
         model.notice = notice
     }
 
@@ -251,6 +273,7 @@ struct TypemarkStatusButton: View {
 private struct SnippetEditor: View {
     @ObservedObject var model: TypemarkModel
     let id: Int
+    let copy: (Int) -> Void
     @StateObject private var editor = SnippetTextEditor.Handle()
     @FocusState private var abbreviationFocused: Bool
     @State private var confirmDelete = false
@@ -264,19 +287,22 @@ private struct SnippetEditor: View {
 
     var body: some View {
         let s = model.library.snippet(id) ?? Snippet(id: id)
+        let keyed = !s.abbreviation.isEmpty
         Form {
             Section {
-                LabeledContent("Abbreviation") {
+                LabeledContent("Abbreviation (optional)") {
                     TextField("Abbreviation", text: bind(\.abbreviation), prompt: Text(";addr"))
                         .labelsHidden()
                         .font(.system(size: 14, design: .monospaced))
                         .autocorrectionDisabled()
                         .focused($abbreviationFocused)
                 }
-                Toggle("The abbreviation is a pattern", isOn: bind(\.pattern))
+                if keyed || s.pattern { Toggle("The abbreviation is a pattern", isOn: bind(\.pattern)) }
             } footer: {
                 if let problem = model.library.problem(id) {
                     note(problem.message).foregroundStyle(.orange)
+                } else if !keyed {
+                    note("Without one, the snippet is only kept: copy it here, or put it in an app with Search Snippets.")
                 } else if s.pattern {
                     note(#"A regular expression for what's typed, like #(\d+) for #123. {match:1} types what its first ( ) caught."#)
                 } else {
@@ -294,8 +320,13 @@ private struct SnippetEditor: View {
                 }
             } header: {
                 HStack {
-                    Text("Expands to")
+                    Text(keyed ? "Expands to" : "Text")
                     Spacer()
+                    let copied = model.justCopied == id
+                    Button { copy(id) } label: { ButtonLabel(title: copied ? "Copied" : "Copy", symbol: copied ? "checkmark" : "doc.on.doc") }
+                        .buttonStyle(FlatButtonStyle(filled: true))
+                        .disabled(s.text.isEmpty)
+                        .help("Put the text on the clipboard, as it would be typed now")
                     Menu("Insert") {
                         ForEach(Self.variables, id: \.1) { title, variable in
                             Button("\(title)   \(variable)") { editor.insert(variable) }
@@ -305,16 +336,18 @@ private struct SnippetEditor: View {
                     .fixedSize()
                 }
             }
-            Section("Types now") {
+            Section(keyed ? "Types now" : "Copies now") {
                 Text(TypemarkController.preview(s, in: model.library))
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Section {
-                Picker("Expands", selection: bind(\.expand)) {
-                    Text("As in Settings").tag(ExpandWhen?.none)
-                    ForEach(ExpandWhen.allCases) { Text($0.title).tag(ExpandWhen?.some($0)) }
+                if keyed {
+                    Picker("Expands", selection: bind(\.expand)) {
+                        Text("As in Settings").tag(ExpandWhen?.none)
+                        ForEach(ExpandWhen.allCases) { Text($0.title).tag(ExpandWhen?.some($0)) }
+                    }
                 }
                 Picker("Group", selection: Binding(get: { model.library.groupOf(id) ?? 0 }, set: { model.library.moveSnippet(id, to: $0) })) {
                     ForEach(model.library.groups) { Text($0.name).tag($0.id) }
@@ -384,7 +417,7 @@ private struct SnippetTextEditor: NSViewRepresentable {
         view.isAutomaticTextReplacementEnabled = false
         view.isAutomaticSpellingCorrectionEnabled = false
         view.isAutomaticLinkDetectionEnabled = false
-        view.setAccessibilityLabel("Expands to")
+        view.setAccessibilityLabel("Text")
         view.string = text
         handle.view = view
         return scroll

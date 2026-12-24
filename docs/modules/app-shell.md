@@ -1,6 +1,6 @@
 # App shell
 
-**Files:** `App.swift`, `AppDelegate.swift`, `HotKeys.swift`, `DockPresence.swift`
+**Files:** `App.swift`, `AppDelegate.swift`, `Launcher.swift`, `LauncherChecks.swift`, `HotKeys.swift`, `DockPresence.swift`
 
 Drawer's shell: starts the app, makes sure only one copy runs, owns the menu bar icon and its menu, switches tools on and off, registers the global shortcuts, answers `cropmark://` links, and decides when Drawer shows in the Dock. The tools hang off it: Cropmark through `CaptureController`, Clipmark through `ClipmarkController` (see [Clipmark](clipmark.md)), Typemark through `TypemarkController` (see [Typemark](typemark.md)), Tilemark through `TilemarkController` (see [Tilemark](tilemark.md)).
 
@@ -22,19 +22,36 @@ Drawer's shell: starts the app, makes sure only one copy runs, owns the menu bar
    - `$typemarkEnabled`: the same for Typemark, asking for Accessibility when it's switched on, and offering Clipmark's Snippet button only while it's on.
    - `$tilemarkEnabled`: rebuilds the menu and shortcuts, asking for Accessibility when it's switched on.
    - `$screenmarkEnabled`: rebuilds the menu and shortcuts; switched off, a recording that's running is saved.
+   - `ClipmarkSettings.$textActions`: rebuilds the menu and shortcuts.
    - `ClipmarkSettings.objectWillChange`: `ClipmarkController.applySettings()` (a smaller limit prunes at once; hide-from-captures applies to an open popup).
 
 ## Tools
 
-`DrawerTool` (`Preferences.swift`) lists the tools: `cropmark`, `clipmark`, `typemark`, `tilemark` and `screenmark`, with a title and summary for Settings › General. `Preferences.cropmarkEnabled`/`clipmarkEnabled`/`typemarkEnabled`/`tilemarkEnabled`/`screenmarkEnabled` say which are on, and every `CommandID` has a `tool`. The menu starts with **Permissions Needed…** (opens Settings › General) while a permission that a tool in use needs is missing (`Permission.anyMissing`, read each time the menu opens). Then comes a submenu for each tool that's on, with its name and icon (`DrawerTool.symbol`, also its Settings tab's; `makeMenu(for:)`), so the menu stays short:
+`DrawerTool` (`Preferences.swift`) lists the tools: `cropmark`, `clipmark`, `typemark`, `tilemark` and `screenmark`, with a title and summary for Settings › General. `Preferences.cropmarkEnabled`/`clipmarkEnabled`/`typemarkEnabled`/`tilemarkEnabled`/`screenmarkEnabled` say which are on, and every `CommandID` has a `tool`. The menu starts with **Permissions Needed…** (opens Settings › General) while a permission that a tool in use needs is missing (`Permission.anyMissing`, read each time the menu opens), then **Open Drawer** (the panel, below). Then comes a submenu for each tool that's on, with its name and icon (`DrawerTool.symbol`, also its Settings tab's; `makeMenu(for:)`), so the menu stays short:
 
 - Cropmark: the six captures, Delayed Capture, Close All Pins.
-- Clipmark: Show Clipboard History, Pause Clipboard History (checked while paused), Clear Clipboard History… (asks first; keeps pins).
+- Clipmark: Show Clipboard History, Text Actions… (while they're on), Pause Clipboard History (checked while paused), Clear Clipboard History… (asks first; keeps pins).
 - Typemark: Search Snippets…, Edit Snippets…, Pause Snippets (checked while paused).
 - Tilemark: every layout, with a small picture of each.
 - Screenmark: Record Area or Window…, Record Full Screen…, or Stop Recording and Pause/Resume Recording while it records (`ScreenmarkController.onChange` rebuilds the menu); Edit a Recording…, Open Recordings Folder.
 
 Below them, always: Settings…, Check for Updates… (only in a release), About Drawer, Quit Drawer. **Update to 1.3.0…** is at the top while a version is waiting (see [Updates](updates.md)). `--debug-menu` prints the menu.
+
+## The panel (`Launcher.swift`)
+
+⌃⇧D, **Open Drawer** in the menu, or opening Drawer again (Finder, Spotlight) shows a panel with everything Drawer can do. A port of the Windows app's `drawer/src/launcher.rs`, plus Tilemark's layouts.
+
+- `Launcher` is pure: `entries` (the features of the tools that are on, then one for Settings, which its pages' words find too), `starting` (the list before anything is typed: Stop and Pause while recording, the last six used, then suggestions), `found` (the search's ranking), `remembering` and `step` (the arrows).
+- `LauncherModel` has the state and the keys; `LauncherView` draws it; `LauncherController` opens it and starts what's chosen, through `AppDelegate.features()` and `start(_:)`. The last six are `Preferences.recentFeatures`, which isn't exported.
+- Type to search. ↑ ↓ and ↩, or a click, choose. Tab and ⇧Tab go through the tools, whose features are tiles. Esc goes back, then closes; so does the shortcut, or a click anywhere else.
+
+Things to know before changing it:
+
+- **Return acts when it's let go.** Held, it would go on repeating into the app behind. So the panel's monitor gets `keyUp` too.
+- **The app behind must have the keys before a feature starts**, because pasting, Text actions and Tilemark work on it. The panel never activates Drawer, so 100 ms is enough. But opening Drawer from Finder does put Drawer in front: `LauncherController` remembers the app used before (`lastApp`) and hands over to it when Drawer has no window open.
+- **It opens by itself only for a person.** `applicationShouldHandleReopen` runs when Drawer is opened while it runs, not at login, for a `cropmark://` link or after an update. Drawer's first launch shows nothing, unlike on Windows: macOS doesn't reliably say whether that launch was at login, and a panel there would take the keys.
+
+**Adding a feature:** a `CommandID` needs only its line in `Launcher.entries`; anything else gets a `Feature` case and its line in `AppDelegate.start`.
 
 ## Quitting
 
@@ -42,7 +59,7 @@ Below them, always: Settings…, Check for Updates… (only in a release), About
 
 ## Commands
 
-The six capture actions, Clipmark's `clipboardHistory`, Typemark's `searchSnippets` and `pauseSnippets`, Tilemark's layouts (`CommandID.tile`), and Screenmark's `recordArea`, `recordScreen` and `pauseRecording` are `CommandID` cases (defined in `Preferences.swift`; `CommandID.captures` is the six). `clipboardHistory` toggles the popup. Every way of starting a capture ends in `AppDelegate.run(_:fromMenu:)` → `CaptureController.start(_:delay:countdown:)`.
+Drawer's own `openDrawer` (its `tool` is nil), the six capture actions, Clipmark's `clipboardHistory` and `textActions`, the single text actions (`CommandID.textAction`), Typemark's `searchSnippets` and `pauseSnippets`, Tilemark's layouts (`CommandID.tile`), and Screenmark's `recordArea`, `recordScreen` and `pauseRecording` are `CommandID` cases (defined in `Preferences.swift`; `CommandID.captures` is the six). `clipboardHistory` toggles the popup. Every way of starting a capture ends in `AppDelegate.run(_:fromMenu:)` → `CaptureController.start(_:delay:countdown:)`.
 
 | Trigger | Where |
 |---|---|
@@ -55,8 +72,8 @@ The six capture actions, Clipmark's `clipboardHistory`, Typemark's `searchSnippe
 **Links.** The host is lowercased and hyphens are removed, then matched against `CommandID.rawValue.lowercased()`. So `cropmark://lastarea` and `cropmark://last-area` both work. Only captures have links. `settings` opens Settings on the Cropmark tab. A capture link while Cropmark is off shows a "Cropmark is switched off" toast; anything else shows "Unknown Cropmark link". The scheme is declared under `CFBundleURLTypes` in `macos/Resources/Info.plist`. macOS learns about it when the app is first opened, or via `lsregister -f macos/build/Drawer.app`.
 
 **Adding a command:**
-1. Add a `CommandID` case with a `title`, `defaultShortcut` (nil for none) and `tool`.
-2. Handle it in `AppDelegate.run`, and add it to its tool's items in `makeMenu(for:)`. (Add it to `CommandID.captures` if it's a capture with a link.)
+1. Add a `CommandID` case with a `title`, `defaultShortcut` (nil for none) and `tool` (nil for Drawer's own).
+2. Handle it in `AppDelegate.run`, and add it to its tool's items in `makeMenu(for:)`. (`CommandID.captures` is every command of Cropmark's.) Give it a line in `Launcher.entries` too.
 
 The menu, shortcut recording and link support then come for free. Add a matching Logi action if wanted.
 
@@ -68,7 +85,7 @@ The menu, shortcut recording and link support then come for free. Add a matching
 - `register` returns `false` when another app already owns the combination. `registerShortcuts` collects those into `Preferences.unavailableShortcuts`, and the Settings window shows a warning for them.
 - `unregisterAll()` runs before every re-registration.
 
-A tool that's off gets no hot keys. Status menu items show the shortcut as their key equivalent, built from `Shortcut.key` and `menuModifiers`, but only when registration succeeded.
+A tool that's off gets no hot keys, and neither do Text actions while they're off (`Preferences.isEnabled(_ command:)`). Status menu items show the shortcut as their key equivalent, built from `Shortcut.key` and `menuModifiers`, but only when registration succeeded.
 
 ## Dock and ⌘Tab (`DockPresence`)
 
@@ -78,4 +95,18 @@ Drawer is menu-bar only, except while an editor, the Settings window or the Snip
 - When the last tracked window closes, it waits 150 ms (so the window finishes closing), then switches back to `.accessory`.
 - Pins, toasts, overlays and Clipmark's popup are deliberately not tracked.
 
-Callers: `EditorWindowController.present()`, `SettingsWindowController.show(_:)` and `TypemarkController.showSnippets(_:)`. `applicationShouldHandleReopen` returns `true`, so clicking the Dock icon brings open windows forward.
+Callers: `EditorWindowController.present()`, `SettingsWindowController.show(_:)` and `TypemarkController.showSnippets(_:)`. With a window open, `applicationShouldHandleReopen` returns `true`, so clicking the Dock icon brings it forward; with none it opens the panel.
+
+## Checking changes
+
+- `--debug-launcher-checks`: what the panel offers, the search, the arrows and the keys.
+- `--debug-launcher [--query rec] [--tool cropmark] [--recording running|paused]`: the panel with every tool on. Choosing only prints `CHOSE …`. It takes the keyboard while it's open.
+- `--debug-menu`: the menu as text.
+
+To try by hand, with the real app:
+
+- [ ] ⌃⇧D over TextEdit: Clipboard History then pastes into TextEdit, Text Actions reads its selection, a Tilemark layout moves its window. Esc gives TextEdit the keys back.
+- [ ] A capture or a recording started from the panel doesn't show it.
+- [ ] Return held down in the panel types nothing into the app behind.
+- [ ] Opening Drawer from Finder while it runs shows the panel, and what's chosen works on the app used before. With Settings open it brings Settings forward instead.
+- [ ] Logging in with Open at login on, a `cropmark://` link and an update don't show the panel.

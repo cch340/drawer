@@ -18,10 +18,14 @@ final class FillFormModel: ObservableObject {
     /// The values, or nil when it was cancelled.
     var onAnswer: ([String: String]?) -> Void = { _ in }
 
-    init(abbreviation: String, template: String, formatted: Bool, fields: [SnippetRenderer.Field], captured: [String: String]) {
-        self.abbreviation = abbreviation
+    /// Its text goes to the clipboard (Copy in the Snippets window), not into the app in front.
+    let copies: Bool
+
+    init(_ snippet: Snippet, template: String, fields: [SnippetRenderer.Field], captured: [String: String], copies: Bool = false) {
+        abbreviation = snippet.abbreviation
         self.template = template
-        self.formatted = formatted
+        formatted = snippet.formatted
+        self.copies = copies
         self.fields = fields
         self.captured = captured
         values = Dictionary(uniqueKeysWithValues: fields.map { ($0.id, $0.initial) })
@@ -78,11 +82,11 @@ struct FillForm: View {
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.05)))
             HStack(spacing: 6) {
-                Keycap(label: "↩"); Text("Insert").foregroundStyle(.secondary)
-                Keycap(label: "esc"); Text("Leave as typed").foregroundStyle(.secondary)
+                Keycap(label: "↩"); Text(model.copies ? "Copy" : "Insert").foregroundStyle(.secondary)
+                Keycap(label: "esc"); Text(model.copies ? "Cancel" : "Leave as typed").foregroundStyle(.secondary)
                 Spacer()
                 Button { model.onAnswer(nil) } label: { ButtonLabel(title: "Cancel") }.buttonStyle(FlatButtonStyle(filled: true))
-                Button { model.onAnswer(model.values) } label: { ButtonLabel(title: "Insert") }.buttonStyle(FlatButtonStyle(prominent: true))
+                Button { model.onAnswer(model.values) } label: { ButtonLabel(title: model.copies ? "Copy" : "Insert") }.buttonStyle(FlatButtonStyle(prominent: true))
             }
             .font(.system(size: 11.5))
         }

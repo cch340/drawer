@@ -59,7 +59,7 @@ jobs:
       - name: Checks
         run: |
           failed=""
-          for check in clipmark-checks typemark-checks transfer-checks tilemark-checks screenmark-checks split-checks zeros; do
+          for check in launcher-checks clipmark-checks action-checks typemark-checks transfer-checks tilemark-checks screenmark-checks split-checks zeros; do
             echo "::group::$check"
             .build/debug/Drawer "--debug-$check" || failed="$failed $check"
             echo "::endgroup::"

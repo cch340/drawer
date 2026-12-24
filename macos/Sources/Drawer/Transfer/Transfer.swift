@@ -69,7 +69,7 @@ enum Transfer {
             mac: .init(shortcuts: Dictionary(uniqueKeysWithValues: prefs.shortcuts.map { ($0.key.rawValue, $0.value) }),
                        commands: CommandID.allCases.map(\.rawValue),
                        saveFolder: (prefs.saveFolderPath as NSString).abbreviatingWithTildeInPath,
-                       ignoredApps: clip.ignoredApps, excludedApps: type.excludedApps, tilemarkCycles: prefs.tilemarkCycles,
+                       ignoredApps: clip.ignoredApps, excludedApps: type.excludedApps, tilemarkCycles: prefs.tilemarkCycles, textActions: clip.textActions,
                        screenmark: .init(fps: record.fps, computerSound: record.computerSound, microphone: record.microphone, camera: record.camera,
                                          pointer: record.pointer, clicks: record.clicks, keys: record.keys, polish: record.polish,
                                          countdown: record.countdown, saveFolder: (record.saveFolderPath as NSString).abbreviatingWithTildeInPath)))
@@ -97,7 +97,7 @@ enum Transfer {
         if let library = file.snippets, let typemark {
             var here = typemark.libraryToImportInto
             let taken = Set(here.all.map { $0.snippet.abbreviation.lowercased() })
-            p.takenAbbreviations = library.all.map(\.snippet.abbreviation).filter { taken.contains($0.lowercased()) }
+            p.takenAbbreviations = library.all.map(\.snippet.abbreviation).filter { !$0.isEmpty && taken.contains($0.lowercased()) }
             p.newSnippets = here.add(SnippetImport.found(in: library), source: "Imported").added
         }
         if let store {
@@ -242,6 +242,7 @@ enum Transfer {
             set(clip, \.ignoredApps, mac.ignoredApps)
             set(type, \.excludedApps, mac.excludedApps)
             set(prefs, \.tilemarkCycles, mac.tilemarkCycles)
+            set(clip, \.textActions, mac.textActions)
             if let r = mac.screenmark {
                 let record = ScreenmarkSettings.shared
                 set(record, \.fps, r.fps.flatMap { ScreenmarkSettings.fpsChoices.contains($0) ? $0 : nil })

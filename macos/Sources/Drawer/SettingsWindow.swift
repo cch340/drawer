@@ -35,6 +35,7 @@ final class SettingsWindowController: NSWindowController {
         window.styleMask = [.titled, .closable]
         window.toolbarStyle = .preference
         window.isReleasedWhenClosed = false
+        CaptureVisibility.show(window)
         window.center()
     }
 
@@ -60,7 +61,9 @@ final class SettingsWindowController: NSWindowController {
 
 // MARK: - Tabs
 
-private let formWidth: CGFloat = 540
+/// Wide enough for every tab in the toolbar. Any that don't fit go in a » menu, and while a menu is
+/// open macOS holds back shortcuts, so Settings couldn't be captured then.
+private let formWidth: CGFloat = 640
 
 /// Each permission, what it's for, and whether Drawer has it. Read again whenever Drawer or the
 /// window comes to the front, such as on the way back from System Settings.
@@ -339,11 +342,17 @@ private struct CropmarkSettingsView: View {
 
 private struct ClipmarkSettingsView: View {
     @ObservedObject private var settings = ClipmarkSettings.shared
+    @ObservedObject private var prefs = Preferences.shared
     @State private var ignored = ClipmarkSettings.shared.ignoredAppsText
     @State private var unpinned = SettingsWindowController.clipmark?.store.unpinnedCount ?? 0
     @State private var confirmClear = false
     @State private var collections = SettingsWindowController.clipmark?.collections() ?? []
     @State private var confirmDelete: ClipStore.Collection?
+
+    private var textActionsNote: String {
+        let keys = prefs.shortcuts[.textActions].map { "press \($0.display)" } ?? "use its shortcut (it has none: set one in Shortcuts)"
+        return "Select text in any app and \(keys) to change its case, tidy it, convert it, add it up or search your clips for it."
+    }
 
     var body: some View {
         Form {
@@ -363,6 +372,13 @@ private struct ClipmarkSettingsView: View {
                         Text("Fuzzy search")
                         Text("Also find a word's letters in order: “gcm” finds “git commit -m”. Off, a search finds only the words as typed, which suits IDs, hashes and amounts.")
                             .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                .tint(Brand.accent)
+                Toggle(isOn: $settings.textActions) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Text actions")
+                        Text(textActionsNote).font(.callout).foregroundStyle(.secondary)
                     }
                 }
                 .tint(Brand.accent)
@@ -435,8 +451,7 @@ private struct ClipmarkSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: formWidth)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: formWidth, height: 640) // taller than some screens, so it scrolls
         .onAppear {
             unpinned = SettingsWindowController.clipmark?.store.unpinnedCount ?? 0
             collections = SettingsWindowController.clipmark?.collections() ?? []
@@ -642,18 +657,30 @@ private struct ScreenmarkSettingsView: View {
 private struct ShortcutSettings: View {
     @ObservedObject private var prefs = Preferences.shared
 
+    private func row(_ id: CommandID) -> some View {
+        LabeledContent {
+            ShortcutRecorder(id: id)
+        } label: {
+            ShortcutLabel(id: id)
+        }
+    }
+
     var body: some View {
         Form {
             // Tilemark's are in its own tab: there are nineteen.
+            Section("Drawer") { row(.openDrawer) }
             ForEach(DrawerTool.allCases.filter { $0 != .tilemark }, id: \.self) { tool in
                 Section(tool.title) {
-                ForEach(CommandID.allCases.filter { $0.tool == tool }, id: \.self) { id in
-                    LabeledContent {
-                        ShortcutRecorder(id: id)
-                    } label: {
-                        ShortcutLabel(id: id)
-                    }
+                    ForEach(CommandID.allCases.filter { $0.tool == tool && $0.textAction == nil }, id: \.self) { row($0) }
                 }
+                if tool == .clipmark {
+                    Section {
+                        ForEach(TextAction.allCases, id: \.self) { row($0.command) }
+                    } header: {
+                        Text("Clipmark: One Text Action")
+                    } footer: {
+                        Text("Runs the action on the selected text straight away, without the panel.").font(.callout).foregroundStyle(.secondary)
+                    }
                 }
             }
             Section {
@@ -680,8 +707,7 @@ private struct ShortcutSettings: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: formWidth)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: formWidth, height: 640) // taller than some screens, so it scrolls
     }
 }
 

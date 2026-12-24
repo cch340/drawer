@@ -105,6 +105,18 @@ enum ClipboardIO {
         return NewClip(kind: .image, text: "", imagePNG: png, thumbPNG: thumb, width: image.width, height: image.height, source: source)
     }
 
+    /// Puts back what `TypemarkController.copyToPutBack` took from `pasteboard`.
+    static func putBack(_ saved: [[NSPasteboard.PasteboardType: Data]], on pasteboard: NSPasteboard) {
+        pasteboard.clearContents()
+        let items = saved.filter { !$0.isEmpty }.map { types in
+            let item = NSPasteboardItem()
+            for (type, data) in types { item.setData(data, forType: type) }
+            item.setData(Data(), forType: ownMarker) // Clipmark has it already
+            return item
+        }
+        if !items.isEmpty { pasteboard.writeObjects(items) }
+    }
+
     /// The picture in `png`, and its pixels per point (2 for a Retina screenshot, which says 144 dpi).
     static func picture(png: Data) -> (image: CGImage, scale: CGFloat)? {
         guard let src = CGImageSourceCreateWithData(png as CFData, nil),

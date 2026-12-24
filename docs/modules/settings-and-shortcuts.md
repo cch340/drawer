@@ -16,13 +16,14 @@ Stored settings, the shortcut model, and Drawer's Settings window (one for every
 | `defaultTool` | `defaultTool` (the tool's name, `Tool.storedName`) | `.box` (one of `Tool.starting`: all but Crop and Ruler) |
 | `rowsIntoCollection` | `rowsIntoCollection` | `true` (off, Split Rows sends rows to the clipboard history) |
 | `saveFolderPath` | `saveFolder` | Desktop |
-| `shortcuts` | `shortcuts` (JSON `[String: Shortcut]`), plus `shortcutCommands` (the commands that existed when it was saved) | `CommandID.defaultShortcut` (⌃⇧1…6, ⌃⌥V for the clipboard history, none for Typemark's two, Rectangle's for Tilemark's, ⌃⇧7…9 for Screenmark's) |
+| `shortcuts` | `shortcuts` (JSON `[String: Shortcut]`), plus `shortcutCommands` (the commands that existed when it was saved) | `CommandID.defaultShortcut` (⌃⇧D for Drawer's panel, ⌃⇧1…6, ⌃⌥V for the clipboard history, ⌃⌥A for Text actions, none for single text actions and Typemark's two, Rectangle's for Tilemark's, ⌃⇧7…9 for Screenmark's) |
 | `cropmarkEnabled`, `clipmarkEnabled`, `screenmarkEnabled` | the same | `true` (which `DrawerTool`s are on; `isEnabled(_:)`) |
 | `typemarkEnabled` | the same | `false`: it watches the keyboard, and macOS has text replacement of its own |
 | `tilemarkEnabled` | the same | `false`: macOS tiles windows too, and another window manager may have the same shortcuts |
 | `tilemarkCycles` | `tilemark.cycles` | `true` (a half pressed again changes size) |
 | `appearance` | `appearance` | `.system` (`AppearanceChoice`: system, light, dark) |
 | `accent` | `accent` | `.magenta` (`AccentChoice`: the macOS accent color, magenta and nine others, the same choices as Drawer on Windows) |
+| `recentFeatures` | the same | none (what was started from Drawer's panel last; not exported) |
 | `launchAtLogin` | none (computed) | `SMAppService.mainApp` status |
 
 Two values are runtime-only and never stored:
@@ -56,6 +57,8 @@ Stores only `keyCode` (a physical key) and `carbonModifiers` (`cmdKey | shiftKey
 `SettingsWindowController.shared`:
 - An `NSTabViewController` with `.toolbar` tab style and the window's `.preference` toolbar style, which gives the standard macOS settings look.
 - Each tab is a SwiftUI `Form` (`.grouped`) in an `NSHostingController` with `sizingOptions = .preferredContentSize`, so the window resizes per tab.
+- `formWidth` is wide enough for every tab in the toolbar. Any that don't fit go in a » menu, and while any menu is open macOS holds back global shortcuts, a capture's too. After adding a tab, `--debug-settings 0` should print `TABS 10 of 10 fit`.
+- A tab with a lot in it (Clipmark, Tilemark, Shortcuts) has a fixed height and scrolls: left to its own size it would be taller than some screens.
 - The host's `title` becomes the window title.
 - `show(_ tab)` also calls `DockPresence.track`.
 
@@ -64,11 +67,11 @@ Stores only `keyCode` (a physical key) and `carbonModifiers` (`cmdKey | shiftKey
 | 0 General | Permissions (`PermissionsSection`: Allowed, or Turn On…, for each `Permission`; read again when Drawer or a window comes to the front); open at login (with a note when macOS needs approval); a switch per tool (`DrawerTool.title` and `summary`); Export… and Import… ([Export and Import](transfer.md)) |
 | 1 Appearance | Light, dark or the macOS setting (radio group); accent color (a row of `AccentSwatch` buttons) |
 | 2 Cropmark | After capturing (radio group), close the editor after copying, default tool, Split Rows (keep rows together as a collection), save folder (`NSOpenPanel`), shutter sound |
-| 3 Clipmark | `ClipmarkSettingsView`: keep clipboard history (`!paused`), hide from screenshots, clips to keep, Clear History… (asks first), ignored apps (a `TextEditor`, one per line); an orange note when the history couldn't open |
+| 3 Clipmark | `ClipmarkSettingsView`: keep clipboard history (`!paused`), hide from screenshots, fuzzy search, text actions, clips to keep, Clear History… (asks first), ignored apps (a `TextEditor`, one per line); an orange note when the history couldn't open |
 | 4 Typemark | `TypemarkSettingsView`: expand snippets (`!paused`), the status (with Turn On… when the permission is missing), Edit Snippets…, when to expand, excluded apps |
 | 5 Tilemark | `TilemarkSettingsView`: change a half's size when pressed again, and a `ShortcutRecorder` per layout (nineteen, so the tab scrolls) |
 | 6 Screenmark | `ScreenmarkSettingsView`: what to record, what to show whoever watches, frames per second, countdown, save folder (the bar changes the same settings) |
-| 7 Shortcuts | A `ShortcutRecorder` per command of the other tools, grouped by tool, warnings, a button to System Settings' Keyboard pane, restore defaults |
+| 7 Shortcuts | A `ShortcutRecorder` for Drawer's panel and per command of the other tools, grouped by tool, with a section for single text actions, warnings, a button to System Settings' Keyboard pane, restore defaults |
 | 8 About | Icon, name, version from `Info.plist` |
 
 `SettingsWindowController.Tab` has the same order. `SettingsWindowController.clipmark` is set by `AppDelegate` so the Clipmark tab can clear and count the history, and `SettingsWindowController.typemark` for the Typemark tab (set it before the window is first shown).
