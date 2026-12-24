@@ -5,6 +5,10 @@
 //!   the popup over a
 //!   sample history (in memory), at 120,120. Prints `WINDOW x,y,w,h "Clipmark" … HWND n`;
 //!   with `--grab-to`, saves an image of the popup (and only the popup) and prints `GRABBED`.
+//! - `--debug-actions [--text "some text"] [--from-clipboard] [--query json]`: the Text actions panel over
+//!   sample text (or `--text`, where `\n` is a new line), with the popup's other flags. Prints
+//!   `PICKED …` when answered; types and copies nothing. `--from-clipboard`: as if nothing was
+//!   selected (the real clipboard isn't read).
 //! - `--debug-read`: reads the clipboard as it is (without changing it) and prints what
 //!   Clipmark would do with it.
 
@@ -26,7 +30,8 @@ pub fn run(args: &[String]) -> i32 {
     if args.iter().any(|a| a == "--debug-read") {
         return read();
     }
-    if args.iter().any(|a| a == "--debug-popup") {
+    let actions = args.iter().any(|a| a == "--debug-actions");
+    if actions || args.iter().any(|a| a == "--debug-popup") {
         // `--dark` and `--accent #rrggbb`: the look Drawer's Settings would give it.
         let accent = value("--accent").and_then(|s| u32::from_str_radix(s.trim_start_matches('#'), 16).ok());
         let accent = accent.map_or(drawer_shell::theme::DEFAULT_ACCENT, |v| egui::Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8));
@@ -41,7 +46,8 @@ pub fn run(args: &[String]) -> i32 {
             }
             crate::popup::Filter::ALL.into_iter().find(|x| x.title().eq_ignore_ascii_case(&f))
         });
-        return popup(quit_after.unwrap_or(5.0), value("--query"), filter, value("--grab-to").map(PathBuf::from));
+        let actions = actions.then(|| (value("--text").map_or(SAMPLE_TEXT.into(), |t| t.replace("\\n", "\n")), !args.iter().any(|a| a == "--from-clipboard")));
+        return popup(actions, quit_after.unwrap_or(5.0), value("--query"), filter, value("--grab-to").map(PathBuf::from));
     }
     eprintln!("unknown debug flag; see src/debug.rs");
     2
@@ -127,7 +133,10 @@ pub fn sample_store() -> Store {
     store
 }
 
-fn popup(quit_after: f32, query: Option<String>, filter: Option<crate::popup::Filter>, grab_to: Option<PathBuf>) -> i32 {
+/// What `--debug-actions` works on.
+const SAMPLE_TEXT: &str = r#"{"invoice":"INV-1041","total":1200.00,"paid":false,"lines":[{"item":"Paper","qty":3},{"item":"Ink","qty":1}]}"#;
+
+fn popup(actions: Option<(String, bool)>, quit_after: f32, query: Option<String>, filter: Option<crate::popup::Filter>, grab_to: Option<PathBuf>) -> i32 {
     let event_loop = match EventLoop::<ClipEvent>::with_user_event().build() {
         Ok(el) => el,
         Err(e) => {
@@ -138,7 +147,8 @@ fn popup(quit_after: f32, query: Option<String>, filter: Option<crate::popup::Fi
     let proxy = drawer_shell::Proxy::new(event_loop.create_proxy());
     let mut app = App::new(proxy, Default::default(), sample_store(), Settings::path(true), false);
     let (_, scale) = drawer_win::input::work_area_at(120, 120);
-    let (w, h) = crate::popup::SIZE;
+    let (w, h) = if actions.is_some() { crate::actions_panel::SIZE } else { crate::popup::SIZE };
+    app.debug_actions = actions;
     app.open_at_start = Some(PixelRect { x: 120, y: 120, w: (w * scale).round() as u32, h: (h * scale).round() as u32 });
     app.report_window = true;
     app.start_query = query;

@@ -4,10 +4,13 @@
 //! - The shortcut opens the popup over the app in front, remembering that app.
 //! - Pasting puts the clip on the clipboard, gives the focus back to that app, then types
 //!   Ctrl+V once it has the focus.
+//! - Text actions work on what's selected in the app in front (`selection`).
 //!
 //! Clipmark runs inside Drawer: Drawer owns the event loop, the tray icon (Clipmark adds its
 //! items, `append_menu`), the Settings window and single-instance handling, and passes
 //! Clipmark its events. The debug harness runs `App` on an event loop of its own.
+
+mod selection;
 
 use crate::capture::{Decision, OWN_MARKER, decide};
 use crate::events::ClipEvent;
@@ -54,13 +57,15 @@ struct Queue {
     name: String,
 }
 
-/// The shortcuts that open the history.
+/// Clipmark's shortcuts.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum HistoryKey {
-    /// The one in Settings (Ctrl+Alt+V unless changed).
-    Main,
-    /// Win+V, when turned on.
+pub enum ClipKey {
+    /// Opens the history: the one in Settings (Ctrl+Alt+V unless changed).
+    History,
+    /// Win+V, which opens it too when turned on.
     WinV,
+    /// Text actions (Ctrl+Alt+T unless changed).
+    Actions,
 }
 
 pub struct App {
@@ -71,9 +76,9 @@ pub struct App {
     pub(crate) events: Vec<ClipEvent>,
     /// Receives the shortcut, clipboard changes, and launches of an older Clipmark.exe.
     message_window: MessageWindow,
-    hotkeys: HotKeys<HistoryKey>,
+    hotkeys: HotKeys<ClipKey>,
     /// The shortcuts another app (or Windows) already has.
-    unavailable: Vec<HistoryKey>,
+    unavailable: Vec<ClipKey>,
     scheduler: Scheduler<ClipEvent>,
     pub(crate) popup: Option<WindowId>,
     /// For the keyboard hook's events (paste in order).
@@ -84,6 +89,13 @@ pub struct App {
     hook: Option<drawer_win::keyhook::KeyHook>,
     queue_panel: Option<WindowId>,
     popup_visible: bool,
+    /// Text actions, while they're under way.
+    actions: Option<selection::Stage>,
+    /// What was on the clipboard before a result was pasted, and the clipboard's sequence
+    /// number then.
+    saved_clipboard: Option<(clipboard::Snapshot, u32)>,
+    /// The app Text actions had copy its selection, in case it writes that copy late or twice.
+    asked_to_copy: Option<selection::Asked>,
     /// The window the popup opened over: where pastes go.
     target: Option<HWND>,
     /// The last clipboard change handled (Windows can report one twice).
@@ -119,6 +131,8 @@ pub struct App {
     pub(crate) start_filter: Option<crate::popup::Filter>,
     /// Harness: show the paste-in-order panel (with sample progress) and grab it.
     pub(crate) debug_queue: bool,
+    /// Harness: open Text actions over this text at start (from the clipboard when false).
+    pub(crate) debug_actions: Option<(String, bool)>,
     /// Harness: save an image of the popup here, at `grab_at` (set once it's shown).
     pub(crate) grab_to: Option<PathBuf>,
     grab_at: Option<Instant>,
@@ -156,6 +170,9 @@ impl App {
             scheduler: Scheduler::new(),
             popup: None,
             popup_visible: false,
+            actions: None,
+            saved_clipboard: None,
+            asked_to_copy: None,
             target: None,
             last_sequence: 0,
             listening: false,
@@ -174,6 +191,7 @@ impl App {
             start_query: None,
             start_filter: None,
             debug_queue: false,
+            debug_actions: None,
             grab_to: None,
             grab_at: None,
         }
@@ -220,8 +238,8 @@ impl App {
             .shared
             .settings
             .shortcut
-            .filter(|_| self.hotkeys.registered(HistoryKey::Main))
-            .or(self.hotkeys.registered(HistoryKey::WinV).then_some(WIN_V));
+            .filter(|_| self.hotkeys.registered(ClipKey::History))
+            .or(self.hotkeys.registered(ClipKey::WinV).then_some(WIN_V));
         let state = MenuState {
             shortcut: shortcut.map(|s| s.display()),
             paused: self.shared.settings.paused,
@@ -251,7 +269,7 @@ impl App {
     }
 
     /// Whether another app (or Windows) already has `key`, so it couldn't be registered.
-    pub fn is_taken(&self, key: HistoryKey) -> bool {
+    pub fn is_taken(&self, key: ClipKey) -> bool {
         self.unavailable.contains(&key)
     }
 
@@ -307,6 +325,7 @@ impl App {
             if !on {
                 self.hide_popup(false);
                 self.stop_queue();
+                self.stop_actions();
             }
             self.apply_enabled();
         }
@@ -342,7 +361,11 @@ impl App {
         }
         if self.enabled && !self.shortcuts_paused {
             let settings = &self.shared.settings;
-            let wanted = [(HistoryKey::Main, settings.shortcut.map(|s| s.key())), (HistoryKey::WinV, settings.win_v.then(|| WIN_V.key()))];
+            let wanted = [
+                (ClipKey::History, settings.shortcut.map(|s| s.key())),
+                (ClipKey::WinV, settings.win_v.then(|| WIN_V.key())),
+                (ClipKey::Actions, settings.actions_shortcut.filter(|_| settings.text_actions).map(|s| s.key())),
+            ];
             self.unavailable = self.hotkeys.register_all(wanted);
         } else {
             self.hotkeys.unregister_all();
@@ -383,9 +406,13 @@ impl App {
                     self.popup = None;
                     self.popup_visible = false;
                 }
+                if matches!(self.actions, Some(selection::Stage::Open { window, .. }) if window == id) {
+                    self.actions = None;
+                }
             }
             ClipEvent::Repaint(id) => self.host.request_repaint(id),
             ClipEvent::GpuLost(generation) => self.host.gpu_lost(generation),
+            ClipEvent::HotKey(id) if self.hotkeys.action_for(id) == Some(ClipKey::Actions) => self.start_actions(),
             ClipEvent::HotKey(_) | ClipEvent::AlreadyRunning | ClipEvent::ShowPopup => {
                 if !self.enabled {
                     return;
@@ -464,6 +491,9 @@ impl App {
                 }
             }
             ClipEvent::RereadCollection(id) => self.rereads.push(id),
+            ClipEvent::ActionStep => self.action_step(el),
+            ClipEvent::ActionDone { text, replace, refocus } => self.action_done(text, replace, refocus),
+            ClipEvent::RestoreClipboard => self.restore_clipboard(),
             ClipEvent::DeleteCollection(id) => {
                 let rows: Vec<i64> = self.shared.clips.iter().filter(|c| c.collection == Some(id)).map(|c| c.id).collect();
                 if self.queue.as_ref().is_some_and(|q| q.ids.iter().any(|r| rows.contains(r))) {
@@ -651,7 +681,8 @@ impl App {
     }
 
     fn read_clipboard(&mut self, attempt: u32) {
-        if self.shared.settings.paused || !self.enabled {
+        // Reading the selection for Text actions isn't a copy the person made.
+        if self.shared.settings.paused || !self.enabled || self.is_reading_selection() {
             return;
         }
         let sequence = clipboard::sequence_number();
@@ -680,6 +711,10 @@ impl App {
             snap.text.as_ref().map_or(0, |t| t.chars().count()),
             snap.html.as_ref().map_or(0, Vec::len)
         );
+        if self.asked_to_copy.as_ref().is_some_and(|asked| asked.explains(&source, snap.text.as_deref(), Instant::now())) {
+            self.log(format_args!("{what}: skipped, the selection Text actions read"));
+            return;
+        }
         match decide(&snap, &source, &self.shared.settings) {
             Decision::Keep(clip) => match self.shared.store.add(&clip) {
                 Ok(Added::New(id)) => {
@@ -816,6 +851,12 @@ impl App {
         if now.max_clips < before.max_clips {
             self.prune();
         }
+        if now.text_actions != before.text_actions {
+            if !now.text_actions {
+                self.stop_actions();
+            }
+            self.register_hotkeys();
+        }
         if now.paused != before.paused {
             self.requests.push(ToolRequest::MenuChanged);
         }
@@ -901,6 +942,15 @@ impl ApplicationHandler<ClipEvent> for App {
                 self.shared.queue = Some(crate::host::QueueStatus { collection: "Invoices, 18 Dec".into(), row: 4, total: 100 });
                 self.open_queue_panel(el);
                 self.popup = self.queue_panel;
+            } else if let (Some((text, selected)), Some(rect)) = (self.debug_actions.take(), self.open_at_start) {
+                use crate::actions_panel::{ActionsPanel, Source};
+                self.open_actions(el, HWND::default(), if selected { Source::Selection } else { Source::Clipboard }, &text, Some(rect));
+                if let Some(selection::Stage::Open { window, .. }) = self.actions {
+                    self.popup = Some(window);
+                    if let (Some(query), Some(panel)) = (self.start_query.take(), self.host.content_mut::<ActionsPanel>(window)) {
+                        panel.set_query(&query);
+                    }
+                }
             } else if let Some(rect) = self.open_at_start.take() {
                 self.show_popup(el, Some(rect));
                 let (query, filter) = (self.start_query.take(), self.start_filter.take());

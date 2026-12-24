@@ -9,6 +9,8 @@ pub use drawer_win::shortcut::Shortcut;
 
 /// Ctrl+Alt+V. Ctrl+Shift+V is left alone: many apps use it to paste plain text.
 pub const DEFAULT_SHORTCUT: Shortcut = Shortcut::new(0x56, MOD_CONTROL | MOD_ALT);
+/// Ctrl+Alt+T, for Text actions.
+pub const DEFAULT_ACTIONS_SHORTCUT: Shortcut = Shortcut::new(0x54, MOD_CONTROL | MOD_ALT);
 /// Win+V, which Windows uses for its own clipboard history unless told to leave it alone.
 pub const WIN_V: Shortcut = Shortcut::new(0x56, MOD_WIN);
 
@@ -63,6 +65,10 @@ pub struct Settings {
     /// Search also matches a word's letters in order (`gcm` finds "git commit -m"). Off by
     /// default: with hashes, IDs and amounts, a few letters in order turn up in almost any long text.
     pub fuzzy_search: bool,
+    /// Text actions are on: a shortcut offers things to do with the text selected in any app.
+    pub text_actions: bool,
+    /// Opens Text actions; `None` when removed in Settings.
+    pub actions_shortcut: Option<Shortcut>,
 }
 
 impl Default for Settings {
@@ -77,6 +83,8 @@ impl Default for Settings {
             ignored_apps: default_ignored_apps(),
             rows_as: RowsAs::Image,
             fuzzy_search: false,
+            text_actions: true,
+            actions_shortcut: Some(DEFAULT_ACTIONS_SHORTCUT),
         }
     }
 }
@@ -167,7 +175,9 @@ mod tests {
         let dir = tempdir();
         let path = dir.join("settings.json");
         std::fs::write(&path, r#"{ "shortcut": { "vk": 86, "mods": 3 }, "maxClips": 500, "paused": false }"#).unwrap();
-        assert_eq!(Settings::load(&path).shortcut, Some(DEFAULT_SHORTCUT));
+        let settings = Settings::load(&path);
+        assert_eq!(settings.shortcut, Some(DEFAULT_SHORTCUT));
+        assert!(settings.text_actions && settings.actions_shortcut == Some(DEFAULT_ACTIONS_SHORTCUT), "Text actions, from before they were there");
     }
 
     #[test]
@@ -183,6 +193,7 @@ mod tests {
     fn shortcut_names() {
         assert_eq!(DEFAULT_SHORTCUT.display(), "Ctrl+Alt+V");
         assert_eq!(WIN_V.display(), "Win+V");
+        assert_eq!(DEFAULT_ACTIONS_SHORTCUT.display(), "Ctrl+Alt+T");
     }
 
     #[test]

@@ -2,6 +2,8 @@
 //! images, files), and a shortcut opens a searchable list that pastes back into the app you
 //! were using. It runs inside Drawer, next to Cropmark. See `windows/README.md`.
 
+pub mod actions;
+pub mod actions_panel;
 pub mod app;
 pub mod capture;
 pub mod debug;

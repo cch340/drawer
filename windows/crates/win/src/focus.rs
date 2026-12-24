@@ -1,9 +1,9 @@
 //! What has the keyboard focus in the app in front, through UI Automation: whether it's a
-//! password field, so a text expander leaves it alone.
+//! password field, so a text expander leaves it alone, or a terminal inside another app.
 
 use std::cell::RefCell;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
-use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation};
+use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationElement};
 
 thread_local! {
     static AUTOMATION: RefCell<Option<IUIAutomation>> = const { RefCell::new(None) };
@@ -12,6 +12,18 @@ thread_local! {
 /// Whether the focused control is a password field. `false` when it can't be told (an app
 /// without UI Automation, or one running as administrator).
 pub fn focus_is_password() -> bool {
+    // SAFETY: a plain UI Automation query.
+    focused(|e| unsafe { e.CurrentIsPassword() }.is_ok_and(|b| b.as_bool())).unwrap_or(false)
+}
+
+/// Whether the focus is in xterm.js, the terminal inside VS Code and other apps made with
+/// Electron. `false` when it can't be told.
+pub fn focus_is_web_terminal() -> bool {
+    // SAFETY: a plain UI Automation query.
+    focused(|e| unsafe { e.CurrentClassName() }.is_ok_and(|c| c.to_string().contains("xterm"))).unwrap_or(false)
+}
+
+fn focused<T>(ask: impl FnOnce(&IUIAutomationElement) -> T) -> Option<T> {
     AUTOMATION.with(|cell| {
         let mut cell = cell.borrow_mut();
         if cell.is_none() {
@@ -22,8 +34,8 @@ pub fn focus_is_password() -> bool {
             // SAFETY: creating the system's UI Automation object.
             *cell = unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.ok();
         }
-        let Some(automation) = cell.as_ref() else { return false };
-        // SAFETY: plain UI Automation queries.
-        unsafe { automation.GetFocusedElement().and_then(|e| e.CurrentIsPassword()).is_ok_and(|b| b.as_bool()) }
+        // SAFETY: a plain UI Automation query.
+        let element = unsafe { cell.as_ref()?.GetFocusedElement() }.ok()?;
+        Some(ask(&element))
     })
 }
