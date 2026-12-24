@@ -1,5 +1,7 @@
 # Builds the Mac and Windows apps on GitHub's machines.
-# - Push a tag like v1.2.0: builds both, then creates the GitHub Release with every file.
+# - Push a tag like v1.2.0: builds both side by side. The GitHub Release comes out with the Windows
+#   files as soon as they're ready and tested; the Mac's are added when they are (.github/scripts/publish.sh).
+#   GitHub can take long to find a free Mac, or give up: then "Re-run failed jobs" does only that part.
 # - Run it by hand (Actions tab › Release › Run workflow): builds both as a dry run and keeps
 #   the files as downloadable artifacts, without making a release.
 # The Logi plugin can't be built here (it needs Logitech's plugin service); attach it by hand.
@@ -11,25 +13,36 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  # Both versions, before anything is built: Windows comes out without waiting for the Mac.
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the versions match the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          plist() { python3 -c 'import plistlib, sys; print(plistlib.load(open("macos/Resources/Info.plist", "rb"))[sys.argv[1]])' "$1"; }
+          mac="$(plist CFBundleShortVersionString)"
+          windows="$(sed -n 's/^version = "\(.*\)"/\1/p' windows/Cargo.toml | head -1)"
+          [ "v$mac" = "$GITHUB_REF_NAME" ] || { echo "::error::Info.plist says $mac, tag is $GITHUB_REF_NAME"; exit 1; }
+          [ "v$windows" = "$GITHUB_REF_NAME" ] || { echo "::error::Cargo.toml says $windows, tag is $GITHUB_REF_NAME"; exit 1; }
+          # Copies of Drawer compare build numbers: with the same one, nobody would be offered this version.
+          build="$(plist CFBundleVersion)"
+          last="$(curl -sfL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/appcast.xml" | sed -n 's|.*<sparkle:version>\([0-9]*\)</sparkle:version>.*|\1|p' || true)"
+          [ -z "$last" ] || [ "$build" -gt "$last" ] || { echo "::error::CFBundleVersion is $build, and the last release's was $last: raise it."; exit 1; }
+
   mac:
+    needs: version
     runs-on: macos-latest
     # The release keys are secrets of the "release" environment, which only v* tags may use (a rule in
     # the repository's settings, so a branch can't get round it by changing this file).
     environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || 'dry-run' }}
     steps:
       - uses: actions/checkout@v4
-      - name: Check the version matches the tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          v="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' macos/Resources/Info.plist)"
-          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "Info.plist says $v, tag is $GITHUB_REF_NAME"; exit 1; }
-          # Copies of Drawer compare build numbers: with the same one, nobody would be offered this version.
-          build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' macos/Resources/Info.plist)"
-          last="$(curl -sfL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/appcast.xml" | sed -n 's|.*<sparkle:version>\([0-9]*\)</sparkle:version>.*|\1|p' || true)"
-          [ -z "$last" ] || [ "$build" -gt "$last" ] || { echo "CFBundleVersion is $build, and the last release's was $last: raise it."; exit 1; }
       # The keys releases are signed with (macos/scripts/make-keys.sh made them; docs/modules/updates.md).
       - name: Release keys
         if: startsWith(github.ref, 'refs/tags/v')
@@ -67,26 +80,56 @@ jobs:
             dist/Drawer-macOS-*.dmg
             dist/appcast.xml
 
+  # The same as in checks.yml, with the libraries its run on main kept, so what's built here is
+  # mostly Drawer. Side by side with the app; nothing is published unless both pass.
+  windows-checks:
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # OCR tests need Windows' English and Chinese OCR language packs, which GitHub's
+          # machines may not have; they're run locally instead.
+          - part: test
+            run: cargo test --locked --workspace --lib -- --skip capture::ocr::tests
+          - part: lint
+            run: cargo clippy --locked --workspace --all-targets -- -D warnings
+    name: windows (${{ matrix.part }})
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+    env:
+      # As in checks.yml, or the kept libraries wouldn't fit.
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - id: rust
+        run: '"version=$((rustc -V) -replace "[^\w.]+", "-")" >> $env:GITHUB_OUTPUT'
+      # Only read: what a tag's run keeps, no other run can use.
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            windows/target
+          key: checks-windows-${{ matrix.part }}-${{ steps.rust.outputs.version }}-${{ hashFiles('windows/Cargo.lock') }}
+          restore-keys: checks-windows-${{ matrix.part }}-${{ steps.rust.outputs.version }}-
+      - name: ${{ matrix.part }}
+        run: ${{ matrix.run }}
+
+  # What people get is built from nothing, never from kept libraries.
   windows:
+    needs: version
     runs-on: windows-latest
     defaults:
       run:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
-      - name: Check the version matches the tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          $v = (Select-String -Path windows/Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "Cargo.toml says $v, tag is $env:GITHUB_REF_NAME" }
-      - name: Test
-        working-directory: windows
-        # OCR tests need Windows' English and Chinese OCR language packs, which GitHub's
-        # machines may not have; they're run locally instead.
-        run: cargo test --workspace --lib -- --skip capture::ocr::tests
-      - name: Lint
-        working-directory: windows
-        run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Build
         run: windows/scripts/release.ps1
       - uses: actions/upload-artifact@v4
@@ -138,19 +181,39 @@ jobs:
           name: windows-update
           path: dist/windows-update.json
 
-  release:
+  publish-windows:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [mac, windows, windows-update]
+    needs: [windows, windows-checks, windows-update]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          pattern: windows*
           path: dist
           merge-multiple: true
-      - name: Checksums
-        working-directory: dist
-        run: sha256sum Drawer-* > SHA256SUMS.txt
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Drawer ${GITHUB_REF_NAME#v}" --generate-notes
+          GH_REPO: ${{ github.repository }}
+        run: .github/scripts/publish.sh windows "$GITHUB_REF_NAME" dist
+
+  publish-mac:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [mac, publish-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac
+          path: dist
+      - name: Add the Mac's files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: .github/scripts/publish.sh mac "$GITHUB_REF_NAME" dist
