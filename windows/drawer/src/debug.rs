@@ -13,6 +13,9 @@
 //!   `--lose-gpu-after S` destroys the shared graphics device then, as a driver reset would.
 //!   Prints `GPU generation N` as Settings' device changes: 0 means it shares the device the
 //!   tools made, and a new number after a loss means it recovered.
+//! - `--debug-launcher [--query rec] [--tool cropmark] [--recording running|paused]`: the panel that
+//!   opens Drawer, over the same sample tools, with `--debug-settings`' other flags. Choosing
+//!   something only prints `CHOSE capture-area`.
 //! - `--debug-popup`, `--debug-actions`, `--debug-read`: Clipmark's (see `clipmark::debug`).
 //! - `--debug-snippets`, `--debug-expand`, `--debug-form`: Typemark's (see `typemark::debug`).
 //! - `--debug-record`, `--debug-record-check`, `--debug-video`, `--debug-video-finish`: Screenmark's (see `screenmark::debug`).
@@ -37,7 +40,7 @@ pub fn run(args: &[String]) -> i32 {
     }
     drawer_shell::theme::set_appearance(look.appearance());
     match flag.as_str() {
-        "--debug-settings" => settings(args),
+        "--debug-settings" | "--debug-launcher" => settings(args),
         "--debug-popup" | "--debug-actions" | "--debug-read" => clipmark::run_debug(args),
         "--debug-snippets" | "--debug-expand" | "--debug-form" | "--debug-search" => typemark::run_debug(args),
         "--debug-screenmark" | "--debug-export" | "--debug-record" | "--debug-record-check" | "--debug-video" | "--debug-video-finish" => screenmark::run_debug(args),
@@ -49,11 +52,19 @@ fn value(args: &[String], flag: &str) -> Option<String> {
     args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned()
 }
 
+/// The Settings window, or the panel (`--debug-launcher`).
 fn settings(args: &[String]) -> i32 {
-    let Some(page) = value(args, "--debug-settings").and_then(|s| s.parse::<usize>().ok()).and_then(|n| Page::ALL.get(n).copied()) else {
+    let page = value(args, "--debug-settings").and_then(|s| s.parse::<usize>().ok()).and_then(|n| Page::ALL.get(n).copied());
+    let panel = args.iter().any(|a| a == "--debug-launcher").then(|| {
+        let tool = value(args, "--tool").and_then(|t| Page::ALL.into_iter().find(|p| p.title().eq_ignore_ascii_case(&t)));
+        let mut panel = crate::launcher::Launcher::showing(&value(args, "--query").unwrap_or_default(), tool);
+        panel.pretend_recording = value(args, "--recording").map(|state| state == "paused");
+        panel
+    });
+    if page.is_none() && panel.is_none() {
         eprintln!("--debug-settings needs a page number 0-7 (General, Appearance, Cropmark, Clipmark, Typemark, Screenmark, Shortcuts, About)");
         return 2;
-    };
+    }
     drawer_win::exclude::set_show_in_captures(args.iter().any(|a| a == "--show-in-captures"));
     let quit_after = value(args, "--quit-after").and_then(|s| s.parse::<f32>().ok()).unwrap_or(5.0);
     let event_loop = match EventLoop::<DrawerEvent>::with_user_event().build() {
@@ -73,7 +84,9 @@ fn settings(args: &[String]) -> i32 {
     }
     drawer_shell::theme::set_appearance(drawer.tools.settings.appearance());
     let (area, _) = drawer_win::input::work_area_at(0, 0);
-    drawer.open_at_start = Some((page, (area.left + 40, area.top + 40)));
+    let at = (area.left + 40, area.top + 40);
+    drawer.open_at_start = page.map(|page| (page, at));
+    drawer.launcher_at_start = panel.map(|panel| (panel, at));
     drawer.report_window = true;
     let version = value(args, "--update");
     let state = value(args, "--update-state");

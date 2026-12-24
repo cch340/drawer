@@ -45,6 +45,8 @@ pub enum TypeEvent {
     /// Put back what was on the clipboard before a snippet was pasted.
     RestoreClipboard,
     OpenSnippets,
+    /// Open the search popup, as its shortcut does.
+    OpenSearch,
 }
 
 /// An abbreviation just typed, waiting to be replaced.

@@ -15,7 +15,7 @@ use cropmark::annotations::model::Tool;
 use cropmark::settings::AfterCapture;
 use cropmark::settings::shortcuts::{PRINT_SCREEN_WARNING, Shortcut, shortcut_warning};
 use drawer_shell::Proxy;
-use crate::settings::AccentChoice;
+use crate::settings::{AccentChoice, DEFAULT_OPEN_SHORTCUT};
 use drawer_shell::recorder::{Recorded, Recorder, RecorderResult};
 use drawer_shell::theme::{ThemeChoice, accent};
 use drawer_shell::style::palette;
@@ -90,6 +90,8 @@ impl Page {
 /// A shortcut row in Settings.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Row {
+    /// Drawer's own: opens its panel.
+    Open,
     Cropmark(Command),
     /// Clipmark's history shortcut.
     Clipmark,
@@ -115,6 +117,9 @@ fn recording_shortcut(settings: &mut screenmark::settings::Settings, key: RecKey
 /// tool), as Cropmark always did between its own commands.
 pub fn assign_shortcut(tools: &mut crate::host::Tools, row: Row, s: Option<Shortcut>) {
     if let Some(s) = s {
+        if row != Row::Open && tools.settings.open_shortcut == Some(s) {
+            tools.settings.open_shortcut = None;
+        }
         for c in Command::ALL {
             if Row::Cropmark(c) != row && tools.cropmark.settings().shortcut(c) == Some(s) {
                 tools.cropmark.settings_mut().set_shortcut(c, None);
@@ -140,6 +145,7 @@ pub fn assign_shortcut(tools: &mut crate::host::Tools, row: Row, s: Option<Short
         }
     }
     match row {
+        Row::Open => tools.settings.open_shortcut = s,
         Row::Cropmark(c) => tools.cropmark.settings_mut().set_shortcut(c, s),
         Row::Clipmark => tools.clipmark.settings_mut().shortcut = s,
         Row::TextActions => tools.clipmark.settings_mut().actions_shortcut = s,
@@ -722,6 +728,13 @@ impl SettingsWindow {
         let mut clicked: Option<Row> = None;
         let mut show_print_screen_button = false;
         let (crop_on, clip_on) = (app.tools.settings.cropmark, app.tools.settings.clipmark);
+        section(ui, "Drawer");
+        card(ui, |ui| {
+            let warning = app.tools.open_key.is_taken().then_some("Another app or Windows already uses this shortcut.");
+            if self.shortcut_row(ui, Row::Open, "Open Drawer, to find any feature", app.tools.settings.open_shortcut, warning) {
+                clicked = Some(Row::Open);
+            }
+        });
         if crop_on {
             section(ui, "Cropmark");
             card(ui, |ui| {
@@ -822,6 +835,7 @@ impl SettingsWindow {
         ui.horizontal(|ui| {
             if button(ui, None, "Restore defaults").clicked() {
                 self.stop_recording(app);
+                app.tools.settings.open_shortcut = Some(DEFAULT_OPEN_SHORTCUT);
                 app.tools.cropmark.settings_mut().restore_default_shortcuts();
                 app.tools.clipmark.settings_mut().shortcut = Some(DEFAULT_SHORTCUT);
                 app.tools.clipmark.settings_mut().actions_shortcut = Some(DEFAULT_ACTIONS_SHORTCUT);
@@ -1168,6 +1182,10 @@ mod tests {
         assert_eq!(tools.screenmark.settings().area_shortcut, None, "taken from Screenmark");
         assign_shortcut(&mut tools, Row::Screenmark(RecKey::Pause), Some(ctrl_shift_7));
         assert_eq!((tools.typemark.settings().pause_shortcut, tools.screenmark.settings().pause_shortcut), (None, Some(ctrl_shift_7)));
+        assign_shortcut(&mut tools, Row::Clipmark, Some(DEFAULT_OPEN_SHORTCUT));
+        assert_eq!(tools.settings.open_shortcut, None, "taken from Drawer's panel");
+        assign_shortcut(&mut tools, Row::Open, Some(DEFAULT_OPEN_SHORTCUT));
+        assert_eq!((tools.settings.open_shortcut, tools.clipmark.settings().shortcut), (Some(DEFAULT_OPEN_SHORTCUT), None));
         let _ = LoginStore::Local(false);
     }
 }

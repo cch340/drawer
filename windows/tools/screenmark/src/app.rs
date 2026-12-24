@@ -221,7 +221,7 @@ impl App {
             self.menu_actions.clear();
             return;
         }
-        let recording = self.is_recording().then(|| self.shared.is_paused());
+        let recording = self.recording();
         let keys = |action| match action {
             TrayAction::Area | TrayAction::Stop => self.keys(RecKey::Area),
             TrayAction::Screen => self.keys(RecKey::Screen),
@@ -229,6 +229,11 @@ impl App {
             TrayAction::Edit | TrayAction::OpenFolder => None,
         };
         self.menu_actions = tray::append_menu(menu, tray::items(recording, keys));
+    }
+
+    /// While a recording runs, whether it's paused.
+    pub fn recording(&self) -> Option<bool> {
+        self.is_recording().then(|| self.shared.is_paused())
     }
 
     pub fn restyle(&self) {
@@ -360,14 +365,17 @@ impl App {
                 Some(TrayAction::TogglePause) => self.toggle_pause(),
                 Some(TrayAction::Stop) => self.stop(false),
                 Some(TrayAction::Edit) => self.choose_file(),
-                Some(TrayAction::OpenFolder) => {
-                    let folder = self.shared.settings.save_folder.clone();
-                    if let Err(e) = std::fs::create_dir_all(&folder).map_err(|e| e.to_string()).and_then(|()| files::open(&folder)) {
-                        self.tell("Couldn't open the recordings folder", e);
-                    }
-                }
+                Some(TrayAction::OpenFolder) => self.open_folder(),
                 None => {}
             },
+            // A recording that began meanwhile isn't stopped by asking for a new one.
+            RecEvent::Begin { full_screen } => {
+                if self.enabled && !self.is_recording() {
+                    self.start_or_stop(full_screen, el);
+                }
+            }
+            RecEvent::ChooseFile => self.choose_file(),
+            RecEvent::OpenFolder => self.open_folder(),
             RecEvent::Picked(area) => {
                 self.close_pickers();
                 match area {
@@ -879,6 +887,13 @@ impl App {
     }
 
     /// Asks for a video to edit.
+    fn open_folder(&mut self) {
+        let folder = self.shared.settings.save_folder.clone();
+        if let Err(e) = std::fs::create_dir_all(&folder).map_err(|e| e.to_string()).and_then(|()| files::open(&folder)) {
+            self.tell("Couldn't open the recordings folder", e);
+        }
+    }
+
     fn choose_file(&mut self) {
         if std::mem::replace(&mut self.choosing, true) {
             return;

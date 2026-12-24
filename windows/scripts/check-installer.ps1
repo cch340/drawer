@@ -130,7 +130,7 @@ try {
     New-Item "$registry\Microsoft\Windows\CurrentVersion\Run" -Force | Set-ItemProperty -Name Drawer -Value 'elsewhere'
     Test-That 'starts' (Start-Drawer $mine)
     $run = "$registry\Microsoft\Windows\CurrentVersion\Run"
-    Test-That 'Open at login starts this copy' ((Get-ItemProperty $run).Drawer -eq "`"$mine`"")
+    Test-That 'Open at login starts this copy' ((Get-ItemProperty $run).Drawer -eq "`"$mine`" --signed-in")
     Test-That 'installs again over a running copy, which quits' ((Invoke-Setup $setup) -eq 0 -and (Read-Log) -match 'quit' -and (Get-Length $mine) -eq $old)
 
     Write-Host '-- updating the copy Setup installed'
@@ -152,7 +152,7 @@ try {
     & $mine --quit | Out-Null
     [void](Start-Drawer $everyones)
     Test-That 'removes the copy Setup installed' (Wait-Until { -not (Test-Path (Split-Path $mine)) -and -not (Test-Path $apps) -and -not (Test-Path "$box\Drawer.lnk") })
-    Test-That 'and keeps running' ((Read-Log) -notmatch 'quit' -and (Get-ItemProperty $run).Drawer -eq "`"$everyones`"")
+    Test-That 'and keeps running' ((Read-Log) -notmatch 'quit' -and (Get-ItemProperty $run).Drawer -eq "`"$everyones`" --signed-in")
     Test-That 'is in installed apps' ((Get-ItemProperty "$registry\Installed").UninstallString -eq "`"$everyones`" --uninstall")
 
     Write-Host '-- with Drawer in Program Files'

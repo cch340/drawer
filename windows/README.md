@@ -57,7 +57,7 @@ Drawer.exe --version
 | Path | What's in it |
 |---|---|
 | `Cargo.toml` | The workspace. The one version for everything is `[workspace.package] version` |
-| `drawer\` | The app, `Drawer.exe`: the event loop every tool runs in, the tray (`src\tray.rs`, its icons `src\menu_icons.rs`), the Settings window, single instance and links, taking over from the standalone apps (`src\migrate.rs`), the icon (`src\icon.rs`), `assets\` (icon, manifest, version resource) |
+| `drawer\` | The app, `Drawer.exe`: the event loop every tool runs in, the tray (`src\tray.rs`, its icons `src\menu_icons.rs`), the panel (`src\launcher.rs`), the Settings window, single instance and links, taking over from the standalone apps (`src\migrate.rs`), the icon (`src\icon.rs`), `assets\` (icon, manifest, version resource) |
 | `tools\cropmark\` | Cropmark, as a library Drawer runs: `src\`, `assets\app-icon-256.png` (its window icon), `examples\make_icon.rs`, `tests\scripts\` |
 | `tools\clipmark\` | Clipmark, as a library Drawer runs. See [tools/clipmark/README.md](tools/clipmark/README.md) |
 | `tools\typemark\` | Typemark, as a library Drawer runs. See [tools/typemark/README.md](tools/typemark/README.md) |
@@ -67,9 +67,25 @@ Drawer.exe --version
 | `installer\` | `drawer.iss`, which makes `Drawer-Setup-<version>.exe` |
 | `scripts\` | `build.ps1 [-Run]` (build and install), `release.ps1` (the installer and the zip of a release), `get-inno.ps1` (fetches Inno Setup), `make-update-list.sh` (signs `windows-update.json`; the release workflow runs it), `check-installer.ps1` (installs, updates, moves and uninstalls a debug build in a sandbox, beside the Drawer you use) |
 
+## The panel
+
+**Ctrl+Shift+D**, opening Drawer from Start (or double-clicking `Drawer.exe`), or **Open Drawer** in the tray menu shows a panel with everything Drawer can do:
+
+- Type to search every feature and Settings page. **↑ ↓** and **Enter** choose; so does a click.
+- With nothing typed, the list has the last six things you started from it (suggestions, until there are any).
+- The row at the bottom has the tools that are on. Click one, or press **Tab**, for its features as tiles.
+- **Esc** goes back, then closes. So does the shortcut, or a click anywhere else.
+
+It doesn't open by itself when Drawer starts at sign-in, from a `cropmark://` link or after an update. The sign-in entry has `--signed-in` for this; one made by an older version is rewritten at the next start.
+
+Things to know before changing it (`drawer\src\launcher.rs`, and `open_launcher` to `start_feature` in `app.rs`):
+
+- Enter acts when it's let go. A held Enter would go on repeating into the app behind.
+- The app it opened over gets the focus back before a feature starts, because pasting and Text actions work on that app. Features that see the screen wait a little longer, so that the panel is gone from it.
+
 ## The tray menu
 
-Left- or right-click the drawer icon. Each tool that's on has a submenu, then come Drawer's own items:
+Left- or right-click the drawer icon. **Open Drawer** is at the top. Each tool that's on has a submenu, then come Drawer's own items:
 
 - **Cropmark** ▸ its five captures (with their shortcuts), Delayed Capture ▸ (area or full screen after 3 or 10 seconds), Close All Pins
 - **Clipmark** ▸ Show Clipboard History, Pause Clipboard History, Clear Clipboard History (keeps pins)
@@ -87,6 +103,7 @@ Change these in **Settings › Shortcuts**.
 
 | Shortcut | Does |
 |---|---|
+| Ctrl+Shift+D | Open Drawer's panel |
 | Ctrl+Shift+1 | Capture the full screen |
 | Ctrl+Shift+2 | Capture an area |
 | Ctrl+Shift+3 | Copy the text in an area (English and Simplified Chinese) |
@@ -156,6 +173,7 @@ Each tool keeps its own file: `%APPDATA%\Drawer\settings.json` (which tools are 
 `Drawer.exe --debug-…` opens single parts of the app for testing. They use debug settings files or sample data, so your real settings and history stay untouched, and never register links, shortcuts or the login item. Always add `--quit-after N` so it closes itself.
 
 - `--debug-settings 0-7 [--grab-to out.png] [--theme light|dark] [--accent teal]`: the Settings window on General, Appearance, Cropmark, Clipmark, Typemark, Screenmark, Shortcuts or About, over default settings and a sample history. `--transfer export`, or `--transfer import --file f.drawer`, opens General's Export or Import panel (an import there changes only the samples). `7 --update 1.3.0 [--update-state checking|downloading|installing|failed]`, or `7 --update-state newest|idle`, shows About with its Updates as in a release. With `--lose-gpu-after S` it also checks that Settings shares the tools' graphics device (`GPU generation 0`) and recovers after a loss.
+- `--debug-launcher [--query rec] [--tool cropmark] [--recording running|paused]`: the panel, over the same samples and with the flags above. Choosing something only prints it (`CHOSE capture-area`).
 - Clipmark's: `--debug-popup`, `--debug-actions`, `--debug-read` (see [tools/clipmark/README.md](tools/clipmark/README.md)).
 - Typemark's: `--debug-snippets`, `--debug-expand "typed text"`, `--debug-form ;reply`, `--debug-search` (see [tools/typemark/README.md](tools/typemark/README.md)). None watches the keyboard or types anywhere.
 - Screenmark's: `--debug-screenmark …`, `--debug-record-check`, `--debug-record`, `--debug-export`, `--debug-video` (see [tools/screenmark/README.md](tools/screenmark/README.md)). They record only a window Drawer draws, except `--debug-record`, which records the area it's given.
@@ -192,7 +210,9 @@ Not yet checked on the installed copy, because it needs a person at the keyboard
 - [ ] Each of the six shortcuts works. Any that can't be registered shows a warning in Settings › Shortcuts.
 - [ ] Each tray item works, including the four delayed captures with their "Capturing in N…" toasts, and Pause and Clear for the clipboard history.
 - [ ] `start cropmark://area` from a terminal starts an area capture; `start cropmark://settings` opens Settings on the Cropmark page.
-- [ ] Starting `Drawer.exe` again opens Settings; starting the old `Cropmark.exe` does too.
+- [ ] Starting `Drawer.exe` opens the panel, whether Drawer was running or not; starting the old `Cropmark.exe` while Drawer runs does too. After signing in with Open at login on, it doesn't open.
+- [ ] The panel (Ctrl+Shift+D) over another app: Clipboard history then pastes into that app, Text actions reads its selection, and a capture or a recording started from it doesn't show the panel. Esc gives the focus back.
+- [ ] A held Enter in the panel types nothing into the app behind.
 - [ ] Switching Cropmark off in Settings › General removes its menu items and shortcuts; switching it on brings them back. The same for Clipmark (and copying while it's off adds nothing).
 - [ ] Recording a new shortcut in Settings for each tool, giving Clipmark a combination Cropmark had (Cropmark's row shows None), and Restore Defaults.
 - [ ] Win+V: turn on **Win+V opens it too**, press Restart File Explorer, and check Win+V opens Clipmark's history (not Windows'). Turn it off, restart Explorer again, and check Windows' history is back.

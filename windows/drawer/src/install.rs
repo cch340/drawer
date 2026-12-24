@@ -139,8 +139,8 @@ pub fn settle_in(exe: &Path) {
     let old = old_install_dir();
     let own = old.as_ref().is_some_and(|d| same_path(&d.join("Drawer.exe"), exe));
     let software = sandbox::software();
-    if (everyones || own) && registry::run_value_exists_in(software, crate::migrate::RUN_VALUE) {
-        let _ = registry::set_run_value_in(software, crate::migrate::RUN_VALUE, exe, true);
+    if (everyones || own) && registry::run_value_exists_in(software, crate::migrate::RUN_VALUE) || crate::migrate::sign_in_lacks_flag(software, exe) {
+        let _ = crate::migrate::set_sign_in(software, exe, true);
     }
     if let Some(waiting) = crate::updates::waiting_dir() {
         clear_download(&waiting);
@@ -315,7 +315,7 @@ fn remove_installed(args: &[String]) -> Result<(), String> {
 fn forget(data: bool) {
     let software = sandbox::software();
     let Ok(exe) = std::env::current_exe() else { return };
-    let _ = registry::set_run_value_in(software, crate::migrate::RUN_VALUE, &exe, false);
+    let _ = crate::migrate::set_sign_in(software, &exe, false);
     // Links, if they open this copy. The innermost key first.
     let class = format!(r"{software}\Classes\cropmark");
     let command = registry::read_string(&format!(r"{class}\shell\open\command"), None).unwrap_or_default();

@@ -347,6 +347,17 @@ pub mod glyph {
     pub const CAMERA: char = '\u{E960}';
     pub const SYNC: char = '\u{E895}';
     pub const DOWNLOAD: char = '\u{E896}';
+    pub const FULL_SCREEN: char = '\u{E740}';
+    pub const TEXT_SCAN: char = '\u{E8C1}';
+    pub const SCROLL: char = '\u{EC8F}';
+    pub const PAGE: char = '\u{E7C3}';
+    pub const REPEAT: char = '\u{E8EE}';
+    /// A text cursor in a field.
+    pub const RENAME: char = '\u{E8AC}';
+    pub const MONITOR: char = '\u{E7F4}';
+    pub const STOP: char = '\u{E71A}';
+    pub const PAUSE: char = '\u{E769}';
+    pub const PLAY: char = '\u{E768}';
 }
 
 #[cfg(test)]

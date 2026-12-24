@@ -142,6 +142,9 @@ pub struct WindowsSettings {
     /// Missing from files made before Text actions: they're left as they are.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_actions: Option<TextActions>,
+    /// Missing from files made before Drawer had a panel to open: left as it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open_drawer: Option<OpenDrawer>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub typemark_pause: Option<Shortcut>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -160,6 +163,13 @@ pub struct WindowsSettings {
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TextActions {
     pub on: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shortcut: Option<Shortcut>,
+}
+
+/// Drawer's own shortcut, which opens its panel (none: removed).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct OpenDrawer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shortcut: Option<Shortcut>,
 }
@@ -543,6 +553,7 @@ pub fn settings(tools: &Tools) -> FileSettings {
             clipmark_shortcut: clip.shortcut,
             win_v: clip.win_v,
             text_actions: Some(TextActions { on: clip.text_actions, shortcut: clip.actions_shortcut }),
+            open_drawer: Some(OpenDrawer { shortcut: tools.settings.open_shortcut }),
             typemark_pause: typ.pause_shortcut,
             typemark_search: typ.search_shortcut,
             save_folder: with_tilde(&crop.save_folder),
@@ -843,6 +854,7 @@ fn apply_settings(s: &FileSettings, tools: &mut Tools) {
             set(&mut clip.actions_shortcut, Some(actions.shortcut));
         }
         set(&mut clip.ignored_apps, Some(w.ignored_apps.clone()));
+        set(&mut tools.settings.open_shortcut, w.open_drawer.as_ref().map(|o| o.shortcut));
         let typ = tools.typemark.settings_mut();
         set(&mut typ.pause_shortcut, Some(w.typemark_pause));
         set(&mut typ.search_shortcut, Some(w.typemark_search));
@@ -1084,6 +1096,7 @@ mod tests {
         other.clipmark.settings_mut().actions_shortcut = None;
         other.settings.accent = AccentChoice::Windows;
         other.settings.typemark = false;
+        other.settings.open_shortcut = None;
         other.typemark.settings_mut().suggest = true;
         *other.screenmark.settings_mut() = screenmark::settings::Settings { fps: 30, microphone: true, camera: true, keys: true, countdown: 5, save_folder: r"\\server\share".into(), ..Default::default() };
         let mut file = gather(Parts { settings: true, snippets: true, ..Default::default() }, &other);
@@ -1114,13 +1127,18 @@ mod tests {
 
         assert!(!here.clipmark.settings().text_actions && here.clipmark.settings().actions_shortcut.is_none());
 
-        // A file from before Text actions leaves them, and their shortcut, as they are.
+        assert_eq!(here.settings.open_shortcut, None);
+
+        // A file from before Text actions and the panel leaves them, and their shortcuts, as they are.
         let mut older = file.clone();
         older.settings.as_mut().unwrap().windows.as_mut().unwrap().text_actions = None;
+        older.settings.as_mut().unwrap().windows.as_mut().unwrap().open_drawer = None;
+        here.settings.open_shortcut = Some(crate::settings::DEFAULT_OPEN_SHORTCUT);
         here.clipmark.settings_mut().text_actions = true;
         here.clipmark.settings_mut().actions_shortcut = Some(clipmark::settings::DEFAULT_ACTIONS_SHORTCUT);
         apply(&older, Parts { settings: true, ..Default::default() }, &mut here).unwrap();
         assert!(here.clipmark.settings().text_actions && here.clipmark.settings().actions_shortcut.is_some());
+        assert_eq!(here.settings.open_shortcut, Some(crate::settings::DEFAULT_OPEN_SHORTCUT));
 
         // Nor does one switch them off.
         let mut quiet = file.clone();

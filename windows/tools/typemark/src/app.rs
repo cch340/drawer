@@ -429,6 +429,8 @@ impl App {
             }
             TypeEvent::RestoreClipboard => self.restore_clipboard(),
             TypeEvent::OpenSnippets => self.open_manager(el, None, None),
+            TypeEvent::OpenSearch if self.enabled => self.open_search(el, None),
+            TypeEvent::OpenSearch => {}
         }
     }
 

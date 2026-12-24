@@ -26,5 +26,5 @@ pub fn launch_at_login() -> bool {
 
 /// Adds or removes the `Run` value that starts Cropmark at sign-in.
 pub fn set_launch_at_login(exe: &std::path::Path, on: bool) -> std::io::Result<()> {
-    reg::set_run_value_in(SOFTWARE, RUN_VALUE, exe, on)
+    reg::set_run_value_in(SOFTWARE, RUN_VALUE, exe, "", on)
 }

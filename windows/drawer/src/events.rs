@@ -2,6 +2,7 @@
 //! tool's own events, wrapped, and Drawer's.
 
 use drawer_shell::host::HostSignal;
+use crate::launcher::Feature;
 use std::path::PathBuf;
 use winit::window::WindowId;
 
@@ -31,8 +32,15 @@ pub enum ShellEvent {
     Menu(tray_icon::menu::MenuId),
     /// A link from a second launch (`Drawer.exe cropmark://area`).
     Link(String),
-    /// Drawer was started again while running: open Settings.
+    /// Drawer was started again while running: open the panel.
     AlreadyRunning,
+    /// Drawer's shortcut was pressed: open the panel, or close it.
+    HotKey,
+    /// The panel was answered: what to start, or `None` (closed). `refocus`: go back to the app
+    /// it opened over (false when another window was clicked).
+    LauncherDone { feature: Option<Feature>, refocus: bool },
+    /// Start a feature chosen in the panel, now that it's gone.
+    Start(Feature),
     /// Windows switched between light and dark.
     ThemeChanged,
     /// Settings' folder picker closed: the folder, or `None` if cancelled. Goes to that

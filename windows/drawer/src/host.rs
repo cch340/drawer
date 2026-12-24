@@ -5,6 +5,8 @@ use crate::events::ShellEvent;
 use crate::settings::DrawerSettings;
 use drawer_shell::Proxy;
 use drawer_shell::host::{GpuPool, HostApp, HostOptions};
+use drawer_win::hotkeys::HotKeys;
+use drawer_win::shortcut::Shortcut;
 use winit::window::WindowId;
 
 pub use drawer_shell::host::{UiWindow, WindowKind, WindowSpec};
@@ -34,12 +36,35 @@ impl LoginStore {
         match self {
             LoginStore::Registry => {
                 let exe = std::env::current_exe()?;
-                drawer_win::registry::set_run_value_in(drawer_win::registry::SOFTWARE, crate::migrate::RUN_VALUE, &exe, on)
+                crate::migrate::set_sign_in(drawer_win::registry::SOFTWARE, &exe, on)
             }
             LoginStore::Local(value) => {
                 *value = on;
                 Ok(())
             }
+        }
+    }
+}
+
+/// Drawer's own global shortcut, which opens its panel. Without `keys` (the harness, or before
+/// Drawer has started) nothing is registered.
+#[derive(Default)]
+pub struct OpenKey {
+    pub keys: Option<HotKeys<()>>,
+    taken: bool,
+    paused: bool,
+}
+
+impl OpenKey {
+    /// Whether another app, a tool or Windows already has the shortcut.
+    pub fn is_taken(&self) -> bool {
+        self.taken
+    }
+
+    pub fn register(&mut self, shortcut: Option<Shortcut>) {
+        if let Some(keys) = &mut self.keys {
+            let wanted = shortcut.filter(|_| !self.paused).map(|s| s.key());
+            self.taken = !keys.register_all([((), wanted)]).is_empty();
         }
     }
 }
@@ -53,6 +78,7 @@ pub struct Tools {
     pub settings: DrawerSettings,
     pub login: LoginStore,
     pub updates: crate::updates::Updates,
+    pub open_key: OpenKey,
 }
 
 impl Tools {
@@ -82,6 +108,8 @@ impl Tools {
         self.clipmark.pause_shortcuts(paused);
         self.typemark.pause_shortcuts(paused);
         self.screenmark.pause_shortcuts(paused);
+        self.open_key.paused = paused;
+        self.open_key.register(self.settings.open_shortcut);
     }
 
     /// A shortcut changed in some tool: each registers its own again.
@@ -90,6 +118,8 @@ impl Tools {
         self.clipmark.shortcuts_changed();
         self.typemark.shortcuts_changed();
         self.screenmark.shortcuts_changed();
+        // Last: a tool that was given the same keys keeps them.
+        self.open_key.register(self.settings.open_shortcut);
     }
 }
 
