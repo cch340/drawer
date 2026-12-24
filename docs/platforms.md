@@ -17,6 +17,7 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 - **Mac: check small text** in Split Rows and Copy Text: a web table at normal zoom, and one spreadsheet row under 40 px high. Windows' engine misread the first and found nothing in the second. Vision is a different engine, so it may do neither.
 - **Mac: one frame from a pause.** Found by reading the code, not seen yet. `ScreenRecorder.tick` repeats a still screen's picture for a moment 0.1 s ago, but uses `latest`. If the screen was still for a while and changes within 0.1 s after Pause, that frame shows the change. `close` already uses `recorded` while paused; `tick` should too.
 - **Mac: snippets kept without an abbreviation** (Windows has them): no warning on one, a Copy button in the list and by the text (through the form when it has blanks), and brought in by Import. Until then the Mac's Import leaves them out of a `.drawer` file or `snippets.json` from Windows (`SnippetLibrary.Problem.empty` and `add` in `SnippetImport.swift` treat an empty abbreviation as a mistake). Its search finds them already.
+- **Mac: Text actions** (Windows has them): select text in any app, press a shortcut, pick one of ten actions; it replaces the selection or copies the result. Windows' `clipmark/src/actions.rs` has the actions and their tests, and `app/selection.rs` how the selection is read: wait for the shortcut's keys to be let go, copy, put the clipboard back, keep none of it in the history, and never press Copy in a terminal. The Mac may read the selection through Accessibility instead.
 
 Ideas for new tools are in [backlog.md](backlog.md).
 
@@ -66,6 +67,7 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | Read a collection's text again (right-click its chip) | No | Yes | Still to do on the Mac |
 | A search from All finds rows in collections | Yes | Yes | Same: ranked with the history's matches |
 | Save a clip as a snippet | Yes | Yes | Same |
+| Text actions: change, tidy, convert or add up the text selected in any app | No | Yes | Still to do on the Mac |
 | Also opens with Win+V | No | Yes | By design: there's no such key on a Mac |
 
 ### Typemark (snippets)
@@ -104,6 +106,7 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
+| 2026-12-24 | Windows | Clipmark: Text actions. Select text in any app, press Ctrl+Alt+T and change its case, remove line breaks, tidy JSON, convert a timestamp, remove link tracking, add up numbers and more. Has its own switch | Mac: still to do |
 | 2026-12-23 | Windows | Typemark: a snippet doesn't need an abbreviation. One without is kept in the Snippets window, with a Copy button (every snippet has one), and the search finds it. Imports bring them in | Mac: still to do |
 | 2026-12-23 | Windows | Emoji show in color in Drawer's windows (snippets, clips, the search) instead of as boxes. Not in Cropmark's text annotations, which still can't draw them | Mac: not needed, macOS draws them |
 | 2026-12-23 | Windows | Drawer updates itself: Check for Updates… in the tray menu, a daily check (it asks first) that adds a menu item, and one click to install. Only updates signed with our key are accepted | The Mac had it first |

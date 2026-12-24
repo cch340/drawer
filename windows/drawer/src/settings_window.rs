@@ -8,8 +8,8 @@
 
 use crate::events::ShellEvent;
 use crate::host::{DrawerCtx, DrawerUi, UiWindow};
-use clipmark::app::HistoryKey;
-use clipmark::settings::{DEFAULT_SHORTCUT, MAX_CLIPS_CHOICES, WIN_V};
+use clipmark::app::ClipKey;
+use clipmark::settings::{DEFAULT_ACTIONS_SHORTCUT, DEFAULT_SHORTCUT, MAX_CLIPS_CHOICES, WIN_V};
 use cropmark::app::commands::Command;
 use cropmark::annotations::model::Tool;
 use cropmark::settings::AfterCapture;
@@ -93,6 +93,8 @@ pub enum Row {
     Cropmark(Command),
     /// Clipmark's history shortcut.
     Clipmark,
+    /// Clipmark's Text actions shortcut.
+    TextActions,
     /// Typemark's pause shortcut.
     Typemark,
     /// Typemark's search popup shortcut.
@@ -121,6 +123,9 @@ pub fn assign_shortcut(tools: &mut crate::host::Tools, row: Row, s: Option<Short
         if row != Row::Clipmark && tools.clipmark.settings().shortcut == Some(s) {
             tools.clipmark.settings_mut().shortcut = None;
         }
+        if row != Row::TextActions && tools.clipmark.settings().actions_shortcut == Some(s) {
+            tools.clipmark.settings_mut().actions_shortcut = None;
+        }
         if row != Row::Typemark && tools.typemark.settings().pause_shortcut == Some(s) {
             tools.typemark.settings_mut().pause_shortcut = None;
         }
@@ -137,6 +142,7 @@ pub fn assign_shortcut(tools: &mut crate::host::Tools, row: Row, s: Option<Short
     match row {
         Row::Cropmark(c) => tools.cropmark.settings_mut().set_shortcut(c, s),
         Row::Clipmark => tools.clipmark.settings_mut().shortcut = s,
+        Row::TextActions => tools.clipmark.settings_mut().actions_shortcut = s,
         Row::Typemark => tools.typemark.settings_mut().pause_shortcut = s,
         Row::TypemarkSearch => tools.typemark.settings_mut().search_shortcut = s,
         Row::Screenmark(key) => *recording_shortcut(tools.screenmark.settings_mut(), key) = s,
@@ -500,6 +506,17 @@ impl SettingsWindow {
                 |ui| switch(ui, fuzzy, accent()),
             );
         });
+        section(ui, "Text actions");
+        card(ui, |ui| {
+            let keys = clipmark.settings().actions_shortcut.map(|s| s.display());
+            let what = match &keys {
+                Some(keys) => format!("Select text in any app and press {keys} to change it, tidy it, convert it or add it up."),
+                None => "Give it a shortcut in Settings › Shortcuts to use it.".to_string(),
+            };
+            let on = &mut clipmark.settings_mut().text_actions;
+            setting_row(ui, Some(glyph::EDIT), "Text actions", Some(&what), |ui| switch(ui, on, accent()));
+        });
+        note(ui, "Drawer copies the selection to read it, then puts back what was on the clipboard. Text you only select never joins the history.");
         section(ui, "History");
         let unpinned = clipmark.unpinned_clips();
         let mut clear = false;
@@ -728,13 +745,13 @@ impl SettingsWindow {
             card(ui, |ui| {
                 let clipmark = &app.tools.clipmark;
                 let shortcut = clipmark.settings().shortcut;
-                let warning = clipmark.is_taken(HistoryKey::Main).then_some("Another app or Windows already uses this shortcut.");
+                let warning = clipmark.is_taken(ClipKey::History).then_some("Another app or Windows already uses this shortcut.");
                 if self.shortcut_row(ui, Row::Clipmark, "Show clipboard history", shortcut, warning) {
                     clicked = Some(Row::Clipmark);
                 }
                 divider(ui);
                 let mut win_v = clipmark.settings().win_v;
-                let taken = win_v && clipmark.is_taken(HistoryKey::WinV);
+                let taken = win_v && clipmark.is_taken(ClipKey::WinV);
                 let description = if taken {
                     "Windows still has Win+V. It lets go when File Explorer restarts, or after you sign in again."
                 } else if win_v {
@@ -755,6 +772,14 @@ impl SettingsWindow {
                     setting_row(ui, Some(glyph::WARNING), "Restart File Explorer", Some("So Windows lets go of Win+V now. Its open windows close."), |ui| {
                         restart_explorer = button(ui, None, "Restart").clicked();
                     });
+                }
+                let clipmark = &app.tools.clipmark;
+                if clipmark.settings().text_actions {
+                    divider(ui);
+                    let warning = clipmark.is_taken(ClipKey::Actions).then_some("Another app or Windows already uses this shortcut.");
+                    if self.shortcut_row(ui, Row::TextActions, "Text actions on what's selected", clipmark.settings().actions_shortcut, warning) {
+                        clicked = Some(Row::TextActions);
+                    }
                 }
             });
         }
@@ -799,6 +824,7 @@ impl SettingsWindow {
                 self.stop_recording(app);
                 app.tools.cropmark.settings_mut().restore_default_shortcuts();
                 app.tools.clipmark.settings_mut().shortcut = Some(DEFAULT_SHORTCUT);
+                app.tools.clipmark.settings_mut().actions_shortcut = Some(DEFAULT_ACTIONS_SHORTCUT);
                 app.tools.typemark.settings_mut().pause_shortcut = None;
                 app.tools.typemark.settings_mut().search_shortcut = None;
                 app.tools.screenmark.settings_mut().restore_default_shortcuts();
@@ -966,7 +992,7 @@ impl UiWindow<DrawerUi> for SettingsWindow {
             WindowEvent::Focused(true) => {
                 self.print_screen_setting = cropmark::app::registry::print_screen_setting();
                 // Explorer may have let go of Win+V since: try it again.
-                if app.tools.clipmark.settings().win_v && app.tools.clipmark.is_taken(HistoryKey::WinV) {
+                if app.tools.clipmark.settings().win_v && app.tools.clipmark.is_taken(ClipKey::WinV) {
                     app.tools.clipmark.shortcuts_changed();
                 }
                 return false;
@@ -1133,6 +1159,10 @@ mod tests {
         assert_eq!(tools.cropmark.settings().shortcut(Command::FullScreen), None, "taken from Cropmark");
         assign_shortcut(&mut tools, Row::Clipmark, None);
         assert_eq!(tools.clipmark.settings().shortcut, None);
+        assign_shortcut(&mut tools, Row::Clipmark, Some(DEFAULT_ACTIONS_SHORTCUT));
+        assert_eq!(tools.clipmark.settings().actions_shortcut, None, "taken from Text actions");
+        assign_shortcut(&mut tools, Row::TextActions, Some(DEFAULT_ACTIONS_SHORTCUT));
+        assert_eq!((tools.clipmark.settings().shortcut, tools.clipmark.settings().actions_shortcut), (None, Some(DEFAULT_ACTIONS_SHORTCUT)));
         let ctrl_shift_7 = screenmark::settings::DEFAULT_AREA;
         assign_shortcut(&mut tools, Row::Typemark, Some(ctrl_shift_7));
         assert_eq!(tools.screenmark.settings().area_shortcut, None, "taken from Screenmark");

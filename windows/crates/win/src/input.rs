@@ -56,12 +56,44 @@ pub fn ctrl_combo(key: VIRTUAL_KEY, held: impl Fn(VIRTUAL_KEY) -> bool) -> Vec<(
     keys
 }
 
+/// Whether `key` is held down now.
+pub fn is_down(key: VIRTUAL_KEY) -> bool {
+    unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(key.0 as i32) < 0 }
+}
+
 /// Types Ctrl+V into whatever has the focus.
 pub fn send_paste() -> bool {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_V};
-    let held = |k: VIRTUAL_KEY| unsafe { GetAsyncKeyState(k.0 as i32) } < 0;
-    let keys = ctrl_combo(VK_V, held);
+    let keys = ctrl_combo(windows::Win32::UI::Input::KeyboardAndMouse::VK_V, is_down);
     send_keys(&keys) as usize == keys.len()
+}
+
+/// Types Ctrl+C into whatever has the focus. Wait until the shortcut that led to it is let go
+/// (`shortcut_held`): a key still held repeats, and would type over the selection.
+pub fn send_copy() -> bool {
+    let keys = ctrl_combo(windows::Win32::UI::Input::KeyboardAndMouse::VK_C, is_down);
+    send_keys(&keys) as usize == keys.len()
+}
+
+/// Whether any key of a global shortcut (its key `vk`, or a modifier) is held down.
+pub fn shortcut_held(vk: u16) -> bool {
+    [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN, VIRTUAL_KEY(vk)].into_iter().any(is_down)
+}
+
+/// Keeps an app from opening its menu (or Start) when the Alt or Windows key of a global
+/// shortcut is let go: the app never saw the shortcut's own key, so to it Alt was pressed
+/// alone. A key that means nothing (0xE8) in between is enough.
+pub fn mask_modifiers() {
+    const NOTHING: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
+    if [VK_MENU, VK_LWIN, VK_RWIN].into_iter().any(is_down) {
+        send_keys(&[(NOTHING, true), (NOTHING, false)]);
+    }
+}
+
+/// The class of a window ("ConsoleWindowClass"), or nothing when Windows can't say.
+pub fn class_name(hwnd: HWND) -> String {
+    let mut class = [0u16; 128];
+    let n = unsafe { windows::Win32::UI::WindowsAndMessaging::GetClassNameW(hwnd, &mut class) };
+    String::from_utf16_lossy(&class[..n.max(0) as usize])
 }
 
 /// Where the text cursor is in the front window, in screen pixels: the top-left and bottom of

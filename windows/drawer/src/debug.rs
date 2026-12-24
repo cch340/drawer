@@ -13,7 +13,7 @@
 //!   `--lose-gpu-after S` destroys the shared graphics device then, as a driver reset would.
 //!   Prints `GPU generation N` as Settings' device changes: 0 means it shares the device the
 //!   tools made, and a new number after a loss means it recovered.
-//! - `--debug-popup`, `--debug-read`: Clipmark's (see `clipmark::debug`).
+//! - `--debug-popup`, `--debug-actions`, `--debug-read`: Clipmark's (see `clipmark::debug`).
 //! - `--debug-snippets`, `--debug-expand`, `--debug-form`: Typemark's (see `typemark::debug`).
 //! - `--debug-record`, `--debug-record-check`, `--debug-video`, `--debug-video-finish`: Screenmark's (see `screenmark::debug`).
 //! - Every other `--debug-…` flag is Cropmark's (see `cropmark::debug`).
@@ -38,7 +38,7 @@ pub fn run(args: &[String]) -> i32 {
     drawer_shell::theme::set_appearance(look.appearance());
     match flag.as_str() {
         "--debug-settings" => settings(args),
-        "--debug-popup" | "--debug-read" => clipmark::run_debug(args),
+        "--debug-popup" | "--debug-actions" | "--debug-read" => clipmark::run_debug(args),
         "--debug-snippets" | "--debug-expand" | "--debug-form" | "--debug-search" => typemark::run_debug(args),
         "--debug-screenmark" | "--debug-export" | "--debug-record" | "--debug-record-check" | "--debug-video" | "--debug-video-finish" => screenmark::run_debug(args),
         _ => cropmark::run_debug(args),

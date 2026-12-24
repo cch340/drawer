@@ -139,6 +139,9 @@ pub struct WindowsSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clipmark_shortcut: Option<Shortcut>,
     pub win_v: bool,
+    /// Missing from files made before Text actions: they're left as they are.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_actions: Option<TextActions>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub typemark_pause: Option<Shortcut>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -151,6 +154,14 @@ pub struct WindowsSettings {
     /// Screenmark's, all of them; its folder with `~` too.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub screenmark: Option<screenmark::settings::Settings>,
+}
+
+/// Clipmark's Text actions: whether they're on, and their shortcut (none: removed).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TextActions {
+    pub on: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shortcut: Option<Shortcut>,
 }
 
 /// A clip in a file. Copied files aren't in one: they're only paths, to files the other
@@ -531,6 +542,7 @@ pub fn settings(tools: &Tools) -> FileSettings {
             cropmark_shortcuts: Command::ALL.into_iter().filter_map(|c| crop.shortcut(c).map(|s| (c, s))).collect(),
             clipmark_shortcut: clip.shortcut,
             win_v: clip.win_v,
+            text_actions: Some(TextActions { on: clip.text_actions, shortcut: clip.actions_shortcut }),
             typemark_pause: typ.pause_shortcut,
             typemark_search: typ.search_shortcut,
             save_folder: with_tilde(&crop.save_folder),
@@ -826,6 +838,10 @@ fn apply_settings(s: &FileSettings, tools: &mut Tools) {
         set(&mut crop.save_folder, local_folder(&w.save_folder).filter(|f| f.is_dir()));
         let clip = tools.clipmark.settings_mut();
         set(&mut clip.shortcut, Some(w.clipmark_shortcut));
+        if let Some(actions) = &w.text_actions {
+            set(&mut clip.text_actions, Some(actions.on));
+            set(&mut clip.actions_shortcut, Some(actions.shortcut));
+        }
         set(&mut clip.ignored_apps, Some(w.ignored_apps.clone()));
         let typ = tools.typemark.settings_mut();
         set(&mut typ.pause_shortcut, Some(w.typemark_pause));
@@ -1064,6 +1080,8 @@ mod tests {
         other.cropmark.settings_mut().set_shortcut(Command::Area, None);
         other.clipmark.settings_mut().ignored_apps = vec!["Secret.exe".into()];
         other.clipmark.settings_mut().max_clips = 100;
+        other.clipmark.settings_mut().text_actions = false;
+        other.clipmark.settings_mut().actions_shortcut = None;
         other.settings.accent = AccentChoice::Windows;
         other.settings.typemark = false;
         other.typemark.settings_mut().suggest = true;
@@ -1093,6 +1111,16 @@ mod tests {
         assert!(!rec.microphone && !rec.camera && !rec.keys, "a file never switches these on");
         assert_eq!(rec.save_folder, screenmark::settings::default_save_folder(), "a folder on a network is left out");
         assert_eq!(here.cropmark.settings().save_folder, folder, "a missing folder is left out");
+
+        assert!(!here.clipmark.settings().text_actions && here.clipmark.settings().actions_shortcut.is_none());
+
+        // A file from before Text actions leaves them, and their shortcut, as they are.
+        let mut older = file.clone();
+        older.settings.as_mut().unwrap().windows.as_mut().unwrap().text_actions = None;
+        here.clipmark.settings_mut().text_actions = true;
+        here.clipmark.settings_mut().actions_shortcut = Some(clipmark::settings::DEFAULT_ACTIONS_SHORTCUT);
+        apply(&older, Parts { settings: true, ..Default::default() }, &mut here).unwrap();
+        assert!(here.clipmark.settings().text_actions && here.clipmark.settings().actions_shortcut.is_some());
 
         // Nor does one switch them off.
         let mut quiet = file.clone();

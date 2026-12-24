@@ -441,7 +441,7 @@ impl Drawer {
             }
             ShellEvent::RegisterAgain => {
                 let clipmark = &mut self.tools.clipmark;
-                if clipmark.settings().win_v && clipmark.is_taken(clipmark::app::HistoryKey::WinV) {
+                if clipmark.settings().win_v && clipmark.is_taken(clipmark::app::ClipKey::WinV) {
                     clipmark.shortcuts_changed();
                 }
             }

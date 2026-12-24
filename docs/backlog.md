@@ -11,7 +11,11 @@ Tilemark ([modules/tilemark.md](modules/tilemark.md)) does the layouts. Left out
 
 ## Text actions (Mac and Windows)
 
-Select text in any app, press a shortcut and pick an action: change case, remove line breaks, tidy JSON, convert a timestamp, add up numbers, strip tracking from links. Start with about ten fixed actions; the person's own later. Can reuse Clipmark's copy and paste and Typemark's search panel.
+Windows has the first version, in Clipmark ([Text actions](../windows/tools/clipmark/README.md#text-actions)): ten fixed actions. Still open:
+
+- **The Mac app** (see [platforms.md](platforms.md#still-to-do)).
+- **Actions of the person's own**, such as a find and replace.
+- **On clips already in the history**, from its popup.
 
 ## File shelf (Mac and Windows)
 

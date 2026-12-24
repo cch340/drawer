@@ -50,6 +50,13 @@ pub enum ClipEvent {
     RereadCollection(i64),
     /// Delete a collection and its rows (right-click on its chip).
     DeleteCollection(i64),
+    /// Text actions: look whether what it waits for has happened.
+    ActionStep,
+    /// The text actions panel was answered: a result to put in place of the selection
+    /// (`replace`) or to copy, or nothing. `refocus` gives the focus back to the app.
+    ActionDone { text: Option<String>, replace: bool, refocus: bool },
+    /// Put back what was on the clipboard before a result was pasted.
+    RestoreClipboard,
 }
 
 impl From<HostSignal> for ClipEvent {

@@ -404,6 +404,33 @@ pub fn dib_to_rgba(bytes: &[u8]) -> Option<RgbaImage> {
     Some(image)
 }
 
+/// What to put back on the clipboard after using it for something else: what `saved` held (`image` is its picture).
+/// Nothing when an app marked it private: a password manager clears what it copied after a
+/// while, but only if the clipboard hasn't changed since, so a password put back would stay,
+/// and without its mark other clipboard histories would keep it.
+pub fn to_put_back<'a>(saved: &'a Snapshot, image: Option<&'a image::RgbaImage>) -> Vec<Data<'a>> {
+    let mut items = Vec::new();
+    if saved.private {
+        return items;
+    }
+    if let Some(text) = &saved.text {
+        items.push(Data::Text(text));
+    }
+    if let Some(html) = &saved.html {
+        items.push(Data::Named(HTML_FORMAT, html));
+    }
+    if let Some(rtf) = &saved.rtf {
+        items.push(Data::Named(RTF_FORMAT, rtf));
+    }
+    if !saved.files.is_empty() {
+        items.push(Data::Files(&saved.files));
+    }
+    if let Some(image) = image {
+        items.push(Data::Image(image, 1.0));
+    }
+    items
+}
+
 /// The file name of the app that last put something on the clipboard (for example
 /// `chrome.exe`), when Windows can say.
 pub fn owner_app() -> Option<String> {
@@ -414,6 +441,16 @@ pub fn owner_app() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_private_copy_is_not_put_back() {
+        let ordinary = Snapshot { text: Some("hello".into()), ..Default::default() };
+        assert!(matches!(to_put_back(&ordinary, None).as_slice(), [Data::Text("hello")]), "an ordinary copy is put back");
+        // `read` sets `private` for each mark (tested there) and reads nothing then;
+        // even with text, a private copy gives nothing to put back.
+        let private = Snapshot { private: true, text: Some("hunter2".into()), ..Default::default() };
+        assert!(to_put_back(&private, None).is_empty());
+    }
 
     fn sample() -> RgbaImage {
         RgbaImage::from_fn(5, 3, |x, y| image::Rgba([(x * 50) as u8, (y * 100) as u8, 7, if x == 0 { 128 } else { 255 }]))
