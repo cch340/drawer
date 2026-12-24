@@ -56,6 +56,7 @@ Select text in any app and press **Ctrl+Alt+T**. A panel lists what can be done 
 
 | Action | Does |
 |---|---|
+| Search my clips | Opens the history with the clips that have the text, collections' rows too. Enter there pastes the clip in place of the selection. With several lines selected, it looks for the first |
 | UPPERCASE, lowercase, Title Case | Title Case leaves words in capitals (NASA) as they are, unless all of the text is |
 | Remove line breaks | Joins lines, as text copied from a PDF needs. A blank line still separates paragraphs; Chinese and Japanese lines join without a space |
 | Trim extra spaces | Several spaces become one, and several blank lines become one. Tabs stay |
@@ -69,13 +70,16 @@ Select text in any app and press **Ctrl+Alt+T**. A panel lists what can be done 
 |---|---|
 | Type | Find an action (`total`, `pretty` and `utm` find theirs too) |
 | Up, Down | Choose one |
-| Enter | Replace the selection with the result. A total is copied instead |
+| Enter | Replace the selection with the result. A total is copied instead, and Search my clips opens the history |
 | Ctrl+Enter | Copy the result, which joins the history. Use it for text that can't be changed, such as a web page's |
 | Esc | Close |
 
+**An action can have its own shortcut**, which runs it straight away, without the panel: Settings › Clipmark › Shortcuts for single actions. None has one at first, because each takes its keys from every other app. A toast says what happened when it doesn't show in the text: the total that was copied, that there was nothing to do, or that the result was copied because a web page can't be changed.
+
 - **It copies the selection to read it** (Windows has no other way that works in every app), then puts back what was on the clipboard at once. Neither joins Clipmark's history. A few formats only one app understands aren't put back, and a copy marked private (from a password manager) is cleared instead.
-- **With nothing selected, or in a terminal,** it works on the text already on the clipboard, and results are only copied. In a terminal Ctrl+C can stop the running program, so it's never pressed there: copy the text first.
+- **With nothing selected, or in a terminal,** it works on the text already on the clipboard, and results are only copied. In a terminal Ctrl+C can stop the running program, so it's never pressed there: copy the text first. Search my clips' own shortcut opens the whole history then, rather than looking for what's on the clipboard.
 - **It stays out of** password fields and the apps Clipmark leaves alone.
+- The search box takes selected text as it is: `type:image` in it isn't a filter, until you change the search. The text is selected there, so typing replaces it.
 - A result is plain text: replacing bold text loses the bold.
 
 Switch it off in Settings › Clipmark.
@@ -86,7 +90,7 @@ Switch it off in Settings › Clipmark.
 
 **Settings** (Drawer's Settings window):
 
-- **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing (on by default), fuzzy search (off by default), Text actions (on by default), clips to keep (100 to 5000), Clear History, and the apps whose copies are never kept.
+- **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing (on by default), fuzzy search (off by default), Text actions (on by default) and each one's own shortcut, clips to keep (100 to 5000), Clear History, and the apps whose copies are never kept.
 - **Shortcuts:** the history's shortcut (Ctrl+Alt+V by default; click it and press new keys), Text actions' (Ctrl+Alt+T), and **Win+V opens it too**. Win+V is Windows' own clipboard-history shortcut, so turning this on tells File Explorer to leave Win+V alone; that takes effect when Explorer restarts (Settings has a button) or you sign in again. Details in [windows/README.md](../../README.md#shortcuts).
 - **General:** switch Clipmark off. Off, it doesn't watch the clipboard and has no shortcut or menu items; the history is kept.
 
@@ -101,15 +105,15 @@ Switch it off in Settings › Clipmark.
 ## Files
 
 - History: `%LOCALAPPDATA%\Clipmark\history.db` (SQLite; local to this PC because it can hold large images). **Encrypted** for your Windows account (DPAPI): the text, the app it came from, images and formatting can only be read by you, signed in on this PC. A copy of the file on its own shows nothing that was copied; readable are only when clips were made, image sizes, use counts and pins. Deleted clips are overwritten. A history from Clipmark's first version (plain text) is encrypted the first time Drawer opens it, and the file is rewritten so no plain text is left.
-- Settings: `%APPDATA%\Clipmark\settings.json`, written by Drawer's Settings window. Fields: `rowsAs` (`image`, `text` or `both`), `shortcut` (`vk` virtual-key code and `mods`: 1 Alt, 2 Ctrl, 4 Shift, 8 Win; `null` for none), `winV`, `maxClips`, `maxImageMb`, `paused`, `hideFromCapture`, `ignoredApps`, `fuzzySearch`, `textActions`, `actionsShortcut`.
+- Settings: `%APPDATA%\Clipmark\settings.json`, written by Drawer's Settings window. Fields: `rowsAs` (`image`, `text` or `both`), `shortcut` (`vk` virtual-key code and `mods`: 1 Alt, 2 Ctrl, 4 Shift, 8 Win; `null` for none), `winV`, `maxClips`, `maxImageMb`, `paused`, `hideFromCapture`, `ignoredApps`, `fuzzySearch`, `textActions`, `actionsShortcut`, `actionShortcuts` (by action: `search`, `upper`, `tidyJson`, …; one this version doesn't know is left out).
 - Start at sign-in is Drawer's (a `Drawer` value under `HKCU\...\Run`).
 
 ## Debug flags
 
 The harness never watches or changes the clipboard, and never touches the real history or settings.
 
-- `Drawer.exe --debug-popup [--query text] [--filter images|collection] [--edit] [--grab-to file.png] [--show-in-captures] [--quit-after S]` (`--edit`: editing the selected clip) opens the popup over a sample history at 120,120 and prints `WINDOW x,y,w,h "Clipmark" SHOWN_MS n HWND h`. `--grab-to` saves an image of the popup (only Clipmark's own window can be grabbed). The sample settings hide the popup from captures, so add `--show-in-captures`, or the image is black.
-- `Drawer.exe --debug-actions [--text "a\nb"] [--from-clipboard] [--query json]` opens the Text actions panel over sample text or yours (`--from-clipboard`: as if nothing was selected; the real clipboard isn't read), with the popup's other flags. It prints `PICKED replace: …`, `PICKED copy: …` or `PICKED nothing`, and types and copies nothing.
+- `Drawer.exe --debug-popup [--query text] [--filter images|collection] [--edit] [--grab-to file.png] [--show-in-captures] [--quit-after S]` (`--edit`: editing the selected clip) (`--from-selection`: the search as Search my clips fills it in) opens the popup over a sample history at 120,120 and prints `WINDOW x,y,w,h "Clipmark" SHOWN_MS n HWND h`. `--grab-to` saves an image of the popup (only Clipmark's own window can be grabbed). The sample settings hide the popup from captures, so add `--show-in-captures`, or the image is black.
+- `Drawer.exe --debug-actions [--text "a\nb"] [--from-clipboard] [--query json]` opens the Text actions panel over sample text or yours (`--from-clipboard`: as if nothing was selected; the real clipboard isn't read), with the popup's other flags. It prints `PICKED Replace(…)`, `PICKED Copy(…)`, `PICKED Search(…)` or `PICKED Nothing`, and types and copies nothing.
 - `Drawer.exe --debug-read` reads the clipboard as it is, without changing it, and prints what Clipmark would do with it (no content is printed).
 - `Drawer.exe --debug-settings 3` shows the Clipmark page of Settings (see [windows/README.md](../../README.md#debug-flags)).
 
@@ -161,4 +165,6 @@ Not yet checked by hand, because it needs a person at the keyboard. Run `windows
 - [ ] Text actions: hold Ctrl+Alt+T for two seconds over selected text: nothing is typed over it, and the panel opens when you let go.
 - [ ] Text actions: in Windows Terminal and VS Code's terminal, with a program running and nothing selected, Ctrl+Alt+T doesn't stop it. In a password box it says it stays out.
 - [ ] Text actions: select a column of amounts in Excel and choose Add up numbers: the total matches Excel's, and it's on the clipboard.
+- [ ] Search my clips, from the panel and by a shortcut of its own: select a word you copied before in Notepad, Word and a browser text box. The history opens with it, Enter pastes the clip in place of the word, and the history doesn't have the word. The shortcut again closes the history. With nothing selected, and in a terminal, the whole history opens.
+- [ ] Give UPPERCASE a shortcut: it changes a selection in Notepad, Word, a browser text box and VS Code at once, and Ctrl+Z undoes it. On a web page's text a toast says the result was copied, and Ctrl+V has it. Add up numbers' shows the total in a toast.
 - [ ] Paste in order: Ctrl+Enter on row 1, then in a chat press Ctrl+V and Enter repeatedly: each Ctrl+V pastes the next row, the panel counts along, Esc stops. Alt+Up and Alt+Down change the order first.

@@ -159,12 +159,19 @@ pub struct WindowsSettings {
     pub screenmark: Option<screenmark::settings::Settings>,
 }
 
-/// Clipmark's Text actions: whether they're on, and their shortcut (none: removed).
+/// Clipmark's Text actions: whether they're on, their shortcut (none: removed), and those of
+/// single actions (missing from files made before there were any: left as they are).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TextActions {
     pub on: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shortcut: Option<Shortcut>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "some_known_actions")]
+    pub single: Option<BTreeMap<clipmark::actions::Action, Shortcut>>,
+}
+
+fn some_known_actions<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<BTreeMap<clipmark::actions::Action, Shortcut>>, D::Error> {
+    clipmark::settings::known_actions(from).map(Some)
 }
 
 /// Drawer's own shortcut, which opens its panel (none: removed).
@@ -552,7 +559,7 @@ pub fn settings(tools: &Tools) -> FileSettings {
             cropmark_shortcuts: Command::ALL.into_iter().filter_map(|c| crop.shortcut(c).map(|s| (c, s))).collect(),
             clipmark_shortcut: clip.shortcut,
             win_v: clip.win_v,
-            text_actions: Some(TextActions { on: clip.text_actions, shortcut: clip.actions_shortcut }),
+            text_actions: Some(TextActions { on: clip.text_actions, shortcut: clip.actions_shortcut, single: Some(clip.action_shortcuts.clone()) }),
             open_drawer: Some(OpenDrawer { shortcut: tools.settings.open_shortcut }),
             typemark_pause: typ.pause_shortcut,
             typemark_search: typ.search_shortcut,
@@ -852,6 +859,7 @@ fn apply_settings(s: &FileSettings, tools: &mut Tools) {
         if let Some(actions) = &w.text_actions {
             set(&mut clip.text_actions, Some(actions.on));
             set(&mut clip.actions_shortcut, Some(actions.shortcut));
+            set(&mut clip.action_shortcuts, actions.single.clone());
         }
         set(&mut clip.ignored_apps, Some(w.ignored_apps.clone()));
         set(&mut tools.settings.open_shortcut, w.open_drawer.as_ref().map(|o| o.shortcut));
@@ -1094,6 +1102,8 @@ mod tests {
         other.clipmark.settings_mut().max_clips = 100;
         other.clipmark.settings_mut().text_actions = false;
         other.clipmark.settings_mut().actions_shortcut = None;
+        let single = BTreeMap::from([(clipmark::actions::Action::Search, clipmark::settings::DEFAULT_ACTIONS_SHORTCUT)]);
+        other.clipmark.settings_mut().action_shortcuts = single.clone();
         other.settings.accent = AccentChoice::Windows;
         other.settings.typemark = false;
         other.settings.open_shortcut = None;
@@ -1127,7 +1137,14 @@ mod tests {
 
         assert!(!here.clipmark.settings().text_actions && here.clipmark.settings().actions_shortcut.is_none());
 
+        assert_eq!(here.clipmark.settings().action_shortcuts, single);
         assert_eq!(here.settings.open_shortcut, None);
+
+        // From before single actions had shortcuts: they stay. One this version doesn't know is left out.
+        let before: TextActions = serde_json::from_str(r#"{"on":true}"#).unwrap();
+        assert_eq!(before.single, None);
+        let newer: TextActions = serde_json::from_str(r#"{"on":true,"single":{"search":{"vk":84,"mods":3},"translate":{"vk":85,"mods":3}}}"#).unwrap();
+        assert_eq!(newer.single, Some(single));
 
         // A file from before Text actions and the panel leaves them, and their shortcuts, as they are.
         let mut older = file.clone();

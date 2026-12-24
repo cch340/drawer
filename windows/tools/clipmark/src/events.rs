@@ -54,11 +54,21 @@ pub enum ClipEvent {
     ActionStep,
     /// Text actions were chosen in Drawer's panel: as if their shortcut was pressed.
     StartActions,
-    /// The text actions panel was answered: a result to put in place of the selection
-    /// (`replace`) or to copy, or nothing. `refocus` gives the focus back to the app.
-    ActionDone { text: Option<String>, replace: bool, refocus: bool },
+    /// The text actions panel was answered. `refocus` gives the focus back to the app.
+    ActionDone { answer: Answer, refocus: bool },
     /// Put back what was on the clipboard before a result was pasted.
     RestoreClipboard,
+}
+
+/// What the text actions panel was closed with.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Answer {
+    Nothing,
+    /// Put this in place of the selection.
+    Replace(String),
+    Copy(String),
+    /// Open the history with the clips that have this.
+    Search(String),
 }
 
 impl From<HostSignal> for ClipEvent {

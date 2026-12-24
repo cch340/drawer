@@ -5,6 +5,7 @@
 //!   the popup over a
 //!   sample history (in memory), at 120,120. Prints `WINDOW x,y,w,h "Clipmark" … HWND n`;
 //!   with `--grab-to`, saves an image of the popup (and only the popup) and prints `GRABBED`.
+//!   `--from-selection`: the search as Search my clips fills it in.
 //! - `--debug-actions [--text "some text"] [--from-clipboard] [--query json]`: the Text actions panel over
 //!   sample text (or `--text`, where `\n` is a new line), with the popup's other flags. Prints
 //!   `PICKED …` when answered; types and copies nothing. `--from-clipboard`: as if nothing was

@@ -140,6 +140,11 @@ enum Item {
 
 pub struct Popup {
     query: String,
+    /// Text searched for as it is while the search box still has it: selected text may look like
+    /// a filter (`type:image`).
+    literal: Option<String>,
+    /// Select what's in the search box, so that typing replaces it.
+    select_query: bool,
     filter: Filter,
     /// Indices into `Shared::clips` that match the search, best first.
     matches: Vec<usize>,
@@ -182,6 +187,8 @@ impl Popup {
     pub fn new() -> Popup {
         Popup {
             query: String::new(),
+            literal: None,
+            select_query: false,
             filter: Filter::All,
             matches: Vec::new(),
             matched: None,
@@ -205,6 +212,8 @@ impl Popup {
     /// Back to an empty search, all clips, the first one selected (each time it's shown).
     pub fn reset(&mut self) {
         self.query.clear();
+        self.literal = None;
+        self.select_query = false;
         self.filter = Filter::All;
         self.matched = None;
         self.selected = 0;
@@ -240,6 +249,23 @@ impl Popup {
     /// Starts with this search (the harness).
     pub fn set_query(&mut self, query: &str) {
         self.query = query.to_string();
+    }
+
+    /// Searches for text selected in another app, none of it taken as a filter.
+    pub fn search_for(&mut self, text: &str) {
+        self.query = text.to_string();
+        self.literal = Some(text.to_string());
+        self.select_query = true;
+    }
+
+    /// The search, from the box and the filter.
+    fn parsed(&self, fuzzy: bool) -> Query {
+        let mut query = Query::parse(&self.search_text());
+        if self.literal.as_deref() == Some(&self.query) {
+            query = Query::parse(self.filter.term());
+            query.words.extend(self.query.split_whitespace().map(str::to_lowercase));
+        }
+        Query { fuzzy, ..query }
     }
 
     /// Opens editing the selected clip (the harness).
@@ -287,13 +313,12 @@ impl Popup {
     }
 
     fn rematch(&mut self, clips: &[Clip], revision: u64, fuzzy: bool) {
-        let text = self.search_text();
-        let key = format!("{:?}|{fuzzy}|{text}", self.filter);
+        let query = self.parsed(fuzzy);
+        let key = format!("{:?}|{query:?}|{}", self.filter, self.query.trim());
         if self.matched.as_ref().is_some_and(|(q, r)| *q == key && *r == revision) {
             return;
         }
         let query_changed = self.matched.as_ref().is_none_or(|(q, _)| *q != key);
-        let query = Query { fuzzy, ..Query::parse(&text) };
         let found = search(clips, &query);
         // A collection lists its rows in order. The history doesn't list collection rows, but
         // words searched in All find them too, ranked with the history's matches by how well
@@ -632,6 +657,13 @@ impl Popup {
             let response = ui.add(edit);
             if !editing && !response.has_focus() {
                 response.request_focus();
+            }
+            if std::mem::take(&mut self.select_query)
+                && let Some(mut state) = egui::text_edit::TextEditState::load(ui.ctx(), response.id)
+            {
+                let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(self.query.chars().count()));
+                state.cursor.set_char_range(Some(all));
+                state.store(ui.ctx(), response.id);
             }
         });
     }
@@ -1218,6 +1250,41 @@ mod tests {
         assert_eq!(items.last().map(|(_, y, h)| y + h), Some(4.0 * HEADER_H + 4.0 * ROW_H));
         p.query = "o".into();
         assert!(p.lay_out(&clips, today).iter().all(|(i, _, _)| matches!(i, Item::Row(_))), "a search lists by match, ungrouped");
+    }
+
+    #[test]
+    fn selected_text_is_searched_for_as_it_is() {
+        let mut clips = with_collection();
+        clips.push(clip(3, "a type:image filter", false));
+        let mut p = Popup::new();
+        p.search_for("type:image");
+        p.rematch(&clips, 1, false);
+        assert_eq!(ids(&p, &clips), [3], "text, not a filter");
+        p.set_filter(Filter::Pinned);
+        p.rematch(&clips, 1, false);
+        assert!(p.matches.is_empty(), "the chips still filter");
+        p.set_filter(Filter::All);
+        p.search_for("Invoice 1042");
+        p.rematch(&clips, 1, false);
+        assert_eq!(ids(&p, &clips), [1, 10], "collections too");
+        p.query = "type:image ".into();
+        p.rematch(&clips, 1, false);
+        assert!(ids(&p, &clips).is_empty(), "typed, it's a filter again: no picture in the history itself");
+        p.reset();
+        p.rematch(&clips, 1, false);
+        assert_eq!(ids(&p, &clips), [1, 2, 3], "nothing is left of it the next time");
+    }
+
+    #[test]
+    fn typing_replaces_a_search_made_from_a_selection() {
+        let ctx = egui::Context::default();
+        let mut p = Popup::new();
+        p.search_for("invoice");
+        for events in [vec![], vec![], vec![egui::Event::Text("x".into())]] {
+            let input = egui::RawInput { events, ..Default::default() };
+            ctx.run_ui(input, |ui| p.search_box(ui, palette(ui), 1)).textures_delta.clear();
+        }
+        assert_eq!(p.query, "x");
     }
 
     #[test]

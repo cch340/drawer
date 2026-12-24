@@ -161,6 +161,8 @@ pub struct Drawer {
     pub(crate) open_panel_at_start: bool,
     /// Harness: open this panel at start, at this position.
     pub(crate) launcher_at_start: Option<(Launcher, (i32, i32))>,
+    /// Harness: list the text actions on the Clipmark page (`--actions`).
+    pub(crate) show_actions_at_start: bool,
     started: bool,
     /// False for the harness: no tray, message window, saved settings or shortcuts.
     live: bool,
@@ -232,6 +234,7 @@ impl Drawer {
             launcher: None,
             open_panel_at_start: false,
             launcher_at_start: None,
+            show_actions_at_start: false,
             started: false,
             live,
             menu_dirty: false,
@@ -288,6 +291,11 @@ impl Drawer {
         }
         if let Some((page, (x, y))) = self.open_at_start.take() {
             self.open_settings(page, Some((x, y)), el);
+            if self.show_actions_at_start
+                && let Some(win) = self.settings_window.and_then(|id| self.host.content_mut::<SettingsWindow>(id))
+            {
+                win.show_actions = true;
+            }
             if let Some(start) = self.transfer_at_start.take()
                 && let Some(id) = self.settings_window
             {
@@ -725,11 +733,15 @@ impl Drawer {
         }
     }
 
-    /// What Screenmark has to say shows as a toast.
+    /// What Screenmark and Text actions have to say shows as a toast.
     fn show_messages(&mut self) {
         use cropmark::ui::toast::{ToastContent, glyphs};
         for m in self.tools.screenmark.take_messages() {
             self.tools.cropmark.toast(ToastContent::new(m.title, glyphs::WARNING).detail(m.detail).duration(Duration::from_secs(5)));
+        }
+        for m in self.tools.clipmark.take_messages() {
+            let glyph = if m.copied { glyphs::COPY } else { glyphs::INFO };
+            self.tools.cropmark.toast(ToastContent::new(m.title, glyph).detail(m.detail).duration(Duration::from_secs(3)));
         }
     }
 
