@@ -5,7 +5,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
+use windows::Win32::UI::WindowsAndMessaging::{GetWindowDisplayAffinity, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
 
 static SHOW_IN_CAPTURES: AtomicBool = AtomicBool::new(false);
 
@@ -15,6 +15,12 @@ pub fn set_show_in_captures(on: bool) {
 
 pub fn exclude_from_capture(hwnd: HWND) {
     set_excluded(hwnd, true);
+}
+
+/// Whether captures leave the window out. One Windows can't tell about counts as left out.
+pub fn is_excluded(hwnd: HWND) -> bool {
+    let mut affinity = WDA_NONE.0;
+    unsafe { GetWindowDisplayAffinity(hwnd, &mut affinity) }.is_err() || affinity != WDA_NONE.0
 }
 
 /// Hides the window from captures (`true`), or lets them see it again (`false`).

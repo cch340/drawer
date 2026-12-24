@@ -12,7 +12,7 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 
 ## Still to do
 
-- **Windows: click Settings or the Snippets window to capture it.** They're in captures, but `windows_list::visible_windows` leaves out every window of Drawer's, so a click on one while selecting takes the window behind it (dragging over it works). The Mac lets you click them (`CaptureVisibility`).
+Nothing that is known. Not checked yet: the Logi Options+ plugin on Windows.
 
 Ideas for new tools are in [backlog.md](backlog.md).
 
@@ -51,7 +51,7 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | Copy Text | Yes | Yes | Mac: detects the language. Windows: English and Simplified Chinese |
 | Reading codes | QR and barcodes | QR only | Each system's own reader |
 | Split Rows, into a collection or the history | Yes | Yes | Same |
-| Capture or record Drawer's own Settings, Snippets window and panels | Yes | Yes | Same: Cropmark's editor, pins and toasts and Screenmark's windows are left out. The clipboard history follows its setting. Clicking one to take just that window works on the Mac only: still to do on Windows |
+| Capture or record Drawer's own Settings, Snippets window and panels | Yes | Yes | Same: Cropmark's editor, pins and toasts and Screenmark's windows are left out. The clipboard history follows its setting. Click one to take just that window |
 | Pins and toasts hidden from other apps' screen captures | No | Yes | Cropmark's own captures leave them out on both |
 
 ### Clipmark (clipboard history)
@@ -103,6 +103,7 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
+| 2026-12-24 | Windows | While choosing what to capture or record, a click on Settings, the Snippets window or one of Drawer's panels takes that window. It used to take the window behind it | Mac had it first |
 | 2026-12-24 | Mac | ⌃⇧D, **Open Drawer** in the menu, or opening Drawer again shows a panel with every feature and one entry for Settings: search it, or pick a tool from the row at the bottom. What was used last comes first | Windows had it first |
 | 2026-12-24 | Mac | Clipmark: Text actions. Select text in any app, press ⌃⌥A and change its case, remove line breaks, tidy JSON, convert a timestamp, remove link tracking, add up numbers, search the clips for it and more. Each can have a shortcut of its own. Has its own switch | Windows had it first |
 | 2026-12-24 | Mac | Typemark: a snippet doesn't need an abbreviation. One without is kept in the Snippets window; every snippet has a Copy button. Imports bring them in | Windows had it first |
@@ -110,7 +111,7 @@ Newest first. One line per feature or fix: what changed for the person using it,
 | 2026-12-24 | Mac | Split Rows and Copy Text: macOS sometimes read whole columns of a table upside down ("2026/12/21" as "Z1/Z1/920Z"). Those lines are noticed and read again. Rows under 40 px high were read already | Windows: not needed as far as is known. It uses another engine, and this wasn't seen there |
 | 2026-12-24 | Mac | OCR: in a `0x` word, l and I are read as 1, g and q as 9, s as 5, z as 2, as O already was as 0 | Windows had it first |
 | 2026-12-24 | Mac | Screenmark: a screen that changes just after Pause can't get one frame of the change into the recording | Windows had it first |
-| 2026-12-24 | Mac | Screenshots and recordings show Drawer's Settings, Snippets window and panels. They used to vanish from the picture as soon as a capture started. Clicks in them get rings and zooms in a recording | Windows showed them already. Clicking one to take just that window: still to do there |
+| 2026-12-24 | Mac | Screenshots and recordings show Drawer's Settings, Snippets window and panels. They used to vanish from the picture as soon as a capture started. Clicks in them get rings and zooms in a recording | Windows showed them already. Clicking one to take just that window came there the same day |
 | 2026-12-24 | Mac | Settings is wider, so every tab shows. Shortcuts and About were in a » menu, and while it was open no shortcut worked, so Settings couldn't be captured | Windows: not needed (its pages are in a sidebar) |
 | 2026-12-24 | Mac | Settings: Clipmark and Shortcuts scroll instead of growing taller than the screen | Windows: not needed (its pages scroll) |
 | 2026-12-24 | Windows | Text actions: Search my clips opens the clipboard history with the clips that have the selected text. Any action can have a shortcut of its own (Settings › Shortcuts), which runs it without the list | Done on the Mac (above) |
