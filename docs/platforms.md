@@ -108,7 +108,7 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
-| 2026-12-24 | Windows | Text actions: Search my clips opens the clipboard history with the clips that have the selected text. Any action can have a shortcut of its own (Settings › Clipmark), which runs it without the list | Mac: still to do, with Text actions |
+| 2026-12-24 | Windows | Text actions: Search my clips opens the clipboard history with the clips that have the selected text. Any action can have a shortcut of its own (Settings › Shortcuts), which runs it without the list | Mac: still to do, with Text actions |
 | 2026-12-24 | Windows | Ctrl+Shift+D, or opening Drawer again, shows a panel with every feature and Settings page: search it, or pick a tool from the row at the bottom. What was used last comes first | Mac: still to do |
 | 2026-12-24 | Windows | Clipmark: Text actions. Select text in any app, press Ctrl+Alt+T and change its case, remove line breaks, tidy JSON, convert a timestamp, remove link tracking, add up numbers and more. Has its own switch | Mac: still to do |
 | 2026-12-23 | Windows | Typemark: a snippet doesn't need an abbreviation. One without is kept in the Snippets window, with a Copy button (every snippet has one), and the search finds it. Imports bring them in | Mac: still to do |

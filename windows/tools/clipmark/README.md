@@ -74,7 +74,7 @@ Select text in any app and press **Ctrl+Alt+T**. A panel lists what can be done 
 | Ctrl+Enter | Copy the result, which joins the history. Use it for text that can't be changed, such as a web page's |
 | Esc | Close |
 
-**An action can have its own shortcut**, which runs it straight away, without the panel: Settings › Clipmark › Shortcuts for single actions. None has one at first, because each takes its keys from every other app. A toast says what happened when it doesn't show in the text: the total that was copied, that there was nothing to do, or that the result was copied because a web page can't be changed.
+**An action can have its own shortcut**, which runs it straight away, without the panel: Settings › Shortcuts › Shortcuts for single text actions. None has one at first, because each takes its keys from every other app. A toast says what happened when it doesn't show in the text: the total that was copied, that there was nothing to do, or that the result was copied because a web page can't be changed.
 
 - **It copies the selection to read it** (Windows has no other way that works in every app), then puts back what was on the clipboard at once. Neither joins Clipmark's history. A few formats only one app understands aren't put back, and a copy marked private (from a password manager) is cleared instead.
 - **With nothing selected, or in a terminal,** it works on the text already on the clipboard, and results are only copied. In a terminal Ctrl+C can stop the running program, so it's never pressed there: copy the text first. Search my clips' own shortcut opens the whole history then, rather than looking for what's on the clipboard.
@@ -90,8 +90,8 @@ Switch it off in Settings › Clipmark.
 
 **Settings** (Drawer's Settings window):
 
-- **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing (on by default), fuzzy search (off by default), Text actions (on by default) and each one's own shortcut, clips to keep (100 to 5000), Clear History, and the apps whose copies are never kept.
-- **Shortcuts:** the history's shortcut (Ctrl+Alt+V by default; click it and press new keys), Text actions' (Ctrl+Alt+T), and **Win+V opens it too**. Win+V is Windows' own clipboard-history shortcut, so turning this on tells File Explorer to leave Win+V alone; that takes effect when Explorer restarts (Settings has a button) or you sign in again. Details in [windows/README.md](../../README.md#shortcuts).
+- **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing (on by default), fuzzy search (off by default), Text actions (on by default), clips to keep (100 to 5000), Clear History, and the apps whose copies are never kept.
+- **Shortcuts:** the history's shortcut (Ctrl+Alt+V by default; click it and press new keys), Text actions' (Ctrl+Alt+T), one for each text action (none at first; Restore defaults removes them), and **Win+V opens it too**. Win+V is Windows' own clipboard-history shortcut, so turning this on tells File Explorer to leave Win+V alone; that takes effect when Explorer restarts (Settings has a button) or you sign in again. Details in [windows/README.md](../../README.md#shortcuts).
 - **General:** switch Clipmark off. Off, it doesn't watch the clipboard and has no shortcut or menu items; the history is kept.
 
 ## What it keeps, and what it doesn't

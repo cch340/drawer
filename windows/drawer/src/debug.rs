@@ -13,7 +13,8 @@
 //!   `--lose-gpu-after S` destroys the shared graphics device then, as a driver reset would.
 //!   Prints `GPU generation N` as Settings' device changes: 0 means it shares the device the
 //!   tools made, and a new number after a loss means it recovered.
-//!   With `3 --actions`, the Clipmark page lists every text action and its shortcut.
+//!   With `6 --actions`, the Shortcuts page lists every text action and its shortcut. `--scroll
+//!   400` starts that far down the page.
 //! - `--debug-launcher [--query rec] [--tool cropmark] [--recording running|paused]`: the panel that
 //!   opens Drawer, over the same sample tools, with `--debug-settings`' other flags. Choosing
 //!   something only prints `CHOSE capture-area`.
@@ -88,6 +89,7 @@ fn settings(args: &[String]) -> i32 {
     let at = (area.left + 40, area.top + 40);
     drawer.open_at_start = page.map(|page| (page, at));
     drawer.show_actions_at_start = args.iter().any(|a| a == "--actions");
+    drawer.scroll_at_start = value(args, "--scroll").and_then(|s| s.parse::<f32>().ok());
     drawer.launcher_at_start = panel.map(|panel| (panel, at));
     drawer.report_window = true;
     let version = value(args, "--update");
