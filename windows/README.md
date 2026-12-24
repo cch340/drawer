@@ -71,7 +71,7 @@ Drawer.exe --version
 
 **Ctrl+Shift+D**, opening Drawer from Start (or double-clicking `Drawer.exe`), or **Open Drawer** in the tray menu shows a panel with everything Drawer can do:
 
-- Type to search every feature and Settings page. **↑ ↓** and **Enter** choose; so does a click.
+- Type to search every feature and Settings page. **↑ ↓** and **Enter** choose; so does a click. Settings gets one row at most: the page your words are about ("theme" finds Appearance), or **Drawer settings** when they fit several.
 - With nothing typed, the list has the last six things you started from it (suggestions, until there are any).
 - The row at the bottom has the tools that are on. Click one, or press **Tab**, for its features as tiles.
 - **Esc** goes back, then closes. So does the shortcut, or a click anywhere else.

@@ -1,7 +1,8 @@
 //! Opening Drawer: one panel to reach every feature, over whatever app is in front.
 //!
 //! - Just opened, it lists the features used last, so Enter repeats the last one.
-//! - Typing searches every feature and every page of Settings (`found`).
+//! - Typing searches every feature and every page of Settings, with one row at most for
+//!   Settings (`found`).
 //! - The row of tools at the bottom never moves. Clicking one shows its features as tiles in
 //!   place of the list.
 //!
@@ -188,7 +189,7 @@ pub fn entries(tools: &Tools, recording: Option<bool>) -> Vec<Entry> {
         }
     }
     let own = [
-        (Page::General, "General settings", "options preferences sign in login startup tools administrator export import backup"),
+        (Page::General, "Drawer settings", "options preferences general sign in login startup tools administrator export import backup"),
         (Page::Appearance, "Appearance settings", "options preferences theme dark light mode accent color colour"),
         (Page::Shortcuts, "Shortcut settings", "options preferences shortcuts keys keyboard hotkeys"),
         (Page::About, "About and updates", "settings version new"),
@@ -218,6 +219,9 @@ fn starting(all: &[Entry], recent: &[String]) -> Vec<Entry> {
 
 /// The features every typed word is about, best first: words of the name, then of the tool and
 /// the other words, then a part of a word.
+///
+/// Settings gets one row: the page the words are about, or Drawer settings when they're about
+/// several ("settings" is about all of them).
 fn found(all: &[Entry], typed: &str) -> Vec<Entry> {
     let typed = typed.to_lowercase();
     let typed: Vec<&str> = typed.split_whitespace().collect();
@@ -241,6 +245,15 @@ fn found(all: &[Entry], typed: &str) -> Vec<Entry> {
     let mut hits: Vec<(usize, &Entry)> = all.iter().filter_map(|e| Some((score(e)?, e))).collect();
     // Stable: equally good ones stay in the tools' order.
     hits.sort_by_key(|(score, _)| *score);
+    let is_page = |e: &Entry| matches!(e.feature, Feature::Settings(_));
+    if hits.iter().filter(|(_, e)| is_page(e)).count() > 1
+        && let Some(whole) = all.iter().find(|e| e.feature == Feature::Settings(Page::General))
+        && let Some(first) = hits.iter().position(|(_, e)| is_page(e))
+    {
+        hits[first].1 = whole;
+        let mut at = 0..;
+        hits.retain(|(_, e)| at.next() == Some(first) || !is_page(e));
+    }
     hits.into_iter().map(|(_, e)| e.clone()).collect()
 }
 
@@ -622,7 +635,15 @@ mod tests {
         assert_eq!(find("update"), [Feature::Settings(Page::About)]);
         assert_eq!(find("clipmark set"), [Feature::Settings(Page::Clipmark)]);
         assert_eq!(find("shot").len(), Command::ALL.len(), "a part of a word");
-        assert_eq!(find("settings").len(), Page::ALL.len());
+        for typed in ["setting", "settings", "preferences", "drawer", "general", "export"] {
+            assert_eq!(find(typed), [Feature::Settings(Page::General)], "{typed}");
+        }
+        assert_eq!(found(&all, "settings")[0].name, "Drawer settings");
+        assert_eq!(find("shortcut"), [Feature::Settings(Page::Shortcuts)]);
+        for typed in ('a'..='z').map(String::from).chain(["mark".into(), "cl".into(), "se".into()]) {
+            let pages = features(&found(&all, &typed)).iter().filter(|f| matches!(f, Feature::Settings(_))).count();
+            assert!(pages <= 1, "{typed}: {pages} rows for Settings");
+        }
         assert!(find("zzz").is_empty());
         assert_eq!(find("clip")[0], Feature::History, "the tool's features before its settings");
     }
