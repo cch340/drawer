@@ -135,7 +135,7 @@ Each method's cuts are tidied (no row thinner than 8 px, none at the edges), and
 ## Checking changes
 
 - `--debug-editor image.png --scale 1 [--zoom 200] --quit-after 5`, then grab the window by the ID at the end of its `WINDOW` line: `screencapture -x -o -l<ID> out.png`.
-- `--debug-split-checks`: Split Rows' logic (the Windows tests, ported), the real OCR on a drawn table, on small print and on single rows 18 to 39 px high, and the rules for reading a collection again (`RowReread`).
+- `--debug-split-checks`: Split Rows' logic (the Windows tests, ported), the real OCR on a drawn table, on small print and on single rows 18 to 39 px high, and the rules for reading a collection again (`RowReread`). In a virtual machine, such as GitHub's Macs, the small print check doesn't count dots: Vision reads `...` as `..` there.
 - `--debug-split-rows [image.png] [--out folder]`: the cuts, columns and each row's text for any screenshot, without UI.
 - `--debug-split [image.png] [--into]`: the editor open in Split Rows over a sample Clipmark (the sample table when no image is given); `--into` adds to the sample collection and leaves out the first row. Sent rows are printed as `SENT ROW …`.
 - Tool-by-tool mouse behaviour needs a person to try it.
