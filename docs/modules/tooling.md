@@ -96,8 +96,9 @@ swift build
 | `--debug-keys` | Shortcut names, menu keys and macOS clash detection |
 | `--debug-editor img.png [--scale 1] [--zoom 200] [--for-clip] [--width 500]` | The editor. `--for-clip` opens it in clip mode, with Update Clip (which only prints `UPDATED CLIP`). `--width` makes the window too narrow and prints the width it needs and has after widening |
 | `--debug-pin img.png`, `--debug-overlay img.png` | A pin; the selection overlay over an image |
-| `--debug-settings 0-8`, `--debug-toast` | A Settings tab (General: `--transfer export\|import\|windows\|password` opens that sheet); a sample toast |
+| `--debug-settings 0-9`, `--debug-toast` | A Settings tab (Sync, 8: `--sync on` and its other states, in `sync.md`; General: `--transfer export\|import\|windows\|password` opens that sheet); a sample toast |
 | `--debug-transfer-checks` | Export and Import: the file, its password, merging; no UI |
+| `--debug-sync-checks [cases.json]` | Sync: `shared/sync-cases.json`, random changes, two Macs against a pretend Google; no UI. Run it in the repo or in `macos/` |
 | `--debug-clipmark-checks` | Clipmark's checks (store, search, model, clipboard rules), ported from the Windows tests; prints PASS/FAIL per check and a total |
 | `--debug-launcher-checks` | Drawer's panel: what it offers, the search, the arrows and the keys; no UI |
 | `--debug-welcome-checks` | The welcome window: who gets it, its steps, the permissions it asks for; no UI |

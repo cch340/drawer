@@ -12,9 +12,9 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 
 ## Still to do
 
-- **Sync** through Google Drive, built on Windows. The Mac needs all of it, and has to pass `shared/sync-cases.json` ([sync](modules/sync.md)).
+Nothing.
 
-Not checked yet: the Logi Options+ plugin on Windows. The welcome window on a real first install, on either system.
+Not checked yet: signing in to Google on a real Mac, and a real Mac and PC syncing with each other ([sync](modules/sync.md)). The Logi Options+ plugin on Windows. The welcome window on a real first install, on either system.
 
 Ideas for new tools are in [backlog.md](backlog.md).
 
@@ -34,7 +34,7 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | Open at login | Yes | Yes | Same |
 | Shortcuts you can record, with clash warnings | Yes | Yes | Tilemark's are in its own tab on the Mac |
 | Export and import settings, snippets and clips (`.drawer` file) | Yes | Yes | Same file, either way between them. Shortcuts, app lists and the save folder stay on their own system |
-| Sync snippets and settings through Google Drive (Settings › Sync) | No | Yes | Not released yet. No clips. Shortcuts and app lists sync only between PCs |
+| Sync snippets and settings through Google Drive (Settings › Sync) | Yes | Yes | Same, not released yet. No clips. Shortcuts and app lists sync only between PCs, or between Macs |
 | Permissions list in Settings | Yes | Yes | Mac: Screen Recording and Accessibility, each turned on in System Settings (macOS asks for the microphone and camera when Screenmark first uses them). Windows: one, "Work over administrator apps" (Task Manager and other apps run as administrator), which installs Drawer in Program Files as an accessibility app (`uiAccess`) |
 | "Permissions Needed…" in the menu | Yes | No | By design: nothing on Windows stops working without the permission |
 | Updates itself | Yes | Yes | From a release; a copy built from source doesn't. Only updates signed with our key are accepted. Windows: asks for an administrator when Drawer is in Program Files |
@@ -107,7 +107,8 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
-| 2026-12-27 | Windows | Settings › Sync: sign in with Google in the browser, and snippets and settings stay the same on all your devices. A copy is kept before sync changes anything, and can be restored for 30 days | Mac needs it |
+| 2026-12-27 | Mac | Settings › Sync: sign in with Google in the browser, and snippets and settings stay the same on all your devices. A copy is kept before sync changes anything, and can be restored for 30 days | Windows had it first |
+| 2026-12-27 | Windows | Settings › Sync: sign in with Google in the browser, and snippets and settings stay the same on all your devices. A copy is kept before sync changes anything, and can be restored for 30 days | Done on the Mac (above) |
 | 2026-12-27 | Mac | A new install opens a welcome window: set up as new or import from a PC or Mac, choose the tools (all on), the permissions they need, then Open at login and the daily look for updates (instead of the question at the second start). Nothing copied or typed is watched until it's done or closed | Windows had it first |
 | 2026-12-27 | Windows | A new install opens a welcome window: set up as new or import from a PC or Mac, choose the tools (all on), one optional permission, then Open at login and the daily look for updates (instead of the question at the second start). Nothing copied or typed is watched until it's done or closed | Done on the Mac (above) |
 | 2026-12-24 | Windows | While choosing what to capture or record, a click on Settings, the Snippets window or one of Drawer's panels takes that window. It used to take the window behind it | Mac had it first |

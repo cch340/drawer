@@ -20,11 +20,11 @@ enum SyncChecks {
         check(`is` == expected, "\(what): \(`is`), not \(expected)", line: line)
     }
 
-    private static func need(_ ok: Bool, _ what: @autoclosure () -> String) throws {
+    private nonisolated static func need(_ ok: Bool, _ what: @autoclosure () -> String) throws {
         if !ok { throw Failed(description: what()) }
     }
 
-    private static func some<T>(_ value: T?, _ what: String) throws -> T {
+    private nonisolated static func some<T>(_ value: T?, _ what: String) throws -> T {
         guard let value else { throw Failed(description: "no \(what)") }
         return value
     }

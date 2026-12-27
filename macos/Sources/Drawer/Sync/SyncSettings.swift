@@ -52,7 +52,8 @@ enum SyncSettings {
         }
         for (name, value) in mac {
             guard var part = JSONValue.object([name: value]).read(TransferFile.Mac.self) else { continue }
-            (part.screenmark?.saveFolder, part.saveFolder) = (nil, nil)
+            part.saveFolder = nil
+            part.screenmark?.saveFolder = nil
             Transfer.apply(TransferFile.Settings(mac: part))
         }
     }
