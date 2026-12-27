@@ -90,7 +90,7 @@ Left- or right-click the drawer icon. **Open Drawer** is at the top. Each tool t
 - **Cropmark** ▸ its five captures (with their shortcuts), Delayed Capture ▸ (area or full screen after 3 or 10 seconds), Close All Pins
 - **Clipmark** ▸ Show Clipboard History, Pause Clipboard History, Clear Clipboard History (keeps pins)
 - **Typemark** ▸ Edit Snippets…, Pause Snippets
-- **Screenmark** ▸ Record Area…, Record Full Screen… (Stop and Pause while recording), Edit a Recording…, Open Recordings Folder
+- **Screenmark** ▸ Record Area…, Record Full Screen… (Stop and Pause while recording), Edit a Recording…, Compress a Video…, Open Recordings Folder
 - Settings…, Check for Updates… (in a release), About Drawer, Quit Drawer
 
 When a new version was found, **Update to 1.3.0…** is at the top.

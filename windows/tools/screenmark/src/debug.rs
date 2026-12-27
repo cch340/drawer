@@ -23,6 +23,10 @@
 //! - `--debug-export f.mp4 --out out.mp4|out.gif [--from S] [--to S] [--shape square|wide|tall]
 //!   [--background 0-7] [--zoom] [--side 800] [--gif-fps 15]`: what the editor's Save makes, how long
 //!   it takes, and for a GIF how good the guess of its size is. `--sample-track`: makes up a pointer.
+//! - `--debug-compress f.mp4 --out out.mp4 [--goal best|balanced|small|25]` (a number: at most that
+//!   many MB): what Compress a Video makes, next to what it said it would.
+//!   `--debug-screenmark compress --file f.mp4 [--goal …] [--grab-to f.png] [--play]`: its window over a file
+//!   (`--play`: and compress it, to next to it). `--cancel-after S` cancels `--debug-compress`.
 //! - `--debug-screenmark effects --out folder --grab-to f.png`: the same with a ring, a shortcut and
 //!   the camera's bubble (a drawn face), and saves a frame of the recording.
 
@@ -58,6 +62,8 @@ pub enum Show {
     Polish,
     /// The editor, over a file.
     Editor,
+    /// The window that makes a video smaller, over a file.
+    Compress,
 }
 
 fn show_named(name: &str) -> Option<Show> {
@@ -72,6 +78,7 @@ fn show_named(name: &str) -> Option<Show> {
         "flow" => Show::Flow,
         "polish" => Show::Polish,
         "editor" => Show::Editor,
+        "compress" => Show::Compress,
         "effects" => Show::Effects,
         _ => return None,
     })
@@ -107,7 +114,7 @@ pub(crate) fn show(app: &mut App, what: Show, el: &winit::event_loop::ActiveEven
             let window = PixelRect { x: 192, y: 120, w: 384, h: 360 };
             app.open_picker(rect, Picker::new(rect, Arc::new(sample_picture(960, 600)), vec![window]), false, el);
         }
-        Show::Editor => {}
+        Show::Editor | Show::Compress => {}
         Show::Flow | Show::Effects | Show::Polish => {
             let picture = sample_picture(960, 600);
             let rect = PixelRect { x: 120, y: 120, w: 960, h: 600 };
@@ -137,7 +144,7 @@ pub(crate) fn show(app: &mut App, what: Show, el: &winit::event_loop::ActiveEven
         }
         Show::Panel => {
             let path = PathBuf::from(r"C:\Users\me\Videos\Screen Recordings\Recording 2026-12-22 at 14.05.33.mp4");
-            app.open_panel(Finished { path, seconds: 83.4, size: (1280, 720), bytes: 6_400_000, picture: Some(sample_picture(640, 360)), rescued: false, edited: false }, el);
+            app.open_panel(Finished { path, seconds: 83.4, size: (1280, 720), bytes: 6_400_000, picture: Some(sample_picture(640, 360)), rescued: false, edited: false, was: None }, el);
         }
         Show::Stage(_) | Show::Paused => {
             app.choose(area, el);
@@ -160,7 +167,7 @@ pub(crate) fn show(app: &mut App, what: Show, el: &winit::event_loop::ActiveEven
 
 fn windows(args: &[String], name: &str) -> Result<(), String> {
     let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
-    let what = show_named(name).ok_or("--debug-screenmark needs picker, ready, counting, recording, paused, saving, done, flow, effects, polish or editor")?;
+    let what = show_named(name).ok_or("--debug-screenmark needs picker, ready, counting, recording, paused, saving, done, flow, effects, polish, editor or compress")?;
     drawer_win::exclude::set_show_in_captures(args.iter().any(|a| a == "--show-in-captures"));
     let event_loop = winit::event_loop::EventLoop::<RecEvent>::with_user_event().build().map_err(|e| e.to_string())?;
     let dir = std::env::temp_dir().join("screenmark-harness");
@@ -176,6 +183,11 @@ fn windows(args: &[String], name: &str) -> Result<(), String> {
     if what == Show::Editor {
         (app.play_editor, app.gif_editor) = (args.iter().any(|a| a == "--play"), args.iter().any(|a| a == "--gif"));
         app.push(RecEvent::EditFile(Some(PathBuf::from(value("--file").ok_or("--file is needed")?))));
+    }
+    if what == Show::Compress {
+        app.play_editor = args.iter().any(|a| a == "--play");
+        app.compress_goal = value("--goal").map(|g| goal_named(&g)).transpose()?;
+        app.push(RecEvent::CompressFile(Some(PathBuf::from(value("--file").ok_or("--file is needed")?))));
     }
     let seconds = value("--quit-after").and_then(|s| s.parse().ok()).unwrap_or(5.0);
     app.quit_at = Some(std::time::Instant::now() + Duration::from_secs_f32(seconds));
@@ -222,8 +234,9 @@ pub fn run(args: &[String]) -> i32 {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
     let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
-    if let Some(file) = value("--debug-export") {
-        return match export_file(args, Path::new(&file)) {
+    let made = value("--debug-export").map(|f| export_file(args, Path::new(&f))).or_else(|| value("--debug-compress").map(|f| compress_file(args, Path::new(&f))));
+    if let Some(made) = made {
+        return match made {
             Ok(()) => 0,
             Err(e) => {
                 eprintln!("{e}");
@@ -309,6 +322,39 @@ fn export_file(args: &[String], file: &Path) -> Result<(), String> {
     let f = crate::app::describe(&out, false)?;
     println!("EXPORTED {:.2}s {}x{} in {:.1}s", f.seconds, f.size.0, f.size.1, began.elapsed().as_secs_f32());
     Ok(())
+}
+
+fn goal_named(name: &str) -> Result<crate::compress::Goal, String> {
+    use crate::compress::{Goal, MB};
+    Ok(match name {
+        "best" => Goal::Best,
+        "balanced" => Goal::Balanced,
+        "small" => Goal::Small,
+        mb => Goal::Limit(mb.parse::<u64>().map_err(|_| "--goal needs best, balanced, small or a number of MB")? * MB),
+    })
+}
+
+fn compress_file(args: &[String], file: &Path) -> Result<(), String> {
+    let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+    let out = PathBuf::from(value("--out").ok_or("--out is needed")?);
+    if out.exists() {
+        return Err("--out is there already".into());
+    }
+    let source = crate::compress::Source::open(file)?;
+    let plan = crate::compress::plan(&source, goal_named(value("--goal").as_deref().unwrap_or("balanced"))?)?;
+    println!("PLAN {plan:?}: about {:.2} MB of {:.2}", plan.bytes(source.seconds()) as f64 / 1e6, source.bytes as f64 / 1e6);
+    let began = std::time::Instant::now();
+    let progress = Arc::new(crate::export::Progress::default());
+    if let Some(after) = value("--cancel-after").and_then(|s| s.parse().ok()) {
+        let progress = progress.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs_f32(after));
+            progress.cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+    }
+    crate::compress::video(&source, plan, &out, &progress)?;
+    println!("COMPRESSED in {:.1}s", began.elapsed().as_secs_f32());
+    describe(&out)
 }
 
 fn usage() -> i32 {

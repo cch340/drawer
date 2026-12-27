@@ -365,6 +365,7 @@ pub mod glyph {
     pub const BACK: char = '\u{E72B}';
     pub const DOWNLOAD: char = '\u{E896}';
     pub const FULL_SCREEN: char = '\u{E740}';
+    pub const SHRINK: char = '\u{E73F}';
     pub const TEXT_SCAN: char = '\u{E8C1}';
     pub const SCROLL: char = '\u{EC8F}';
     pub const PAGE: char = '\u{E7C3}';

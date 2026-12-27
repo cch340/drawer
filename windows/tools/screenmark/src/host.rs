@@ -34,6 +34,8 @@ pub struct Shared {
     pub timeline: Option<Timeline>,
     /// The shortcuts, for the bar's hints.
     pub stop_keys: Option<String>,
+    /// Videos being made smaller. Quitting ends them, so that no half of one is left behind.
+    pub compressing: Vec<(std::sync::Arc<crate::export::Progress>, std::thread::JoinHandle<()>)>,
 }
 
 impl Shared {

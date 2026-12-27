@@ -202,7 +202,7 @@ cargo run -p drawer --example make_icon     # redraw drawer/assets/drawer.ico an
 - `--debug-welcome welcome|import|tools|permissions|ready [--file f.drawer] [--sync waiting|found|on|syncing]`: a step of the window a new install starts with (`import` needs the file).
 - `--debug-popup`, `--debug-actions`, `--debug-read`: Clipmark's.
 - `--debug-snippets`, `--debug-expand "typed text"`, `--debug-form ;reply`, `--debug-search`: Typemark's (none watches the keyboard or types).
-- `--debug-screenmark …`, `--debug-record-check`, `--debug-export`, `--debug-video`: Screenmark's (they record only a window Drawer draws, but the computer's sound too: delete the files after). `--debug-record` records the real screen: not unattended.
+- `--debug-screenmark …`, `--debug-record-check`, `--debug-export`, `--debug-compress`, `--debug-video`: Screenmark's (they record only a window Drawer draws, but the computer's sound too: delete the files after). `--debug-record` records the real screen: not unattended.
 - Every other flag is Cropmark's (see `windows/README.md`).
 
 Harness rules:

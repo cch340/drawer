@@ -18,6 +18,9 @@ pub fn is_gif(path: &std::path::Path) -> bool {
 }
 
 fn title(f: &Finished) -> &'static str {
+    if f.was.is_some() {
+        return "Video compressed";
+    }
     match (f.rescued, f.edited, is_gif(&f.path)) {
         (true, ..) => "Recording recovered",
         (_, _, true) => "GIF saved",
@@ -46,6 +49,11 @@ pub fn size_text(bytes: u64) -> String {
     }
 }
 
+/// "78% smaller".
+pub fn shrunk_text(was: u64, bytes: u64) -> String {
+    format!("{:.0}% smaller", (1.0 - bytes as f64 / was.max(1) as f64).max(0.0) * 100.0)
+}
+
 impl UiWindow<Screenmark> for Panel {
     fn ui(&mut self, ui: &mut Ui, app: &mut RecCtx) {
         let p = palette(ui);
@@ -64,7 +72,11 @@ impl UiWindow<Screenmark> for Panel {
             let f = &self.finished;
             let name = f.path.file_name().unwrap_or_default().to_string_lossy();
             ui.add(egui::Label::new(RichText::new(name).size(12.0).color(p.text)).truncate()).on_hover_text(f.path.display().to_string());
-            ui.label(RichText::new(format!("{} × {}  ·  {}", f.size.0, f.size.1, size_text(f.bytes))).size(12.0).color(p.text_secondary));
+            let mut about = format!("{} × {}  ·  {}", f.size.0, f.size.1, size_text(f.bytes));
+            if let Some(was) = f.was {
+                about += &format!(", was {}  ·  {}", size_text(was), shrunk_text(was, f.bytes));
+            }
+            ui.label(RichText::new(about).size(12.0).color(p.text_secondary));
             ui.horizontal(|ui| {
                 if accent_button(ui, Some(COPY), "Copy").on_hover_text("Copy the file, to paste into a chat, an email or a folder").clicked() {
                     app.events.push(RecEvent::Copy);
@@ -153,5 +165,6 @@ mod tests {
     #[test]
     fn sizes() {
         assert_eq!([1, 812_000, 3_440_000, 2_500_000_000].map(size_text), ["1 KB", "812 KB", "3.4 MB", "2.50 GB"]);
+        assert_eq!(shrunk_text(25_900_000, 5_600_000), "78% smaller");
     }
 }

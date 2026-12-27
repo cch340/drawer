@@ -301,6 +301,7 @@ private struct WelcomeView: View {
 private struct PageTitle: View {
     let title: String
     let line: String
+    var top: CGFloat = 24
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -309,7 +310,7 @@ private struct PageTitle: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 28)
-        .padding(.top, 12)
+        .padding(.top, top)
     }
 }
 
@@ -336,7 +337,7 @@ private struct StartPage: View {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64)
                     .padding(.leading, 28).padding(.trailing, -14)
                     .accessibilityHidden(true)
-                PageTitle(title: "Welcome to Drawer", line: "Screenshots, clipboard, snippets and recording in one app.")
+                PageTitle(title: "Welcome to Drawer", line: "Screenshots, clipboard, snippets and recording in one app.", top: 12)
             }
             VStack(alignment: .leading, spacing: 10) {
                 choice("Set up as new", "Start with every tool on. It takes a minute.", symbol: "plus", .new)
@@ -389,7 +390,7 @@ private struct SyncPage: View {
         switch sync.view {
         case .found(let device, let synced, let joining):
             PageTitle(title: "Found your other device", line: "\(device) synced \(syncAgo(synced, now: SyncController.now)). This is what happens on this Mac:")
-            Form { SyncJoiningRows(joining: joining) }.formStyle(.grouped)
+            Form { ForEach(joining.rows, id: \.title) { RowLabel(symbol: $0.symbol, title: $0.title, line: $0.detail) } }.formStyle(.grouped)
         case .on(let busy):
             let first = sync.last == 0
             PageTitle(title: !first ? "You're in sync" : busy ? "Syncing…" : "Not in sync yet", line: about(first))
@@ -451,6 +452,7 @@ private struct RowLabel: View {
                 Text(line).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
+        .controlInTheMiddle()
     }
 }
 

@@ -121,7 +121,7 @@ struct SyncSettingsView: View {
 
     private func found(_ device: String, _ synced: UInt64, _ joining: SyncJoining) -> some View {
         Section {
-            SyncJoiningRows(joining: joining)
+            ForEach(joining.rows, id: \.title) { SyncLabel($0.title, $0.detail, symbol: $0.symbol) }
         } header: {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Found your other device")
@@ -170,18 +170,16 @@ struct SyncSettingsView: View {
     }
 }
 
-/// What joining does here.
-struct SyncJoiningRows: View {
-    let joining: SyncJoining
-
-    var body: some View {
-        SyncLabel("Snippets", snippets, symbol: DrawerTool.typemark.symbol)
-        SyncLabel("Settings", "The synced ones replace the ones on this Mac.", symbol: "slider.horizontal.3")
-        SyncLabel("A copy first", "What's on this Mac now is saved, and you can restore it later.", symbol: "clock.arrow.circlepath")
+extension SyncJoining {
+    /// What joining does here, for Settings and the welcome window.
+    var rows: [(title: String, detail: String, symbol: String)] {
+        [("Snippets", snippets, DrawerTool.typemark.symbol),
+         ("Settings", "The synced ones replace the ones on this Mac.", "slider.horizontal.3"),
+         ("A copy first", "What's on this Mac now is saved, and you can restore it later.", "clock.arrow.circlepath")]
     }
 
     private var snippets: String {
-        let j = joining
+        let j = self
         if j.here == 0 { return "\(SyncController.counted(j.synced, "synced snippet")) come\(j.synced == 1 ? "s" : "") to this Mac." }
         let sum = "\(j.synced) synced and \(j.here) here become \(j.after)."
         return switch j.replaced.count {
@@ -193,7 +191,7 @@ struct SyncJoiningRows: View {
 }
 
 /// A line with an icon, a title and a description.
-struct SyncLabel: View {
+private struct SyncLabel: View {
     let title: String
     let detail: String
     let symbol: String
@@ -212,6 +210,16 @@ struct SyncLabel: View {
                 Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
+        .controlInTheMiddle()
+    }
+}
+
+extension View {
+    /// For a form row's label of several lines: its button or switch goes in the middle of the row.
+    /// A form lines those up with the label's first line of text.
+    func controlInTheMiddle() -> some View {
+        // From a line's baseline to the middle of its capitals, at the size of a control's text.
+        alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }
     }
 }
 

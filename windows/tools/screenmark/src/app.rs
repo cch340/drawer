@@ -13,6 +13,7 @@ use crate::bar::{self, Bar};
 use crate::camera::Camera;
 use crate::clock::{self, SECOND, Timeline};
 use crate::events::{Finished, RecEvent};
+use crate::compressor::{Compressor, SIZE as COMPRESSOR_SIZE};
 use crate::editor::{Editor, MIN_SIZE as EDITOR_MIN, SIZE as EDITOR_SIZE};
 use crate::effects::Effects;
 use crate::files;
@@ -112,6 +113,7 @@ pub struct App {
     /// The harness: open the editor playing, or ready to save a GIF.
     pub(crate) play_editor: bool,
     pub(crate) gif_editor: bool,
+    pub(crate) compress_goal: Option<crate::compress::Goal>,
     choosing: bool,
     /// Finished recordings waiting for a panel.
     finished: Vec<Finished>,
@@ -151,7 +153,7 @@ impl App {
             host: new_host(proxy.clone(), pool),
             proxy,
             saved_settings: settings.clone(),
-            shared: Shared { settings, stage: Stage::Ready, timeline: None, stop_keys: None },
+            shared: Shared { settings, stage: Stage::Ready, timeline: None, stop_keys: None, compressing: Vec::new() },
             settings_path,
             events: Vec::new(),
             _message_window: message_window,
@@ -167,6 +169,7 @@ impl App {
             editor: None,
             play_editor: false,
             gif_editor: false,
+            compress_goal: None,
             choosing: false,
             finished: Vec::new(),
             started: false,
@@ -226,7 +229,7 @@ impl App {
             TrayAction::Area | TrayAction::Stop => self.keys(RecKey::Area),
             TrayAction::Screen => self.keys(RecKey::Screen),
             TrayAction::TogglePause => self.keys(RecKey::Pause),
-            TrayAction::Edit | TrayAction::OpenFolder => None,
+            TrayAction::Edit | TrayAction::Compress | TrayAction::OpenFolder => None,
         };
         self.menu_actions = tray::append_menu(menu, tray::items(recording, keys));
     }
@@ -372,7 +375,8 @@ impl App {
                 Some(TrayAction::Screen) => self.start_or_stop(true, el),
                 Some(TrayAction::TogglePause) => self.toggle_pause(),
                 Some(TrayAction::Stop) => self.stop(false),
-                Some(TrayAction::Edit) => self.choose_file(),
+                Some(TrayAction::Edit) => self.choose_file(false),
+                Some(TrayAction::Compress) => self.choose_file(true),
                 Some(TrayAction::OpenFolder) => self.open_folder(),
                 None => {}
             },
@@ -382,7 +386,8 @@ impl App {
                     self.start_or_stop(full_screen, el);
                 }
             }
-            RecEvent::ChooseFile => self.choose_file(),
+            RecEvent::ChooseFile => self.choose_file(false),
+            RecEvent::ChooseToCompress => self.choose_file(true),
             RecEvent::OpenFolder => self.open_folder(),
             RecEvent::Picked(area) => {
                 self.close_pickers();
@@ -504,6 +509,27 @@ impl App {
                     self.edit(path, el);
                 }
             }
+            RecEvent::CompressFile(path) => {
+                self.choosing = false;
+                if let Some(path) = path {
+                    self.compress(path, el);
+                }
+            }
+            RecEvent::Compressed { window, result } => match result {
+                Ok(finished) => {
+                    if !self.live {
+                        println!("COMPRESSED {} of {} bytes, {}x{} {}", finished.bytes, finished.was.unwrap_or(0), finished.size.0, finished.size.1, finished.path.display());
+                    }
+                    self.host.close(window);
+                    self.open_panel(finished, el);
+                }
+                Err(e) => {
+                    if let Some(compressor) = self.host.content_mut::<Compressor>(window) {
+                        compressor.ended((e != crate::export::CANCELLED).then_some(e));
+                        self.host.request_repaint(window);
+                    }
+                }
+            },
             RecEvent::Exported { window, result } => {
                 if self.host.is_open(window)
                     && let Some(editor) = self.host.content_mut::<Editor>(window)
@@ -880,21 +906,38 @@ impl App {
                 return;
             }
         };
-        let (x, y) = input::cursor_position();
-        let (work, scale) = input::work_area_at(x, y);
-        let (ww, wh) = (work.right - work.left, work.bottom - work.top);
-        let fit = |(w, h): (f32, f32)| (((w * scale) as i32).min(ww) as u32, ((h * scale) as i32).min(wh - (32.0 * scale) as i32) as u32);
-        let (w, h) = fit(EDITOR_SIZE);
-        let rect = PixelRect { x: work.left + (ww - w as i32) / 2, y: work.top + ((wh - h as i32) / 2 - (16.0 * scale) as i32).max(0), w, h };
+        let (rect, min_size) = in_the_middle(EDITOR_SIZE, EDITOR_MIN);
         let title = format!("Edit {}", path.file_name().unwrap_or_default().to_string_lossy());
-        let spec = WindowSpec { title, rect, kind: WindowKind::Normal { min_size: fit(EDITOR_MIN), resizable: true }, focus: self.live };
+        let spec = WindowSpec { title, rect, kind: WindowKind::Normal { min_size, resizable: true }, focus: self.live };
         match self.host.open(el, spec, Box::new(editor), &mut self.shared, &mut self.events) {
             Ok(id) => self.editor = Some(id),
             Err(e) => self.tell("Couldn't open the editor", e),
         }
     }
 
-    /// Asks for a video to edit.
+    /// Opens the window that makes a video smaller.
+    pub(crate) fn compress(&mut self, path: PathBuf, el: &ActiveEventLoop) {
+        let compressor = match Compressor::open(path, self.proxy.clone()) {
+            Ok(mut c) => {
+                if let Some(goal) = self.compress_goal {
+                    c.goal = goal;
+                }
+                c.start_first = self.play_editor;
+                c
+            }
+            Err(e) => {
+                self.tell("Couldn't open the video", e);
+                return;
+            }
+        };
+        let (rect, min_size) = in_the_middle(COMPRESSOR_SIZE, COMPRESSOR_SIZE);
+        let spec = WindowSpec { title: "Compress a Video".into(), rect, kind: WindowKind::Normal { min_size, resizable: false }, focus: self.live };
+        match self.host.open(el, spec, Box::new(compressor), &mut self.shared, &mut self.events) {
+            Ok(id) => self.editor = Some(id),
+            Err(e) => self.tell("Couldn't open the window", e),
+        }
+    }
+
     fn open_folder(&mut self) {
         let folder = self.shared.settings.save_folder.clone();
         if let Err(e) = std::fs::create_dir_all(&folder).map_err(|e| e.to_string()).and_then(|()| files::open(&folder)) {
@@ -902,15 +945,17 @@ impl App {
         }
     }
 
-    fn choose_file(&mut self) {
+    /// Asks for a video to edit, or to make smaller.
+    fn choose_file(&mut self, compress: bool) {
         if std::mem::replace(&mut self.choosing, true) {
             return;
         }
         let (folder, proxy) = (self.shared.settings.save_folder.clone(), self.proxy.clone());
         std::thread::spawn(move || {
-            let dialog = rfd::AsyncFileDialog::new().set_title("Edit a Recording").set_directory(&folder).add_filter("Videos", &["mp4"]);
+            let (title, kinds): (_, &[&str]) = if compress { ("Compress a Video", &["mp4", "mov", "m4v"]) } else { ("Edit a Recording", &["mp4"]) };
+            let dialog = rfd::AsyncFileDialog::new().set_title(title).set_directory(&folder).add_filter("Videos", kinds);
             let path = pollster::block_on(dialog.pick_file()).map(|f| f.path().to_path_buf());
-            let _ = proxy.send_event(RecEvent::EditFile(path));
+            let _ = proxy.send_event(if compress { RecEvent::CompressFile(path) } else { RecEvent::EditFile(path) });
         });
     }
 
@@ -1018,7 +1063,22 @@ impl Drop for App {
         if let Some(saving) = self.saving.take() {
             let _ = saving.join();
         }
+        let compressing = std::mem::take(&mut self.shared.compressing);
+        compressing.iter().for_each(|(progress, _)| progress.cancelled.store(true, std::sync::atomic::Ordering::Relaxed));
+        for (_, thread) in compressing {
+            let _ = thread.join();
+        }
     }
+}
+
+/// Where a window of this size goes on the screen the pointer is on, and its smallest size there.
+fn in_the_middle(size: (f32, f32), min: (f32, f32)) -> (PixelRect, (u32, u32)) {
+    let (x, y) = input::cursor_position();
+    let (work, scale) = input::work_area_at(x, y);
+    let (ww, wh) = (work.right - work.left, work.bottom - work.top);
+    let fit = |(w, h): (f32, f32)| (((w * scale) as i32).min(ww) as u32, ((h * scale) as i32).min(wh - (32.0 * scale) as i32) as u32);
+    let (w, h) = fit(size);
+    (PixelRect { x: work.left + (ww - w as i32) / 2, y: work.top + ((wh - h as i32) / 2 - (16.0 * scale) as i32).max(0), w, h }, fit(min))
 }
 
 /// Stops a recording and deletes its file. Takes a moment.
@@ -1038,7 +1098,7 @@ pub(crate) fn describe(path: &Path, rescued: bool) -> Result<Finished, String> {
     let mut frames = Frames::open(path, small).map_err(|e| e.to_string())?;
     let size = Frames::open(path, large).map(|f| f.size).unwrap_or(frames.size);
     let seconds = frames.length as f64 / SECOND as f64;
-    Ok(Finished { path: path.into(), seconds, size, bytes, picture: frames.at(0).ok().flatten(), rescued, edited: false })
+    Ok(Finished { path: path.into(), seconds, size, bytes, picture: frames.at(0).ok().flatten(), rescued, edited: false, was: None })
 }
 
 fn describe_gif(path: &Path, bytes: u64) -> Result<Finished, String> {
@@ -1052,7 +1112,7 @@ fn describe_gif(path: &Path, bytes: u64) -> Result<Finished, String> {
     while let Some(frame) = gif.next_frame_info().map_err(|e| e.to_string())? {
         time += frame.delay as u64;
     }
-    Ok(Finished { path: path.into(), seconds: time as f64 / 100.0, size, bytes, picture, rescued: false, edited: true })
+    Ok(Finished { path: path.into(), seconds: time as f64 / 100.0, size, bytes, picture, rescued: false, edited: true, was: None })
 }
 
 /// Only the harness runs Screenmark on its own; Drawer calls the same methods itself.

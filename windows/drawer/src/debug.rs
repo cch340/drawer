@@ -26,7 +26,7 @@
 //!   "Sync with my other devices".
 //! - `--debug-popup`, `--debug-actions`, `--debug-read`: Clipmark's (see `clipmark::debug`).
 //! - `--debug-snippets`, `--debug-expand`, `--debug-form`: Typemark's (see `typemark::debug`).
-//! - `--debug-record`, `--debug-record-check`, `--debug-video`, `--debug-video-finish`: Screenmark's (see `screenmark::debug`).
+//! - `--debug-record`, `--debug-record-check`, `--debug-video`, `--debug-video-finish`, `--debug-compress`: Screenmark's (see `screenmark::debug`).
 //! - Every other `--debug-…` flag is Cropmark's (see `cropmark::debug`).
 
 use crate::app::Drawer;
@@ -51,7 +51,7 @@ pub fn run(args: &[String]) -> i32 {
         "--debug-settings" | "--debug-launcher" | "--debug-welcome" => settings(args),
         "--debug-popup" | "--debug-actions" | "--debug-read" => clipmark::run_debug(args),
         "--debug-snippets" | "--debug-expand" | "--debug-form" | "--debug-search" => typemark::run_debug(args),
-        "--debug-screenmark" | "--debug-export" | "--debug-record" | "--debug-record-check" | "--debug-video" | "--debug-video-finish" => screenmark::run_debug(args),
+        "--debug-screenmark" | "--debug-export" | "--debug-compress" | "--debug-record" | "--debug-record-check" | "--debug-video" | "--debug-video-finish" => screenmark::run_debug(args),
         _ => cropmark::run_debug(args),
     }
 }

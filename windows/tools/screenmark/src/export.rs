@@ -2,7 +2,7 @@
 
 use crate::clock::SECOND;
 use crate::compose::{Look, Scene};
-use crate::encoder::{Encoder, VideoFormat};
+use crate::encoder::{Encoder, SOUND, VideoFormat};
 use crate::motion::Motion;
 use crate::mp4;
 use crate::mixer::{Frame, RATE};
@@ -41,14 +41,14 @@ impl Progress {
         self.thousandths.load(Ordering::Relaxed) as f32 / 1000.0
     }
 
-    fn at(&self, done: i64, all: i64) -> Result<(), String> {
+    pub(crate) fn at(&self, done: i64, all: i64) -> Result<(), String> {
         self.thousandths.store((done * 1000 / all.max(1)) as u32, Ordering::Relaxed);
         if self.cancelled.load(Ordering::Relaxed) { Err(CANCELLED.into()) } else { Ok(()) }
     }
 }
 
 /// Lets this thread give way to everything else: a recording may be going on.
-fn give_way() {
+pub(crate) fn give_way() {
     use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
     let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
 }
@@ -59,7 +59,7 @@ fn milliseconds(at: i64) -> f32 {
 
 const LARGEST: (u32, u32) = (7680, 4320);
 
-fn text(e: windows::core::Error) -> String {
+pub(crate) fn text(e: windows::core::Error) -> String {
     e.to_string()
 }
 
@@ -153,18 +153,27 @@ fn encode(job: &Job, part: &Path, progress: &Progress) -> Result<(), String> {
     let source = Frames::open(&job.from, LARGEST).map_err(text)?;
     let (fps, size) = (source.fps, crate::reader::fit_inside(job.look.shape.size(source.size), LARGEST));
     drop(source);
+    let sounds = Sounds::open(&job.from).map(|s| (s, SOUND));
+    write(part, (job.start, job.end), VideoFormat::screen(size.0, size.1, fps), sounds, progress, |count, take| job.draw(fps as f64, LARGEST, 0..count, take))
+}
+
+/// Takes a frame with its number.
+pub(crate) type Take<'a> = dyn FnMut(i64, RgbaImage) -> Result<(), String> + 'a;
+
+/// Encodes a video of `(start, end)`, in 100 ns, to `part`. `sounds`: the sound with its bytes a
+/// second. `frames` is told how many frames there are, and gives each, in order.
+pub(crate) fn write(part: &Path, (start, end): (i64, i64), format: VideoFormat, sounds: Option<(Sounds, u32)>, progress: &Progress, frames: impl FnOnce(i64, &mut Take) -> Result<(), String>) -> Result<(), String> {
+    let (size, fps, seconds) = ((format.w, format.h), format.fps, (end - start) as f64 / SECOND as f64);
     let gpu = Gpu::for_monitor(monitor_at(&Default::default()).0).map_err(text)?;
-    let mut sounds = Sounds::open(&job.from);
+    let (mut sounds, sound) = sounds.unzip();
     if let Some(s) = &mut sounds {
-        s.seek(job.start).map_err(text)?;
+        s.seek(start).map_err(text)?;
     }
-    let format = VideoFormat { w: size.0, h: size.1, fps };
-    let has_sound = sounds.is_some();
-    let mut encoder = Encoder::new(&gpu, part, format, has_sound, true).or_else(|_| Encoder::new(&gpu, part, format, has_sound, false)).map_err(text)?;
+    let mut encoder = Encoder::new(&gpu, part, format, sound, true).or_else(|_| Encoder::new(&gpu, part, format, sound, false)).map_err(text)?;
     let set_up = |rgba| gpu.picture(size.0, size.1, rgba).and_then(|t| Ok((Converter::new(&gpu, &t, size, size, fps)?, t)));
     let (converter, texture) = set_up(true).or_else(|_| set_up(false)).map_err(text)?;
-    let count = (job.seconds() * fps as f64).round().max(1.0) as i64;
-    let all_sound = (job.seconds() * RATE as f64).round() as u64;
+    let count = (seconds * fps as f64).round().max(1.0) as i64;
+    let all_sound = (seconds * RATE as f64).round() as u64;
     let (mut heard, mut left): (u64, Vec<Frame>) = (0, Vec::new());
     let mut hear = |until: u64, encoder: &mut Encoder| -> Result<(), String> {
         let Some(s) = &mut sounds else { return Ok(()) };
@@ -180,7 +189,7 @@ fn encode(job: &Job, part: &Path, progress: &Progress) -> Result<(), String> {
         }
         Ok(())
     };
-    job.draw(fps as f64, LARGEST, 0..count, |n, picture| {
+    frames(count, &mut |n, picture| {
         progress.at(n, count)?;
         gpu.upload(&texture, &picture);
         while !encoder.frame(n, |t, slice| converter.convert(t, slice)).map_err(text)? {
