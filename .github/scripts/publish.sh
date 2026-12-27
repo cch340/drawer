@@ -10,7 +10,7 @@ set -euo pipefail
 APP="$1"; TAG="$2"; VERSION="${2#v}"
 cd "$3"
 # The line that says the Mac app is still to come. Changing the rest of the notes meanwhile is fine.
-COMING="> **Mac:** this version is still being built, and will be added here."
+COMING="> **Mac:** this version isn't ready yet, and will be added here. Until then, the version before is on the [releases page](https://github.com/cch340/drawer/releases)."
 
 case "$APP" in
 windows)

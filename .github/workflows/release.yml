@@ -2,6 +2,8 @@
 # - Push a tag like v1.2.0: builds both side by side. The GitHub Release comes out with the Windows
 #   files as soon as they're ready and tested; the Mac's are added when they are (.github/scripts/publish.sh).
 #   GitHub can take long to find a free Mac, or give up: then "Re-run failed jobs" does only that part.
+# - A tag newer than the version in the Mac's Info.plist releases Windows alone. The Mac's files are added
+#   to the same release later, by a tag like v1.2.0-mac.
 # - Run it by hand (Actions tab › Release › Run workflow): builds both as a dry run and keeps
 #   the files as downloadable artifacts, without making a release.
 # The Logi plugin can't be built here (it needs Logitech's plugin service); attach it by hand.
@@ -20,23 +22,19 @@ jobs:
   version:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.look.outputs.tag }}
+      mac: ${{ steps.look.outputs.mac }}
+      windows: ${{ steps.look.outputs.windows }}
     steps:
       - uses: actions/checkout@v4
       - name: Check the versions match the tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          plist() { python3 -c 'import plistlib, sys; print(plistlib.load(open("macos/Resources/Info.plist", "rb"))[sys.argv[1]])' "$1"; }
-          mac="$(plist CFBundleShortVersionString)"
-          windows="$(sed -n 's/^version = "\(.*\)"/\1/p' windows/Cargo.toml | head -1)"
-          [ "v$mac" = "$GITHUB_REF_NAME" ] || { echo "::error::Info.plist says $mac, tag is $GITHUB_REF_NAME"; exit 1; }
-          [ "v$windows" = "$GITHUB_REF_NAME" ] || { echo "::error::Cargo.toml says $windows, tag is $GITHUB_REF_NAME"; exit 1; }
-          # Copies of Drawer compare build numbers: with the same one, nobody would be offered this version.
-          build="$(plist CFBundleVersion)"
-          last="$(curl -sfL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/appcast.xml" | sed -n 's|.*<sparkle:version>\([0-9]*\)</sparkle:version>.*|\1|p' || true)"
-          [ -z "$last" ] || [ "$build" -gt "$last" ] || { echo "::error::CFBundleVersion is $build, and the last release's was $last: raise it."; exit 1; }
+        id: look
+        run: .github/scripts/release-parts.sh "$GITHUB_REF" >> "$GITHUB_OUTPUT"
 
   mac:
     needs: version
+    if: needs.version.outputs.mac == 'true'
     runs-on: macos-latest
     # The release keys are secrets of the "release" environment, which only v* tags may use (a rule in
     # the repository's settings, so a branch can't get round it by changing this file).
@@ -89,6 +87,7 @@ jobs:
   # mostly Drawer. Side by side with the app; nothing is published unless both pass.
   windows-checks:
     needs: version
+    if: needs.version.outputs.windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
@@ -129,6 +128,7 @@ jobs:
   # What people get is built from nothing, never from kept libraries.
   windows:
     needs: version
+    if: needs.version.outputs.windows == 'true'
     runs-on: windows-latest
     defaults:
       run:
@@ -211,8 +211,11 @@ jobs:
         run: .github/scripts/publish.sh windows "$GITHUB_REF_NAME" dist
 
   publish-mac:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [mac, publish-windows]
+    # After Windows, which makes the release; or on its own for a -mac tag, when it's out already.
+    if: >-
+      !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.mac.result == 'success' &&
+      (needs.publish-windows.result == 'success' || needs.version.outputs.windows == 'false')
+    needs: [version, mac, publish-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -226,4 +229,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: .github/scripts/publish.sh mac "$GITHUB_REF_NAME" dist
+        run: .github/scripts/publish.sh mac "${{ needs.version.outputs.tag }}" dist

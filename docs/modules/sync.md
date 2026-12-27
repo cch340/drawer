@@ -2,7 +2,7 @@
 
 **Files:** `macos/Sources/Drawer/Sync/*.swift`, `windows/drawer/src/sync/*.rs`, `windows/drawer/src/sync_ui.rs`, `shared/sync-cases.json`
 
-The same snippets and settings on all of a person's devices, through a hidden folder in their own Google Drive. **Not released yet.** Signing in was tried with a real Google account on Windows and the Mac, and changes to a snippet went both ways between a real PC and a real Mac.
+The same snippets and settings on all of a person's devices, through a hidden folder in their own Google Drive. On Windows since 1.5.0; the Mac has it from its next release. Signing in was tried with a real Google account on Windows and the Mac, and changes to a snippet went both ways between a real PC and a real Mac.
 
 | Windows | Mac | Does |
 |---|---|---|

@@ -57,7 +57,7 @@ A disk image whose window shows Drawer, an arrow and the Applications folder, wi
 3. Commit, then `git tag -a vX.Y.Z -m "Drawer X.Y.Z"` and push the commit and the tag.
 4. Create the GitHub release from the tag and attach the files from `dist/`, `appcast.xml` too. (Pushing the tag does this by itself on GitHub: see below.)
 
-**On GitHub** (`.github/workflows/release.yml`), Windows comes out first, because a free Mac can take long to find. `.github/scripts/publish.sh` creates the release with the Windows files and the *last* release's `appcast.xml`, then adds the `.dmg` and the new `appcast.xml` when the Mac build is done. Never publish a release without an `appcast.xml`: Macs look for it in the newest one.
+**On GitHub** (`.github/workflows/release.yml`), Windows comes out first, because a free Mac can take long to find. `.github/scripts/publish.sh` creates the release with the Windows files and the *last* release's `appcast.xml`, then adds the `.dmg` and the new `appcast.xml` when the Mac build is done. The Mac can also come days later, with a `vX.Y.Z-mac` tag (README, Releasing). Never publish a release without an `appcast.xml`: Macs look for it in the newest one.
 
 ## App icon (`scripts/make-icon.swift`)
 
