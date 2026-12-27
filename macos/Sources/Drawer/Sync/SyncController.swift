@@ -618,7 +618,7 @@ final class SyncController: ObservableObject {
         return copies.all.map { ($0.at, $0.why) }
     }
 
-    static func counted(_ n: Int, _ what: String) -> String { "\(n) \(what)\(n == 1 ? "" : "s")" }
+    nonisolated static func counted(_ n: Int, _ what: String) -> String { "\(n) \(what)\(n == 1 ? "" : "s")" }
 
     // MARK: - This Mac
 
