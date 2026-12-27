@@ -17,7 +17,8 @@ import ImageIO
 ///                                          (About also takes --updates [--update 1.3.0]: its Updates as in a release, with that version waiting)
 ///                                          (Sync also takes --sync off|waiting|found|on|syncing|again|failed|leaving|versions: that state, over samples)
 ///   Drawer --debug-welcome welcome|import|tools|permissions|ready [--missing-permissions] [--quit-after 6]   (a step of the window a new
-///                                          install starts with, every tool on; import: its sheet over a sample file; saves no step)
+///                                          install starts with, every tool on; import: its sheet over a sample file; welcome --sync waiting|found|on|syncing: after
+///                                          choosing to sync; saves no step)
 ///   Drawer --debug-welcome-checks          (the welcome window: who gets it, its steps, the permissions it asks for; no UI)
 ///   Drawer --debug-update                  (installs an update with no windows; only in the app scripts/check-updater.sh makes)
 ///   Drawer --debug-transfer-checks         (Export and Import: the file, its password, merging; no UI)
@@ -157,9 +158,12 @@ enum DebugHarness {
             for tool in DrawerTool.allCases { Preferences.shared.setEnabled(tool, true) }
             let name = argument(flag) ?? "welcome"
             guard let step = name == "import" ? .welcome : WelcomeStep(rawValue: name) else { print("no such step"); exit(1) }
-            let welcome = WelcomeWindowController(step: step, live: false)
+            let state = argument("--sync")
+            guard let sync = SyncController.pretend(state ?? "off", .starter()) else { print("--sync doesn't know \(state ?? "")"); exit(1) }
+            SettingsWindowController.sync = sync
+            let welcome = WelcomeWindowController(step: step, live: false, syncing: state != nil)
             if name == "import" {
-                welcome.model.imports = true
+                welcome.model.start = .file
                 Task { // once there's a window for the sheet
                     try? await Task.sleep(for: .milliseconds(300))
                     welcome.model.file = TransferSection.sampleFile("windows").map { .init(data: $0) }

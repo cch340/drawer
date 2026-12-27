@@ -15,7 +15,7 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 - Mac: Screenmark's Compress a Video (Windows has it).
 - Mac: check Screenmark's editor with an iPhone video filmed upright. Nothing in its code looks at how the picture is turned.
 
-Not checked yet: signing in to Google on a real Mac, and a real Mac and PC syncing with each other ([sync](modules/sync.md)). The Logi Options+ plugin on Windows. The welcome window on a real first install, on either system.
+Not checked yet: the Logi Options+ plugin on Windows. The welcome window on a real first install, on either system.
 
 Ideas for new tools are in [backlog.md](backlog.md).
 
@@ -30,7 +30,7 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | One app, one icon, one Settings window, tools switched on and off | Yes | Yes | Same |
 | Menu with a submenu and icon for each tool | Yes | Yes | Same (the tray menu on Windows) |
 | A panel to search and start every feature, from one shortcut or by opening Drawer again | Yes | Yes | Same, with Tilemark's layouts in it on the Mac. ⌃⇧D, Ctrl+Shift+D on Windows. On the Mac it doesn't show when Drawer starts by hand, only once it runs |
-| A welcome window the first time Drawer opens: set up as new or import, choose the tools, permissions, Open at login and updates | Yes | Yes | Same. Only for a new install, not after an update. Every tool is on in it, also the Mac's Typemark and Tilemark, which stay off for people who had Drawer already. Clipmark and Typemark start once it's done or closed. The Mac's permissions page has Screen Recording and Accessibility, only those the chosen tools need |
+| A welcome window the first time Drawer opens: set up as new, sync with your other devices or import a file, choose the tools, permissions, Open at login and updates | Yes | Yes | Same. Only for a new install, not after an update. Every tool is on in it, also the Mac's Typemark and Tilemark, which stay off for people who had Drawer already. Clipmark and Typemark start once it's done or closed. The Mac's permissions page has Screen Recording and Accessibility, only those the chosen tools need |
 | Appearance: light, dark, accent color | Yes | Yes | Same |
 | Open at login | Yes | Yes | Same |
 | Shortcuts you can record, with clash warnings | Yes | Yes | Tilemark's are in its own tab on the Mac |
@@ -111,6 +111,7 @@ Newest first. One line per feature or fix: what changed for the person using it,
 |---|---|---|---|
 | 2026-12-28 | Windows | Screenmark: Compress a Video makes a smaller copy of any MP4 or MOV on the PC: best quality, balanced, smaller, or at most 10 to 100 MB | Still to do on the Mac |
 | 2026-12-28 | Windows | Screenmark's editor: videos filmed sideways fill the picture and are saved upright, and iPhone HDR videos aren't dark | Not checked on the Mac yet |
+| 2026-12-28 | Both | The welcome window can sync with your other devices: sign in to Google there, and your snippets and settings arrive before you choose the tools | Same |
 | 2026-12-27 | Mac | Settings › Sync: sign in with Google in the browser, and snippets and settings stay the same on all your devices. A copy is kept before sync changes anything, and can be restored for 30 days | Windows had it first |
 | 2026-12-27 | Windows | Settings › Sync: sign in with Google in the browser, and snippets and settings stay the same on all your devices. A copy is kept before sync changes anything, and can be restored for 30 days | Done on the Mac (above) |
 | 2026-12-27 | Mac | A new install opens a welcome window: set up as new or import from a PC or Mac, choose the tools (all on), the permissions they need, then Open at login and the daily look for updates (instead of the question at the second start). Nothing copied or typed is watched until it's done or closed | Windows had it first |

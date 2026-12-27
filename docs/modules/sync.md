@@ -2,7 +2,7 @@
 
 **Files:** `macos/Sources/Drawer/Sync/*.swift`, `windows/drawer/src/sync/*.rs`, `windows/drawer/src/sync_ui.rs`, `shared/sync-cases.json`
 
-The same snippets and settings on all of a person's devices, through a hidden folder in their own Google Drive. **Not released yet.** Signing in was tried with a real Google account on Windows, not yet on a Mac, and two real devices haven't synced with each other yet.
+The same snippets and settings on all of a person's devices, through a hidden folder in their own Google Drive. **Not released yet.** Signing in was tried with a real Google account on Windows and the Mac, and changes to a snippet went both ways between a real PC and a real Mac.
 
 | Windows | Mac | Does |
 |---|---|---|
@@ -76,6 +76,6 @@ Registered once, in the owner's Google Cloud project: Drive API on, External, on
 
 - Signing in: the system browser, a one-time address on `127.0.0.1`, PKCE and `state`.
 - **Never call Google's `revoke`** when one device disconnects: it signs out every device of that person.
-- The client is built in from `~/.drawer-google/client.json`, or from `DRAWER_GOOGLE_CLIENT` (the file's text; a repository secret on GitHub, still to be added). Without it, Drawer builds but can't sync, and a tagged release fails. **Never commit or print it:** this repo is public, and Google's terms don't allow credentials in open source projects.
-- In **Testing**, only listed test users can sign in, and each sign-in lasts 7 days. Publishing needs a home page and a privacy page (`docs/index.html`, `docs/privacy.html`, for GitHub Pages; not online yet).
+- The client is built in from `~/.drawer-google/client.json`, or from `DRAWER_GOOGLE_CLIENT` (the file's text; a repository secret on GitHub). Without it, Drawer builds but can't sync, and a tagged release fails. **Never commit or print it:** this repo is public, and Google's terms don't allow credentials in open source projects.
+- In **Testing**, only listed test users can sign in, and each sign-in lasts 7 days. Publishing needs a home page and a privacy page (`docs/index.html` and `docs/privacy.html`, which GitHub Pages serves from `main` at `cch340.github.io/drawer`).
 - Google deletes a client nobody used for six months, after an email.

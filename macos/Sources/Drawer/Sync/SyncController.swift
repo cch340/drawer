@@ -272,8 +272,9 @@ final class SyncController: ObservableObject {
         if !open(url) { problem = "Couldn't open your browser." }
     }
 
-    /// Stop waiting for the browser, or don't join.
+    /// Stops waiting for the browser, or doesn't join. Nothing, once it syncs.
     func cancel() {
+        switch phase { case .waiting, .found: break; default: return }
         dropJob()
         phase = saved.state.device.id.isEmpty ? .off : .signIn
     }

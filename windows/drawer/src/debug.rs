@@ -22,7 +22,8 @@
 //!   something only prints `CHOSE capture-area`.
 //! - `--debug-welcome welcome|import|tools|permissions|ready`: a step of the welcome window a new
 //!   install starts with, over the same sample tools, with `--debug-settings`' other flags.
-//!   `import` needs `--file f.drawer`.
+//!   `import` needs `--file f.drawer`. `welcome --sync waiting|found|on|syncing`: after Continue with
+//!   "Sync with my other devices".
 //! - `--debug-popup`, `--debug-actions`, `--debug-read`: Clipmark's (see `clipmark::debug`).
 //! - `--debug-snippets`, `--debug-expand`, `--debug-form`: Typemark's (see `typemark::debug`).
 //! - `--debug-record`, `--debug-record-check`, `--debug-video`, `--debug-video-finish`, `--debug-compress`: Screenmark's (see `screenmark::debug`).
