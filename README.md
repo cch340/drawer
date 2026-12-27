@@ -121,9 +121,10 @@ Needs macOS 14 Sonoma or later. The glass look appears on macOS 26 and later.
 
 1. Download `Drawer-macOS-<version>.dmg` from [Releases](../../releases), open it, and drag **Drawer** to **Applications**. It works on Apple silicon and Intel Macs. (Up to version 1.2.0 the Mac download was a zip, and up to 1.1.0 it was `Cropmark-<version>.zip` with Cropmark.app. Drawer keeps its settings and permissions; delete Cropmark.app once Drawer runs.)
 2. Open Drawer. It isn't notarized by Apple, so macOS blocks it the first time: click **Done**, not Move to Trash. Go to **System Settings → Privacy & Security**, scroll to the message about Drawer, and click **Open Anyway**.
-3. Press **⌃⇧2**. macOS asks for Screen Recording permission: turn on Drawer in **System Settings → Privacy & Security → Screen & System Audio Recording**, then quit Drawer (menu bar icon → Quit Drawer) and open it again.
+3. A window opens to set Drawer up: start new or bring your settings from another PC or Mac, choose the tools, and allow what they need. For Screen Recording, turn on Drawer in **System Settings → Privacy & Security → Screen & System Audio Recording**, and let macOS reopen it.
+4. Press **⌃⇧2** to capture an area.
 
-**Updates.** Drawer can look for a new version once a day (it asks you first), or when you choose **Check for Updates…** in its menu. It downloads and installs one only when you say so, then opens again with your settings and permissions as they were. The switch is in **Settings › About**. The check asks GitHub for the newest version and sends nothing about you.
+**Updates.** Drawer can look for a new version once a day (you choose when you set it up), or when you choose **Check for Updates…** in its menu. It downloads and installs one only when you say so, then opens again with your settings and permissions as they were. The switch is in **Settings › About**. The check asks GitHub for the newest version and sends nothing about you.
 
 Version 1.2.0 and earlier can't update themselves: quit Drawer (menu bar icon → Quit Drawer), then install the new one as above and choose Replace. That one time, macOS asks for the permissions again, and asks for your login password so Drawer can use its key in your Keychain (that key opens your clipboard history; choose **Always Allow**). If a permission looks on but doesn't work, remove Drawer from that list with **−** and add it again.
 
@@ -134,7 +135,7 @@ Full page capture (⌃⇧6), Clipmark's paste, Typemark, Tilemark and showing sh
 **On Windows 11:**
 
 1. Download `Drawer-Setup-<version>.exe` from [Releases](../../releases) and open it. It isn't signed, so SmartScreen may warn: click **More info → Run anyway**. It installs Drawer for you only, so Windows doesn't ask for an administrator. (Up to version 1.2.0 the download was a zip. Drawer keeps your settings and history; delete the `Drawer.exe` you unzipped.)
-2. Open Drawer from Start. It lives in the notification area (tray), by the clock. **Ctrl+Shift+D** opens its panel, which finds and starts everything it does.
+2. Setup's last page opens Drawer (later, open it from Start). The first time, a window sets it up: start new or bring your settings from another PC or Mac, and choose the tools. It lives in the notification area (tray), by the clock. **Ctrl+Shift+D** opens its panel, which finds and starts everything it does.
 3. If you want it to work while Task Manager or another app running as administrator is in front, open **Settings › General** and click **Turn On…** under Permissions. Windows asks once, then Drawer moves to `C:\Program Files\Drawer`.
 
 Updates work as on the Mac, with **Check for Updates…** in the tray menu. In Program Files, Windows asks for an administrator's approval each time. To update from version 1.2.0 or earlier, quit Drawer (right-click its tray icon → Quit Drawer), then run the new Setup. To uninstall, use Windows' **Settings › Apps › Installed apps**; it asks whether to delete your settings and history too.

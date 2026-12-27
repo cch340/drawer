@@ -1,6 +1,6 @@
 # App shell
 
-**Files:** `App.swift`, `AppDelegate.swift`, `Launcher.swift`, `LauncherChecks.swift`, `HotKeys.swift`, `DockPresence.swift`
+**Files:** `App.swift`, `AppDelegate.swift`, `Launcher.swift`, `LauncherChecks.swift`, `Welcome.swift`, `WelcomeChecks.swift`, `HotKeys.swift`, `DockPresence.swift`
 
 Drawer's shell: starts the app, makes sure only one copy runs, owns the menu bar icon and its menu, switches tools on and off, registers the global shortcuts, answers `cropmark://` links, and decides when Drawer shows in the Dock. The tools hang off it: Cropmark through `CaptureController`, Clipmark through `ClipmarkController` (see [Clipmark](clipmark.md)), Typemark through `TypemarkController` (see [Typemark](typemark.md)), Tilemark through `TilemarkController` (see [Tilemark](tilemark.md)).
 
@@ -11,6 +11,7 @@ Drawer's shell: starts the app, makes sure only one copy runs, owns the menu bar
 `AppDelegate.applicationDidFinishLaunching`:
 
 0. `takeOverAsOnlyCopy()`. Another process with the same bundle ID (`local.cropmark`) is either the app from before the rename (executable `Cropmark`), which is asked to quit (Drawer waits up to 3 s so it lets go of its shortcuts), or another Drawer, which is brought forward while this one quits. The unbundled harness has no bundle ID and skips this.
+   Then `Welcome.beginIfNew`, before anything is saved (see [The welcome window](#the-welcome-window-welcomeswift)).
 1. Installs `MainMenu.make()` as `NSApp.mainMenu`.
    - The menu is invisible while the app is menu-bar only, but its key equivalents still route ⌘C, ⌘S, ⌘Z, zoom and the rest to editor windows.
    - It becomes the visible menu bar while the app is `.regular` (see below).
@@ -24,6 +25,16 @@ Drawer's shell: starts the app, makes sure only one copy runs, owns the menu bar
    - `$screenmarkEnabled`: rebuilds the menu and shortcuts; switched off, a recording that's running is saved.
    - `ClipmarkSettings.$textActions`: rebuilds the menu and shortcuts.
    - `ClipmarkSettings.objectWillChange`: `ClipmarkController.applySettings()` (a smaller limit prunes at once; hide-from-captures applies to an open popup).
+
+## The welcome window (`Welcome.swift`)
+
+A new install starts with a window that sets Drawer up: set up as new or import a `.drawer` file, the tools (all on), the permissions those tools need, then Open at login, the daily look for updates, and where Drawer's icon is. It asks for choices only; it isn't a tutorial. Windows has the same one (`windows/drawer/src/welcome.rs`).
+
+- **Only for a new install:** `Welcome.isNewHere` is true when there's no `Application Support/Drawer` and no setting of Drawer's or Cropmark.app's (macOS's own keys don't count). It has to be asked before anything is saved or the history is opened. The defaults of Typemark and Tilemark are still off, for people who had Drawer already: `beginIfNew` switches every tool on.
+- **The step is `Preferences.welcome`**, nil once it's done. Allowing Screen Recording makes macOS reopen Drawer, which then comes back to the same step. Quitting halfway does too; closing the window is being done (`windowShouldClose`), and keeps what was chosen. The last page's switches count only if that page was shown.
+- **While it's set, Clipmark and Typemark don't start** (`AppDelegate.startWatching` and the sinks of their switches), switching a tool on brings up no permission dialog, and the panel, their shortcuts and opening Drawer again bring the window forward instead.
+- Import comes before the tools, because a file says which of them are on. It's Settings' sheet (`ImportSheet`).
+- The permissions page asks macOS once a second, since a permission arrives without a notification. It's left out when no tool that's on needs one.
 
 ## Tools
 
@@ -49,7 +60,7 @@ Things to know before changing it:
 
 - **Return acts when it's let go.** Held, it would go on repeating into the app behind. So the panel's monitor gets `keyUp` too.
 - **The app behind must have the keys before a feature starts**, because pasting, Text actions and Tilemark work on it. The panel never activates Drawer, so 100 ms is enough. But opening Drawer from Finder does put Drawer in front: `LauncherController` remembers the app used before (`lastApp`) and hands over to it when Drawer has no window open.
-- **It opens by itself only for a person.** `applicationShouldHandleReopen` runs when Drawer is opened while it runs, not at login, for a `cropmark://` link or after an update. Drawer's first launch shows nothing, unlike on Windows: macOS doesn't reliably say whether that launch was at login, and a panel there would take the keys.
+- **It opens by itself only for a person.** `applicationShouldHandleReopen` runs when Drawer is opened while it runs, not at login, for a `cropmark://` link or after an update. Starting Drawer by hand shows nothing, unlike on Windows (a new install's first start shows the welcome window): macOS doesn't reliably say whether that launch was at login, and a panel there would take the keys.
 
 **Adding a feature:** a `CommandID` needs only its line in `Launcher.entries`; anything else gets a `Feature` case and its line in `AppDelegate.start`.
 
@@ -89,19 +100,21 @@ A tool that's off gets no hot keys, and neither do Text actions while they're of
 
 ## Dock and ⌘Tab (`DockPresence`)
 
-Drawer is menu-bar only, except while an editor, the Settings window or the Snippets window is open:
+Drawer is menu-bar only, except while an editor, the Settings window, the Snippets window or the welcome window is open:
 
 - `DockPresence.track(window)` switches to `.regular`, which gives a Dock icon, a place in ⌘Tab and the visible menu bar. It watches that window's `willCloseNotification`.
 - When the last tracked window closes, it waits 150 ms (so the window finishes closing), then switches back to `.accessory`.
 - Pins, toasts, overlays and Clipmark's popup are deliberately not tracked.
 
-Callers: `EditorWindowController.present()`, `SettingsWindowController.show(_:)` and `TypemarkController.showSnippets(_:)`. With a window open, `applicationShouldHandleReopen` returns `true`, so clicking the Dock icon brings it forward; with none it opens the panel.
+Callers: `EditorWindowController.present()`, `SettingsWindowController.show(_:)`, `TypemarkController.showSnippets(_:)` and `WelcomeWindowController.show()`. With a window open, `applicationShouldHandleReopen` returns `true`, so clicking the Dock icon brings it forward; with none it opens the panel.
 
 ## Checking changes
 
 - `--debug-launcher-checks`: what the panel offers, the search, the arrows and the keys.
 - `--debug-launcher [--query rec] [--tool cropmark] [--recording running|paused]`: the panel with every tool on. Choosing only prints `CHOSE …`. It takes the keyboard while it's open.
 - `--debug-menu`: the menu as text.
+- `--debug-welcome-checks`: who gets the welcome window, its steps, the permissions it asks for.
+- `--debug-welcome welcome|import|tools|permissions|ready [--missing-permissions]`: a step of it, over samples. It saves no step.
 
 To try by hand, with the real app:
 
@@ -109,4 +122,6 @@ To try by hand, with the real app:
 - [ ] A capture or a recording started from the panel doesn't show it.
 - [ ] Return held down in the panel types nothing into the app behind.
 - [ ] Opening Drawer from Finder while it runs shows the panel, and what's chosen works on the app used before. With Settings open it brings Settings forward instead.
+- [ ] In a macOS account that never had Drawer, the welcome window opens. Copying something and typing `;date` do nothing until it's done or closed, then both work. Turn On… for Screen Recording comes back to that page after Quit & Reopen, with Allowed. After Done, Open at login is as chosen, and the second start doesn't ask about updates (in a release).
+- [ ] Updating from an earlier version doesn't show the welcome window, and Typemark and Tilemark stay as they were.
 - [ ] Logging in with Open at login on, a `cropmark://` link and an update don't show the panel.
