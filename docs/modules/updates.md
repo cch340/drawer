@@ -55,7 +55,7 @@ The key is on the disk, unencrypted, for the seconds the update takes. A program
 
 `scripts/check-updater.sh` updates a throwaway copy for real, from a local server, with keys of its own: the new version is installed, opens, counts as the same app to macOS, and reads the old one's clipboard history without the Keychain asking (it checks that it *would* ask without the handover); a changed download, a changed list and one signed with other keys are refused. It uses a dummy key in the login keychain, and removes it. A keychain made with `security create-keychain` doesn't tie items to a build, so a check there passes when it shouldn't. Run it after changing `HistoryKey`, signing, the `SU…` keys or Sparkle's version.
 
-`--debug-settings 8 --updates [--update 1.3.0]` shows the Updates section, and `--debug-menu --update 1.3.0` the menu item.
+`--debug-settings 9 --updates [--update 1.3.0]` shows the Updates section, and `--debug-menu --update 1.3.0` the menu item.
 
 It can't check that macOS really keeps Screen Recording after an update, only that the new app meets the old one's signature rule, which is what macOS compares.
 
@@ -86,4 +86,4 @@ Someone who can change what GitHub serves, but hasn't the key, can only hold an 
 
 `scripts/check-installer.ps1` (two minutes) installs a debug build with Setup, updates it from a local server, moves it to a stand-in for Program Files, updates and uninstalls it there, and refuses a list signed with other keys and an older version. It all happens in a sandbox: `DRAWER_SANDBOX=<folder>` gives a debug build its own folders, registry keys and names, and only a hidden window, so it runs beside the Drawer you use without touching it. Without that variable, `--quit`, `--uninstall` and `--forget` act on the real one.
 
-It can't check Windows' administrator prompt, the certificate, or SmartScreen: those are in `windows/README.md`'s checklist. `--debug-settings 7 --update 1.3.0 [--update-state …]` shows the Updates section.
+It can't check Windows' administrator prompt, the certificate, or SmartScreen: those are in `windows/README.md`'s checklist. `--debug-settings 8 --update 1.3.0 [--update-state …]` shows the Updates section.

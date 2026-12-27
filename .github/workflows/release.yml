@@ -69,7 +69,12 @@ jobs:
       - name: Build
         env:
           DRAWER_KEYS: ${{ runner.temp }}/keys
-        run: macos/scripts/release.sh
+          DRAWER_GOOGLE_CLIENT: ${{ secrets.DRAWER_GOOGLE_CLIENT }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* && -z "$DRAWER_GOOGLE_CLIENT" ]]; then
+            echo "::error::DRAWER_GOOGLE_CLIENT isn't in the repository's secrets: this release couldn't sync."; exit 1
+          fi
+          macos/scripts/release.sh
       - name: Remove the keys
         if: always()
         run: rm -rf "$RUNNER_TEMP/keys"

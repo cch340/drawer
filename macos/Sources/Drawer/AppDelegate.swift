@@ -55,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         SettingsWindowController.clipmark = clipmark
         SettingsWindowController.typemark = typemark
+        SettingsWindowController.sync = SyncController.live(typemark: typemark, clipmark: clipmark)
         startWatching()
         clipmark?.canSaveSnippet = prefs.typemarkEnabled
         clipmark?.onSaveSnippet = { [weak self] text in self?.typemark.newSnippet(from: text) }
@@ -526,6 +527,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     func applicationWillTerminate(_ notification: Notification) {
         typemark.finish()
+        SettingsWindowController.sync.finish()
         clipmark?.textActions.stop()
         // As late as possible, and only for an update: the file lasts until the new version opens.
         if Updater.shared.isRelaunching { clipmark?.store.handOverKey() }

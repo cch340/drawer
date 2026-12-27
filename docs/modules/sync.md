@@ -1,19 +1,19 @@
 # Sync
 
-**Files:** `windows/drawer/src/sync/*.rs`, `windows/drawer/src/sync_ui.rs`, `shared/sync-cases.json`
+**Files:** `macos/Sources/Drawer/Sync/*.swift`, `windows/drawer/src/sync/*.rs`, `windows/drawer/src/sync_ui.rs`, `shared/sync-cases.json`
 
-The same snippets and settings on all of a person's devices, through a hidden folder in their own Google Drive. **Being built:** done on Windows, and signing in was tried with a real Google account. The Mac app has none of it.
+The same snippets and settings on all of a person's devices, through a hidden folder in their own Google Drive. **Not released yet.** Signing in was tried with a real Google account on Windows, not yet on a Mac, and two real devices haven't synced with each other yet.
 
-| File | Does |
-|---|---|
-| `doc.rs` | The format, and how two copies become one. Pure |
-| `engine.rs` | What changed here, and what has to change here. Pure |
-| `backup.rs` | The copies kept before sync changes anything |
-| `settings.rs` | The settings that sync, by name |
-| `google.rs` | Signing in, and the folder in Google Drive |
-| `runner.rs` | When a sync runs, and what Settings shows. Google is asked on threads; snippets and settings change only on the event loop |
-| `sync_ui.rs` | Settings › Sync |
-| `cases.rs` | Runs the shared cases, and random changes on three devices (tests only) |
+| Windows | Mac | Does |
+|---|---|---|
+| `doc.rs` | `SyncDoc.swift` | The format, and how two copies become one. Pure |
+| `engine.rs` | `SyncEngine.swift` | What changed here, and what has to change here. Pure |
+| `backup.rs` | `SyncCopies.swift` | The copies kept before sync changes anything |
+| `settings.rs` | `SyncSettings.swift` | The settings that sync, by name |
+| `google.rs` | `GoogleDrive.swift`, `LocalServer.swift` | Signing in, and the folder in Google Drive |
+| `runner.rs` | `SyncController.swift` | When a sync runs, and what Settings shows. Google is asked in the background; snippets and settings change only on the event loop (the main actor) |
+| `sync_ui.rs` | `SyncView.swift` | Settings › Sync |
+| `cases.rs` | `SyncChecks.swift` | Runs the shared cases, and random changes on three devices |
 
 ## What syncs
 
@@ -54,15 +54,21 @@ Times are Unix milliseconds. `left` marks a disconnected device. A higher `versi
 
 Both apps must pass every case in `shared/sync-cases.json`. Each has made-up devices and steps: `sync` (`stop` cuts it short), `record`, `settle` (all sync until nothing changes), edits, and `expect…`. A rule that changes gets a case first.
 
-`cargo test -p drawer --lib sync` also runs two PCs against a pretend Google.
+`cargo test -p drawer --lib sync`, and `--debug-sync-checks` on the Mac, also run two devices against a pretend Google.
 
 ## When it syncs
 
 Drawer looks for changes at most every 2 seconds and sends them 5 seconds after the last one. It syncs every 5 minutes anyway, and tries again 2 minutes after a failure. A device writes its file at least every 15 minutes, so the others show when it last synced.
 
-`%APPDATA%\Drawer\Sync` holds `google.dat` (the sign-in, encrypted with DPAPI), `state.json` and `Copies`. The first two go on Disconnect.
+`%APPDATA%\Drawer\Sync`, or `~/Library/Application Support/Drawer/Sync`, holds `google.dat` (the sign-in, encrypted), `state.json` and `Copies`. The first two go on Disconnect.
 
-`--debug-settings 7 --sync off|waiting|found|on|syncing|again|failed|leaving|versions` shows the page in that state over samples. Nothing signs in.
+On the Mac:
+
+- **The sign-in is locked with a key made from the clipboard history's** (`ClipStore.key(for:)`), which stays readable after an update. A Keychain item of its own could make macOS ask for the login password. Without that key, Connect… says why. (Windows uses DPAPI.)
+- **Another Mac's state** (Migration Assistant, a backup) is noticed by the hardware's id, which stays in `state.json`. This Mac then becomes a device of its own, or two would write the same file.
+- **Settings are in UserDefaults**, so there's no file that can be missing. `syncDevice` there has to match the state's device, or `forgetSettings` is called.
+
+`--debug-settings 7 (8 on the Mac) --sync off|waiting|found|on|syncing|again|failed|leaving|versions` shows the page in that state over samples. Nothing signs in.
 
 ## Google
 

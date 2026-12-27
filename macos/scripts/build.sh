@@ -6,6 +6,8 @@
 #   OUT_DIR=<folder>  put the app somewhere other than build/
 #   SIGN_IDENTITY=-   ad-hoc signature instead of your Apple Development certificate
 #   SIGN_KEYCHAIN=<file>  the keychain that identity is in (with-signing.sh)
+#   DRAWER_GOOGLE_CLIENT  what sync signs in to Google with (docs/modules/sync.md); otherwise
+#                     ~/.drawer-google/client.json. Without either, the app can't sync.
 #   UPDATES=1         the app updates itself from GitHub's releases (release.sh; not for builds of your own)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -34,6 +36,19 @@ for part in XPCServices Headers PrivateHeaders Modules; do
 done
 mkdir -p "$APP/Contents/Resources"
 [[ -f Resources/AppIcon.icns ]] && cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# Never in the source, and never printed: the repo is public.
+CLIENT="$APP/Contents/Resources/google-client.json"
+if [[ -n "${DRAWER_GOOGLE_CLIENT:-}" ]]; then
+    printf %s "$DRAWER_GOOGLE_CLIENT" > "$CLIENT"
+elif [[ -f "$HOME/.drawer-google/client.json" ]]; then
+    cp "$HOME/.drawer-google/client.json" "$CLIENT"
+else
+    echo "No Google client: this copy can't sync (docs/modules/sync.md)."
+fi
+if [[ -f "$CLIENT" ]]; then
+    chmod 644 "$CLIENT"
+    [[ -n "$(plutil -extract installed.client_id raw -o - "$CLIENT" 2>/dev/null)" ]] || { echo "The Google client isn't a Desktop app's JSON file."; exit 1; }
+fi
 # Sign with a stable identity so macOS keeps the Screen Recording permission
 # across rebuilds. Override with SIGN_IDENTITY=<hash or name>; falls back to ad-hoc.
 if [[ -z "${SIGN_IDENTITY:-}" ]]; then

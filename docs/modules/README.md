@@ -18,7 +18,7 @@ All Swift code is one target, `macos/Sources/Drawer`. The shell and shared code 
 | [Screenmark](screenmark.md) | `Screenmark/*.swift` | screen recording: the recorder, the bar, rings and camera, the editor, exporting, GIFs |
 | [Settings and shortcuts](settings-and-shortcuts.md) | `Preferences.swift`, `SettingsWindow.swift` | stored settings, the Settings window, recording shortcuts |
 | [Export and Import](transfer.md) | `Transfer/*.swift` | moving settings, snippets and clips to another device, the `.drawer` file |
-| [Sync](sync.md) | `windows/drawer/src/sync/*.rs`, `sync_ui.rs` | the same snippets and settings on every device through Google Drive (being built) |
+| [Sync](sync.md) | `Sync/*.swift`, `windows/drawer/src/sync/*.rs`, `sync_ui.rs` | the same snippets and settings on every device through Google Drive |
 | [Shared UI](shared-ui.md) | `Brand.swift`, `FloatingPanel.swift`, `Toast.swift`, `PinWindow.swift`, `ImageExport.swift`, `Permission.swift` | the look, pop-up messages, macOS permissions, pinned screenshots, PNG and clipboard output |
 | [Logi Options+ plugin](logi-plugin.md) | `integrations/CropmarkPlugin/` | the C# plugin that adds Cropmark actions to Logi Options+ |
 | [Updates](updates.md) | `Updater.swift`, `scripts/make-keys.sh`, `scripts/make-appcast.sh`; on Windows `updates.rs`, `install.rs`, `installer/drawer.iss` | how both apps update themselves, the keys releases are signed with |

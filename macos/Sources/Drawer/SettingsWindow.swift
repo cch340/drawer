@@ -6,12 +6,15 @@ import SwiftUI
 final class SettingsWindowController: NSWindowController {
     static let shared = SettingsWindowController()
 
-    enum Tab: Int { case general, appearance, cropmark, clipmark, typemark, tilemark, screenmark, shortcuts, about }
+    enum Tab: Int { case general, appearance, cropmark, clipmark, typemark, tilemark, screenmark, shortcuts, sync, about }
 
     /// For the Clipmark tab's Clear History (nil when the history couldn't be opened).
     static var clipmark: ClipmarkController?
     /// For the Typemark tab: its status, and Edit Snippets.
     static var typemark: TypemarkController?
+
+    /// For the Sync tab. (Without `AppDelegate`: one that can't sync.)
+    static var sync = SyncController()
 
     private let tabs = NSTabViewController()
 
@@ -30,6 +33,7 @@ final class SettingsWindowController: NSWindowController {
         add(TilemarkSettingsView(), title: "Tilemark", symbol: DrawerTool.tilemark.symbol)
         add(ScreenmarkSettingsView(), title: "Screenmark", symbol: DrawerTool.screenmark.symbol)
         add(ShortcutSettings(), title: "Shortcuts", symbol: "command")
+        add(SyncSettingsView(sync: Self.sync), title: "Sync", symbol: "arrow.triangle.2.circlepath")
         add(AboutSettings(), title: "About", symbol: "info.circle")
 
         window.styleMask = [.titled, .closable]
@@ -63,7 +67,7 @@ final class SettingsWindowController: NSWindowController {
 
 /// Wide enough for every tab in the toolbar. Any that don't fit go in a » menu, and while a menu is
 /// open macOS holds back shortcuts, so Settings couldn't be captured then.
-private let formWidth: CGFloat = 640
+let formWidth: CGFloat = 700
 
 /// Each permission, what it's for, and whether Drawer has it. Read again whenever Drawer or the
 /// window comes to the front, such as on the way back from System Settings.

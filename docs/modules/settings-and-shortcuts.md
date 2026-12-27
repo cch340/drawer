@@ -98,4 +98,4 @@ Each row shows an orange note when its shortcut won't reach Drawer: either `clas
 ## Checking changes
 
 - `--debug-keys` prints the display name, menu key and macOS clash result for a few sample shortcuts.
-- `--debug-settings 0-8` opens a tab (General, Appearance, Cropmark, Clipmark, Typemark, Tilemark, Screenmark, Shortcuts, About); `--missing-permissions` shows General as if nothing was allowed; `--transfer export|import|windows|password` opens that sheet on General; `--theme dark --accent teal` work with it and every other window flag. Test data can go in the debug-only domain: `defaults write Drawer shortcuts -data <hex>`.
+- `--debug-settings 0-9` opens a tab (General, Appearance, Cropmark, Clipmark, Typemark, Tilemark, Screenmark, Shortcuts, Sync, About); `--sync on` shows Sync in one of its states (`sync.md`); `--missing-permissions` shows General as if nothing was allowed; `--transfer export|import|windows|password` opens that sheet on General; `--theme dark --accent teal` work with it and every other window flag. Test data can go in the debug-only domain: `defaults write Drawer shortcuts -data <hex>`.

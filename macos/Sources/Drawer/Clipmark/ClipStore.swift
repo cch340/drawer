@@ -119,6 +119,12 @@ final class ClipStore {
         keys.handOver(key)
     }
 
+    /// A key made from the history's, to lock something else with. It lasts as long as that one, also
+    /// through updates, without macOS asking for anything.
+    func key(for purpose: String) -> SymmetricKey {
+        HKDF<SHA256>.deriveKey(inputKeyMaterial: key, info: Data(purpose.utf8), outputByteCount: 32)
+    }
+
     /// Whether `key` opens the history at `db` (a new, empty file fits any key).
     private static func keyFits(_ db: SQLite, _ key: SymmetricKey) throws -> Bool {
         let hasMeta = try db.query("SELECT COUNT(*) FROM sqlite_master WHERE name = 'meta'", { $0.int(0) }).first ?? 0
