@@ -307,6 +307,11 @@ impl Drawer {
         }
         if let Some(at) = self.welcome_at_start.take() {
             self.open_welcome(Some(at), el);
+            if self.sync_at_start.is_some()
+                && let Some(win) = self.welcome_window.and_then(|id| self.host.content_mut::<WelcomeWindow>(id))
+            {
+                win.show_sync();
+            }
             let proxy = self.shell_proxy.clone();
             if let (Some(id), Some(data)) = (self.welcome_window, self.transfer_at_start.take().flatten())
                 && let Some(transfer) = self.transfer_in(id)
@@ -385,8 +390,9 @@ impl Drawer {
         result
     }
 
+    /// Settings, and the welcome window, which shows some of the same.
     fn repaint_settings(&self) {
-        if let Some(id) = self.settings_window {
+        for id in [self.settings_window, self.welcome_window].into_iter().flatten() {
             self.host.request_repaint(id);
         }
     }

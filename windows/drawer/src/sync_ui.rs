@@ -3,6 +3,7 @@
 
 use crate::events::ShellEvent;
 use crate::host::DrawerCtx;
+use crate::sync::engine::Joining;
 use crate::sync::runner::{Ask, View, counted, now_ms};
 use drawer_shell::style::palette;
 use drawer_shell::theme::{accent, semibold};
@@ -65,6 +66,28 @@ fn first_time(ui: &mut Ui) {
     note(ui, "Drawer gets a hidden folder of its own in your Google Drive and can't see your other files. The copy there isn't locked with a password, so don't keep passwords in snippets.");
 }
 
+/// "MacBook Air synced 2 minutes ago."
+pub fn found_line(device: &str, synced: u64) -> String {
+    format!("{device} synced {}. This is what happens on this PC:", ago(synced, now_ms()))
+}
+
+/// What joining does here.
+pub fn joining_card(ui: &mut Ui, joining: &Joining) {
+    let snippets = match &joining.replaced[..] {
+        _ if joining.here == 0 => format!("{} come to this PC.", counted(joining.synced, "synced snippet")),
+        [] => format!("{} synced and {} here become {}.", joining.synced, joining.here, joining.after),
+        [one] => format!("{} synced and {} here become {}. {one} is on both with different text, so the synced one is used.", joining.synced, joining.here, joining.after),
+        more => format!("{} synced and {} here become {}. {} are on both with different text, so the synced ones are used.", joining.synced, joining.here, joining.after, more.len()),
+    };
+    card(ui, |ui| {
+        info_row(ui, glyph::FONT, "Snippets", &snippets);
+        divider(ui);
+        info_row(ui, glyph::SLIDERS, "Settings", "The synced ones replace the ones on this PC.");
+        divider(ui);
+        info_row(ui, glyph::HISTORY, "A copy first", "What's on this PC now is saved, and you can restore it later.");
+    });
+}
+
 impl SyncUi {
     pub fn show(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
         if self.versions.is_some() {
@@ -106,20 +129,8 @@ impl SyncUi {
             }
             View::Found { device, synced, joining } => {
                 ui.label(semibold("Found your other device", 18.0).color(palette(ui).text));
-                ui.label(RichText::new(format!("{device} synced {}. This is what happens on this PC:", ago(*synced, now_ms()))).color(palette(ui).text_secondary));
-                let snippets = match &joining.replaced[..] {
-                    _ if joining.here == 0 => format!("{} come to this PC.", counted(joining.synced, "synced snippet")),
-                    [] => format!("{} synced and {} here become {}.", joining.synced, joining.here, joining.after),
-                    [one] => format!("{} synced and {} here become {}. {one} is on both with different text, so the synced one is used.", joining.synced, joining.here, joining.after),
-                    more => format!("{} synced and {} here become {}. {} are on both with different text, so the synced ones are used.", joining.synced, joining.here, joining.after, more.len()),
-                };
-                card(ui, |ui| {
-                    info_row(ui, glyph::FONT, "Snippets", &snippets);
-                    divider(ui);
-                    info_row(ui, glyph::SLIDERS, "Settings", "The synced ones replace the ones on this PC.");
-                    divider(ui);
-                    info_row(ui, glyph::HISTORY, "A copy first", "What's on this PC now is saved, and you can restore it later.");
-                });
+                ui.label(RichText::new(found_line(device, *synced)).color(palette(ui).text_secondary));
+                joining_card(ui, joining);
                 ui.add_space(6.0);
                 ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                     if accent_button(ui, None, "Start Syncing").clicked() {

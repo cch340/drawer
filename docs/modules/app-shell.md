@@ -28,9 +28,10 @@ Drawer's shell: starts the app, makes sure only one copy runs, owns the menu bar
 
 ## The welcome window (`Welcome.swift`)
 
-A new install starts with a window that sets Drawer up: set up as new or import a `.drawer` file, the tools (all on), the permissions those tools need, then Open at login, the daily look for updates, and where Drawer's icon is. It asks for choices only; it isn't a tutorial. Windows has the same one (`windows/drawer/src/welcome.rs`).
+A new install starts with a window that sets Drawer up: set up as new, sync with other devices, or import a `.drawer` file, the tools (all on), the permissions those tools need, then Open at login, the daily look for updates, and where Drawer's icon is. It asks for choices only; it isn't a tutorial. Windows has the same one (`windows/drawer/src/welcome.rs`).
 
 - **Only for a new install:** `Welcome.isNewHere` is true when there's no `Application Support/Drawer` and no setting of Drawer's or Cropmark.app's (macOS's own keys don't count). It has to be asked before anything is saved or the history is opened. The defaults of Typemark and Tilemark are still off, for people who had Drawer already: `beginIfNew` switches every tool on.
+- **Syncing** is `SyncController`'s (`docs/modules/sync.md`); the window only shows it (`WelcomeModel.followSync`). A device with nothing of its own joins without asking; otherwise the window says first what will change. Closing the window or Back while the browser is open stops the sign-in.
 - **The step is `Preferences.welcome`**, nil once it's done. Allowing Screen Recording makes macOS reopen Drawer, which then comes back to the same step. Quitting halfway does too; closing the window is being done (`windowShouldClose`), and keeps what was chosen. The last page's switches count only if that page was shown.
 - **While it's set, Clipmark and Typemark don't start** (`AppDelegate.startWatching` and the sinks of their switches), switching a tool on brings up no permission dialog, and the panel, their shortcuts and opening Drawer again bring the window forward instead.
 - Import comes before the tools, because a file says which of them are on. It's Settings' sheet (`ImportSheet`).
@@ -114,7 +115,7 @@ Callers: `EditorWindowController.present()`, `SettingsWindowController.show(_:)`
 - `--debug-launcher [--query rec] [--tool cropmark] [--recording running|paused]`: the panel with every tool on. Choosing only prints `CHOSE …`. It takes the keyboard while it's open.
 - `--debug-menu`: the menu as text.
 - `--debug-welcome-checks`: who gets the welcome window, its steps, the permissions it asks for.
-- `--debug-welcome welcome|import|tools|permissions|ready [--missing-permissions]`: a step of it, over samples. It saves no step.
+- `--debug-welcome welcome|import|tools|permissions|ready [--missing-permissions]`: a step of it, over samples. `welcome --sync waiting|found|on|syncing` shows what follows "Sync with my other devices". It saves no step.
 
 To try by hand, with the real app:
 

@@ -121,9 +121,7 @@ struct SyncSettingsView: View {
 
     private func found(_ device: String, _ synced: UInt64, _ joining: SyncJoining) -> some View {
         Section {
-            SyncLabel("Snippets", snippets(joining), symbol: DrawerTool.typemark.symbol)
-            SyncLabel("Settings", "The synced ones replace the ones on this Mac.", symbol: "slider.horizontal.3")
-            SyncLabel("A copy first", "What's on this Mac now is saved, and you can restore it later.", symbol: "clock.arrow.circlepath")
+            SyncJoiningRows(joining: joining)
         } header: {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Found your other device")
@@ -136,16 +134,6 @@ struct SyncSettingsView: View {
                 Button("Start Syncing") { sync.join() }.buttonStyle(.borderedProminent).tint(Brand.accent)
             }
             .padding(.top, 6)
-        }
-    }
-
-    private func snippets(_ j: SyncJoining) -> String {
-        if j.here == 0 { return "\(SyncController.counted(j.synced, "synced snippet")) come\(j.synced == 1 ? "s" : "") to this Mac." }
-        let sum = "\(j.synced) synced and \(j.here) here become \(j.after)."
-        return switch j.replaced.count {
-        case 0: sum
-        case 1: "\(sum) \(j.replaced[0]) is on both with different text, so the synced one is used."
-        default: "\(sum) \(j.replaced.count) are on both with different text, so the synced ones are used."
         }
     }
 
@@ -182,8 +170,30 @@ struct SyncSettingsView: View {
     }
 }
 
+/// What joining does here.
+struct SyncJoiningRows: View {
+    let joining: SyncJoining
+
+    var body: some View {
+        SyncLabel("Snippets", snippets, symbol: DrawerTool.typemark.symbol)
+        SyncLabel("Settings", "The synced ones replace the ones on this Mac.", symbol: "slider.horizontal.3")
+        SyncLabel("A copy first", "What's on this Mac now is saved, and you can restore it later.", symbol: "clock.arrow.circlepath")
+    }
+
+    private var snippets: String {
+        let j = joining
+        if j.here == 0 { return "\(SyncController.counted(j.synced, "synced snippet")) come\(j.synced == 1 ? "s" : "") to this Mac." }
+        let sum = "\(j.synced) synced and \(j.here) here become \(j.after)."
+        return switch j.replaced.count {
+        case 0: sum
+        case 1: "\(sum) \(j.replaced[0]) is on both with different text, so the synced one is used."
+        default: "\(sum) \(j.replaced.count) are on both with different text, so the synced ones are used."
+        }
+    }
+}
+
 /// A line with an icon, a title and a description.
-private struct SyncLabel: View {
+struct SyncLabel: View {
     let title: String
     let detail: String
     let symbol: String
