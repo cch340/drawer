@@ -65,6 +65,21 @@ jobs:
             echo "::endgroup::"
           done
           [ -z "$failed" ] || { echo "::error::Failed:$failed"; exit 1; }
+      # TEMPORARY: pictures, to look at.
+      - name: Pictures
+        if: always()
+        run: |
+          mkdir -p shots
+          shot() { n=$1; shift; .build/debug/Drawer "$@" --theme light --grab-to shots/$n.png --quit-after 3 || true; }
+          for s in off on again versions; do shot settings-$s --debug-settings 8 --sync $s; done
+          shot choose --debug-welcome welcome
+          for s in waiting found on; do shot $s --debug-welcome welcome --sync $s; done
+          for s in tools permissions ready; do shot $s --debug-welcome $s; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: macos/shots
 
   windows:
     needs: changes
