@@ -107,6 +107,7 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
+| 2026-12-28 | Both | The welcome window can sync with your other devices: sign in to Google there, and your snippets and settings arrive before you choose the tools | Same |
 | 2026-12-27 | Mac | Settings › Sync: sign in with Google in the browser, and snippets and settings stay the same on all your devices. A copy is kept before sync changes anything, and can be restored for 30 days | Windows had it first |
 | 2026-12-27 | Windows | Settings › Sync: sign in with Google in the browser, and snippets and settings stay the same on all your devices. A copy is kept before sync changes anything, and can be restored for 30 days | Done on the Mac (above) |
 | 2026-12-27 | Mac | A new install opens a welcome window: set up as new or import from a PC or Mac, choose the tools (all on), the permissions they need, then Open at login and the daily look for updates (instead of the question at the second start). Nothing copied or typed is watched until it's done or closed | Windows had it first |
