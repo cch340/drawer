@@ -1,0 +1,394 @@
+{
+  "about": "What sync must do, run by both apps: windows/drawer/src/sync/cases.rs and macos/Sources/Drawer/Sync/SyncChecks.swift. The steps are described in docs/modules/sync.md.",
+  "cases": [
+    {
+      "name": "the first device's snippets and settings reach a new one, and its examples make way",
+      "devices": {
+        "pc": { "platform": "windows", "library": [{ "group": "Work", "snippets": [[";a", "alpha"], [";b", "**beta**", { "formatted": true, "expand": "immediately" }]] }, { "group": "Home", "enabled": false, "snippets": [["", "kept only"]] }], "settings": { "appearance": "dark", "windows.shortcuts": { "area": 1 } } },
+        "mac": { "platform": "mac", "library": "examples", "settings": { "appearance": "light", "mac.shortcuts": { "area": 2 } } }
+      },
+      "steps": [
+        { "on": "pc", "do": "sync" },
+        { "on": "mac", "do": "expectJoining", "synced": 3, "here": 0, "after": 3, "replaced": [] },
+        { "on": "mac", "do": "sync" },
+        { "on": "mac", "do": "expect", "library": [{ "group": "Work", "snippets": [[";a", "alpha"], [";b", "**beta**", { "formatted": true, "expand": "immediately" }]] }, { "group": "Home", "enabled": false, "snippets": [["", "kept only"]] }], "settings": { "appearance": "dark", "mac.shortcuts": { "area": 2 } } },
+        { "do": "settle" },
+        { "on": "pc", "do": "expect", "settings": { "appearance": "dark", "windows.shortcuts": { "area": 1 } } }
+      ]
+    },
+    {
+      "name": "additions, changes and deletions go both ways",
+      "devices": {
+        "pc": { "platform": "windows", "library": [{ "group": "Work", "snippets": [[";a", "alpha"], [";b", "beta"], [";c", "gamma"]] }] },
+        "mac": { "platform": "mac" }
+      },
+      "steps": [
+        { "do": "settle" },
+        { "on": "mac", "do": "set", "snippet": ";a", "text": "ALPHA" },
+        { "on": "mac", "do": "delete", "snippet": ";b" },
+        { "on": "pc", "do": "add", "group": "Work", "snippet": ";d", "text": "delta" },
+        { "on": "pc", "do": "add", "group": "New", "snippet": ";e", "text": "epsilon" },
+        { "do": "settle" },
+        { "on": "pc", "do": "expect", "library": [{ "group": "Work", "snippets": [[";a", "ALPHA"], [";c", "gamma"], [";d", "delta"]] }, { "group": "New", "snippets": [[";e", "epsilon"]] }] }
+      ]
+    },
+    {
+      "name": "the later change wins, whichever device syncs first",
+      "devices": {
+        "pc": { "platform": "windows", "library": [{ "group": "Work", "snippets": [[";a", "alpha"]] }], "settings": { "appearance": "light" } },
+        "mac": { "platform": "mac", "settings": { "appearance": "light" } }
+      },
+      "steps": [
+        { "do": "settle" },
+        { "on": "pc", "do": "set", "snippet": ";a", "text": "first, offline" },
+        { "on": "pc", "do": "setting", "name": "appearance", "value": "dark" },
+        { "on": "pc", "do": "record" },
+        { "on": "mac", "do": "set", "snippet": ";a", "text": "second" },
+        { "on": "mac", "do": "setting", "name": "appearance", "value": "system" },
+        { "on": "mac", "do": "sync" },
+        { "do": "settle" },
+        { "on": "pc", "do": "expect", "library": [{ "group": "Work", "snippets": [[";a", "second"]] }], "settings": { "appearance": "system" } }
+      ]
+    },
+    {
+      "name": "a later change brings a deleted snippet back, and a later deletion deletes a changed one",
+      "devices": {
+        "pc": { "platform": "windows", "library": [{ "group": "Work", "snippets": [[";a", "alpha"], [";b", "beta"]] }] },
+        "mac": { "platform": "mac" }
+      },
+      "steps": [
+        { "do": "settle" },
+        { "on": "pc", "do": "delete", "snippet": ";a" },
+        { "on": "pc", "do": "record" },
+        { "on": "mac", "do": "set", "snippet": ";a", "text": "changed after" },
+        { "on": "mac", "do": "set", "snippet": ";b", "text": "changed before" },
+        { "on": "mac", "do": "record" },
+        { "on": "pc", "do": "delete", "snippet": ";b" },
+        { "do": "settle" },
+        { "on": "mac", "do": "expect", "library": [{ "group": "Work", "snippets": [[";a", "changed after"]] }] }
+      ]
+    },
+    {
+      "name": "joining keeps the snippets of both, and uses the synced one where both have it",
+      "devices": {
+        "mac": { "platform": "mac", "library": [{ "group": "Work", "snippets": [[";addr", "synced address"], [";sig", "Regards"]] }, { "group": "Mac", "snippets": [["", "no abbreviation"]] }], "settings": { "accent": "teal" } },
+        "pc": { "platform": "windows", "library": [{ "group": "Mine", "snippets": [["", "no abbreviation"]] }, { "group": "Work", "enabled": false, "snippets": [[";new", "only here"], [";ADDR", "address here"]] }, { "group": "Other", "snippets": [[";sig", "Regards"], [";other", "also here"]] }], "settings": { "accent": "red" } }
+      },
+      "steps": [
+        { "on": "mac", "do": "sync" },
+        { "on": "pc", "do": "expectJoining", "synced": 3, "here": 5, "after": 5, "replaced": [";ADDR"] },
+        { "on": "pc", "do": "sync" },
+        { "on": "pc", "do": "expect", "library": [{ "group": "Work", "snippets": [[";addr", "synced address"], [";sig", "Regards"], [";new", "only here"]] }, { "group": "Mac", "snippets": [["", "no abbreviation"]] }, { "group": "Other", "snippets": [[";other", "also here"]] }], "settings": { "accent": "teal" } },
+        { "do": "settle" }
+      ]
+    },
+    {
+      "name": "synced examples make way for real snippets",
+      "devices": {
+        "mac": { "platform": "mac", "library": "examples" },
+        "pc": { "platform": "windows", "library": [{ "group": "Work", "snippets": [[";a", "alpha"]] }] }
+      },
+      "steps": [
+        { "on": "mac", "do": "sync" },
+        { "on": "pc", "do": "sync" },
+        { "do": "settle" },
+        { "on": "mac", "do": "expect", "library": [{ "group": "Work", "snippets": [[";a", "alpha"]] }] }
+      ]
+    },
+    {
+      "name": "a new device doesn't bring its examples to people who deleted everything",
+      "devices": {
+        "pc": { "platform": "windows", "library": [{ "group": "Work", "snippets": [[";a", "alpha"]] }] },
+        "mac": { "platform": "mac", "library": "examples" }
+      },
+      "steps": [
+        { "on": "pc", "do": "sync" },
+        { "on": "pc", "do": "deleteGroup", "group": "Work" },
+        { "on": "pc", "do": "sync" },
+        { "do": "settle" },
+        { "on": "mac", "do": "expect", "library": [] }
+      ]
+    },
+    {
+      "name": "a snippet added to a group that's deleted elsewhere keeps the group",
+      "devices": {
+        "pc": { "platform": "windows", "library": [{ "group": "Work", "snippets": [[";a", "alpha"]] }, { "group": "Home", "snippets": [[";h", "home"]] }] },
+        "mac": { "platform": "mac" }
+      },
+      "steps": [
+        { "do": "settle" },
+        { "on": "mac", "do": "add", "group": "Work", "snippet": ";new", "text": "not lost" },
+        { "on": "mac", "do": "record" },
+        { "on": "pc", "do": "deleteGroup", "group": "Work" },
+        { "do": "settle" },
+        { "on": "pc", "do": "expect", "library": [{ "group": "Work", "snippets": [[";new", "not lost"]] }, { "group": "Home", "snippets": [[";h", "home"]] }] },
+        { "on": "pc", "do": "delete", "snippet": ";new" },
+        { "do": "settle" },
+        { "on": "mac", "do": "expect", "library": [{ "group": "Home", "snippets": [[";h", "home"]] }] }
+      ]
+    },
+    {
+      "name": "a group renamed or switched off on one device while the other adds to it",
+      "devices": {
+        "pc": { "platform": "windows", "library": [{ "group": "Work", "snippets": [[";a", "alpha"]] }] },
+        "mac": { "platform": "mac" }
+      },
+      "steps": [
+        { "do": "settle" },
+        { "on": "pc", "do": "setGroup", "group": "Work", "name": "Office", "enabled": false },
+        { "on": "mac", "do": "add", "group": "Work", "snippet": ";b", "text": "beta" },
+        { "do": "settle" },
+        { "on": "mac", "do": "expect", "library": [{ "group": "Office", "enabled": false, "snippets": [[";a", "alpha"], [";b", "beta"]] }] }
+      ]
+    },
+    {
+      "name": "a group's apps keep each system's names",
+      "devices": {
+        "mac": { "platform": "mac", "library": [{ "group": "Chat", "onlyIn": ["Slack"], "snippets": [[";a", "alpha"]] }] },
+        "pc": { "platform": "windows" }
+      },
+      "steps": [
+        { "do": "settle" },
+        { "on": "pc", "do": "expect", "library": [{ "group": "Chat", "onlyIn": ["Slack.exe"], "snippets": [[";a", "alpha"]] }] },
+        { "on": "pc", "do": "setGroup", "group": "Chat", "name": "Messages" },
+        { "do": "settle" },
+        { "on": "mac", "do": "setGroup", "group": "Messages", "onlyIn": ["Slack", "Messages"] },
+        { "do": "settle" },
+        { "on": "pc", "do": "expect", "library": [{ "group": "Messages", "onlyIn": ["Slack.exe", "Messages.exe"], "snippets": [[";a", "alpha"]] }] },
+        { "on": "pc", "do": "setGroup", "group": "Messages", "onlyIn": ["slack.exe", "TEAMS.EXE"] },
+        { "do": "settle" },
+        { "on": "mac", "do": "expect", "library": [{ "group": "Messages", "onlyIn": ["Slack", "Messages"], "snippets": [[";a", "alpha"]] }] },
+        { "on": "pc", "do": "setGroup", "group": "Messages", "onlyIn": [] },
+        { "do": "settle" },
+        { "on": "pc", "do": "expect", "library": [{ "group": "Messages", "snippets": [[";a", "alpha"]] }] },
+        { "on": "mac", "do": "expect", "library": [{ "group": "Messages", "onlyIn": ["Slack", "Messages"], "snippets": [[";a", "alpha"]] }] }
+      ]
+    },
+    {
+      "name": "both add to the same group at once, and end up with the same order",
+      "devices": {
+        "pc": { "platform": "windows", "library": [{ "group": "Work", "snippets": [[";a", "alpha"]] }] },
+        "mac": { "platform": "mac" }
+      },
+      "steps": [
+        { "do": "settle" },
+        { "on": "pc", "do": "add", "group": "Work", "snippet": ";p1", "text": "one" },
+        { "on": "pc", "do": "add", "group": "Work", "snippet": ";p2", "text": "two" },
+        { "on": "mac", "do": "add", "group": "Work", "snippet": ";m1", "text": "three" },
+        { "do": "settle" },
+        { "on": "pc", "do": "expect", "library": [{ "group": "Work", "snippets": [[";a", "alpha"], [";m1", "three"], [";p1", "one"], [";p2", "two"]] }] },
+        { "on": "mac", "do": "add", "group": "Work", "snippet": ";last", "text": "four" },
+        { "do": "settle" },
+        { "on": "pc", "do": "expect", "library": [{ "group": "Work", "snippets": [[";a", "alpha"], [";m1", "three"], [";p1", "one"], [";p2", "two"], [";last", "four"]] }] }
+      ]
+    },
+    {
+      "name": "moving a snippet to another group, and putting a list in another order",
+      "devices": {
+        "pc": { "platform": "windows", "library": [{ "group": "Work", "snippets": [[";a", "alpha"], [";b", "beta"], [";c", "gamma"]] }, { "group": "Home", "snippets": [[";h", "home"]] }] },
+        "mac": { "platform": "mac" }
+      },
+      "steps": [
+        { "do": "settle" },
+        { "on": "mac", "do": "move", "snippet": ";a", "group": "Home" },
+        { "do": "settle" },
+        { "on": "pc", "do": "expect", "library": [{ "group": "Work", "snippets": [[";b", "beta"], [";c", "gamma"]] }, { "group": "Home", "snippets": [[";h", "home"], [";a", "alpha"]] }] },
+        { "on": "pc", "do": "reverse" },
+        { "do": "settle" },
+        { "on": "mac", "do": "expect", "library": [{ "group": "Home", "snippets": [[";a", "alpha"], [";h", "home"]] }, { "group": "Work", "snippets": [[";c", "gamma"], [";b", "beta"]] }] }
+      ]
+    },
+    {
+      "name": "a clock that's behind doesn't lose changes",
+      "devices": {
+        "pc": { "platform": "windows", "library": [{ "group": "Work", "snippets": [[";a", "alpha"]] }] },
+        "mac": { "platform": "mac", "clock": -9000000 }
+      },
+      "steps": [
+        { "do": "settle" },
+        { "on": "mac", "do": "set", "snippet": ";a", "text": "from the past" },
+        { "do": "settle" },
+        { "on": "pc", "do": "expect", "library": [{ "group": "Work", "snippets": [[";a", "from the past"]] }] }
+      ]
+    },
+    {
+      "name": "each system's own settings pass through the other, and a value that can't be used here isn't sent back",
+      "devices": {
+        "pc": { "platform": "windows", "settings": { "maxClips": 500, "windows.shortcuts": { "area": 1 } } },
+        "mac": { "platform": "mac", "settings": { "maxClips": 500, "mac.shortcuts": { "area": 2 } }, "uses": { "maxClips": 1000 } },
+        "pc2": { "platform": "windows", "settings": { "maxClips": 500, "windows.shortcuts": { "area": 9 } } }
+      },
+      "steps": [
+        { "do": "settle" },
+        { "on": "pc2", "do": "expect", "settings": { "maxClips": 500, "windows.shortcuts": { "area": 1 } } },
+        { "on": "pc", "do": "setting", "name": "maxClips", "value": 100 },
+        { "on": "pc", "do": "setting", "name": "windows.shortcuts", "value": { "area": 3 } },
+        { "do": "settle" },
+        { "on": "mac", "do": "expect", "settings": { "maxClips": 1000, "mac.shortcuts": { "area": 2 } } },
+        { "on": "pc2", "do": "expect", "settings": { "maxClips": 100, "windows.shortcuts": { "area": 3 } } },
+        { "on": "mac", "do": "setting", "name": "maxClips", "value": 250 },
+        { "do": "settle" },
+        { "on": "pc", "do": "expect", "settings": { "maxClips": 250, "windows.shortcuts": { "area": 3 } } }
+      ]
+    },
+    {
+      "name": "changes reach a device that never sees the file they came from",
+      "devices": {
+        "pc": { "platform": "windows", "library": [{ "group": "Work", "snippets": [[";a", "alpha"], [";b", "beta"]] }] },
+        "mac": { "platform": "mac" },
+        "pc2": { "platform": "windows" }
+      },
+      "steps": [
+        { "on": "pc", "do": "sync" },
+        { "on": "pc", "do": "delete", "snippet": ";b" },
+        { "on": "pc", "do": "sync" },
+        { "on": "mac", "do": "sync" },
+        { "do": "removeFile", "of": "pc" },
+        { "on": "pc2", "do": "sync" },
+        { "on": "pc2", "do": "expect", "library": [{ "group": "Work", "snippets": [[";a", "alpha"]] }] },
+        { "do": "settle" }
+      ]
+    },
+    {
+      "name": "a sync that's cut short is finished by the next one, and nothing is sent back",
+      "devices": {
+        "pc": { "platform": "windows", "library": [{ "group": "Work", "snippets": [[";a", "alpha"], [";b", "beta"], [";c", "gamma"]] }], "settings": { "appearance": "light" } },
+        "mac": { "platform": "mac", "settings": { "appearance": "light" } }
+      },
+      "steps": [
+        { "do": "settle" },
+        { "on": "pc", "do": "set", "snippet": ";a", "text": "ALPHA" },
+        { "on": "pc", "do": "delete", "snippet": ";b" },
+        { "on": "pc", "do": "add", "group": "New", "snippet": ";n", "text": "new" },
+        { "on": "pc", "do": "setGroup", "group": "New", "onlyIn": ["Slack.exe"] },
+        { "on": "pc", "do": "move", "snippet": ";c", "group": "New" },
+        { "on": "pc", "do": "setting", "name": "appearance", "value": "dark" },
+        { "on": "pc", "do": "sync" },
+        { "on": "mac", "do": "sync", "stop": "before saving the snippets" },
+        { "on": "mac", "do": "record", "expectNothing": true },
+        { "on": "mac", "do": "sync", "stop": "after saving the snippets" },
+        { "on": "mac", "do": "record", "expectNothing": true },
+        { "do": "settle" },
+        { "on": "pc", "do": "expect", "library": [{ "group": "Work", "snippets": [[";a", "ALPHA"]] }, { "group": "New", "onlyIn": ["Slack.exe"], "snippets": [[";n", "new"], [";c", "gamma"]] }], "settings": { "appearance": "dark" } },
+        { "on": "mac", "do": "expect", "library": [{ "group": "Work", "snippets": [[";a", "ALPHA"]] }, { "group": "New", "onlyIn": ["Slack"], "snippets": [[";n", "new"], [";c", "gamma"]] }], "settings": { "appearance": "dark" } }
+      ]
+    },
+    {
+      "name": "joining that's cut short doesn't double anything",
+      "devices": {
+        "mac": { "platform": "mac", "library": [{ "group": "Work", "snippets": [[";a", "alpha"]] }] },
+        "pc": { "platform": "windows", "library": [{ "group": "Mine", "snippets": [[";b", "beta"], ["", "kept only"]] }] },
+        "pc2": { "platform": "windows", "library": "examples" }
+      },
+      "steps": [
+        { "on": "mac", "do": "sync" },
+        { "on": "pc", "do": "sync", "stop": "before saving the snippets" },
+        { "on": "pc", "do": "sync", "stop": "after saving the snippets" },
+        { "on": "pc2", "do": "sync", "stop": "before saving the snippets" },
+        { "do": "settle" },
+        { "on": "mac", "do": "expect", "library": [{ "group": "Work", "snippets": [[";a", "alpha"]] }, { "group": "Mine", "snippets": [[";b", "beta"], ["", "kept only"]] }] }
+      ]
+    },
+    {
+      "name": "snippets and settings that were lost here come back instead of being deleted everywhere",
+      "devices": {
+        "pc": { "platform": "windows", "library": [{ "group": "Work", "snippets": [[";a", "alpha"]] }], "settings": { "appearance": "dark" } },
+        "mac": { "platform": "mac", "settings": { "appearance": "light" } }
+      },
+      "steps": [
+        { "on": "pc", "do": "sync" },
+        { "do": "settle" },
+        { "on": "pc", "do": "lose", "settings": { "appearance": "system" } },
+        { "do": "settle" },
+        { "on": "pc", "do": "expect", "library": [{ "group": "Work", "snippets": [[";a", "alpha"]] }], "settings": { "appearance": "dark" } }
+      ]
+    },
+    {
+      "name": "a part that's switched off here stays as it is, and still passes on what others change",
+      "devices": {
+        "pc": { "platform": "windows", "library": [{ "group": "Work", "snippets": [[";a", "alpha"]] }], "settings": { "appearance": "dark" } },
+        "mac": { "platform": "mac", "settings": { "appearance": "light" } }
+      },
+      "steps": [
+        { "do": "settle" },
+        { "on": "mac", "do": "switch", "part": "snippets", "to": false },
+        { "on": "mac", "do": "set", "snippet": ";a", "text": "only on the Mac" },
+        { "on": "mac", "do": "add", "group": "Work", "snippet": ";m", "text": "made on the Mac" },
+        { "on": "pc", "do": "set", "snippet": ";a", "text": "ALPHA" },
+        { "on": "pc", "do": "setting", "name": "appearance", "value": "system" },
+        { "on": "pc", "do": "sync" },
+        { "on": "mac", "do": "sync" },
+        { "on": "pc", "do": "sync" },
+        { "on": "mac", "do": "expect", "library": [{ "group": "Work", "snippets": [[";a", "only on the Mac"], [";m", "made on the Mac"]] }], "settings": { "appearance": "system" } },
+        { "on": "pc", "do": "expect", "library": [{ "group": "Work", "snippets": [[";a", "ALPHA"]] }] },
+        { "on": "mac", "do": "switch", "part": "snippets", "to": true },
+        { "do": "settle" },
+        { "on": "pc", "do": "expect", "library": [{ "group": "Work", "snippets": [[";a", "ALPHA"], [";m", "made on the Mac"]] }] }
+      ]
+    },
+    {
+      "name": "going back to an earlier version counts as the newest change",
+      "devices": {
+        "pc": { "platform": "windows", "library": [{ "group": "Work", "snippets": [[";a", "alpha"], [";b", "beta"]] }] },
+        "mac": { "platform": "mac" }
+      },
+      "steps": [
+        { "do": "settle" },
+        { "on": "pc", "do": "keepCopy" },
+        { "on": "mac", "do": "set", "snippet": ";a", "text": "a mistake" },
+        { "on": "mac", "do": "delete", "snippet": ";b" },
+        { "on": "mac", "do": "add", "group": "Work", "snippet": ";c", "text": "gamma" },
+        { "do": "settle" },
+        { "on": "pc", "do": "restoreCopy" },
+        { "do": "settle" },
+        { "on": "mac", "do": "expect", "library": [{ "group": "Work", "snippets": [[";a", "alpha"], [";b", "beta"]] }] }
+      ]
+    },
+    {
+      "name": "what a newer Drawer wrote isn't lost by changing something else",
+      "devices": {
+        "pc": { "platform": "windows", "settings": { "appearance": "light" } }
+      },
+      "steps": [
+        { "do": "putFile", "of": "newer", "file": { "format": "drawer-sync", "version": 1, "device": { "id": "newer", "name": "New Mac", "platform": "mac" }, "synced": 5, "later": true, "groups": { "g1": { "at": 5, "by": "newer", "value": { "name": "Work", "enabled": true, "order": 1024, "icon": "star" } } }, "snippets": { "s1": { "at": 5, "by": "newer", "value": { "group": "g1", "order": 1024, "abbreviation": ";a", "text": "alpha", "expand": "onTuesdays", "color": "red" } }, "s2": { "at": 5, "by": "newer", "value": { "group": "nowhere", "order": 1024, "abbreviation": ";lost", "text": "without a group" } } }, "settings": { "appearance": { "at": 5, "by": "newer", "value": "sepia" }, "somethingNew": { "at": 5, "by": "newer", "value": [1, 2] } } } },
+        { "on": "pc", "do": "sync" },
+        { "on": "pc", "do": "expect", "library": [{ "group": "Work", "snippets": [[";a", "alpha"]] }, { "group": "Snippets", "snippets": [[";lost", "without a group"]] }] },
+        { "on": "pc", "do": "set", "snippet": ";a", "text": "ALPHA" },
+        { "on": "pc", "do": "setGroup", "group": "Work", "name": "Office" },
+        { "on": "pc", "do": "sync" },
+        { "do": "expectFile", "of": "pc", "kind": "snippets", "id": "s1", "value": { "group": "g1", "order": 1024, "abbreviation": ";a", "text": "ALPHA", "expand": "onTuesdays", "color": "red" } },
+        { "do": "expectFile", "of": "pc", "kind": "groups", "id": "g1", "value": { "name": "Office", "enabled": true, "order": 1024, "icon": "star" } },
+        { "do": "expectFile", "of": "pc", "kind": "settings", "id": "somethingNew", "value": [1, 2] }
+      ]
+    },
+    {
+      "name": "a snippet that takes a deleted one's number isn't taken for it",
+      "devices": {
+        "pc": { "platform": "windows", "library": [{ "group": "Work", "snippets": [[";a", "alpha"], [";b", "beta"]] }] },
+        "mac": { "platform": "mac" }
+      },
+      "steps": [
+        { "do": "settle" },
+        { "on": "pc", "do": "delete", "snippet": ";b" },
+        { "on": "pc", "do": "add", "group": "Work", "snippet": ";new", "text": "new" },
+        { "on": "pc", "do": "record" },
+        { "on": "mac", "do": "delete", "snippet": ";b" },
+        { "do": "settle" },
+        { "on": "mac", "do": "expect", "library": [{ "group": "Work", "snippets": [[";a", "alpha"], [";new", "new"]] }] }
+      ]
+    },
+    {
+      "name": "a deleted snippet's text doesn't stay in Drive",
+      "devices": {
+        "pc": { "platform": "windows", "library": [{ "group": "Work", "snippets": [[";a", "very private"]] }] },
+        "mac": { "platform": "mac" }
+      },
+      "steps": [
+        { "do": "settle" },
+        { "on": "mac", "do": "delete", "snippet": ";a" },
+        { "do": "settle" },
+        { "do": "expectNowhere", "text": "very private" }
+      ]
+    }
+  ]
+}

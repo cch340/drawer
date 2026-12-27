@@ -1,6 +1,6 @@
 # Checks every pull request, and main after each merge: builds each app and runs its checks.
 # A pull request runs only what it could break: the Mac's when macos/ changed, Windows' when
-# windows/ changed, neither for docs. It makes no files to download; release.yml does that.
+# windows/ changed, both for the cases in shared/, neither for docs. It makes no files to download; release.yml does that.
 # Nothing here has the release keys, so it's safe for a pull request from anyone.
 name: Checks
 
@@ -37,8 +37,8 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             files="$(git diff --name-only HEAD^1 HEAD)"
             echo "$files"
-            grep -qE '^(macos/|\.github/workflows/checks\.yml$)' <<< "$files" || mac=false
-            grep -qE '^(windows/|\.github/workflows/checks\.yml$)' <<< "$files" || windows=false
+            grep -qE '^(macos/|shared/|\.github/workflows/checks\.yml$)' <<< "$files" || mac=false
+            grep -qE '^(windows/|shared/|\.github/workflows/checks\.yml$)' <<< "$files" || windows=false
           fi
           echo "mac=$mac" | tee -a "$GITHUB_OUTPUT"
           echo "windows=$windows" | tee -a "$GITHUB_OUTPUT"

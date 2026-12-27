@@ -79,6 +79,7 @@ pub struct Tools {
     pub login: LoginStore,
     pub updates: crate::updates::Updates,
     pub open_key: OpenKey,
+    pub sync: crate::sync::runner::Sync,
 }
 
 impl Tools {

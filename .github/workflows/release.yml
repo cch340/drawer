@@ -130,8 +130,13 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
+      # What Drawer signs in to Google with, for sync (docs/modules/sync.md).
       - name: Build
-        run: windows/scripts/release.ps1
+        env:
+          DRAWER_GOOGLE_CLIENT: ${{ secrets.DRAWER_GOOGLE_CLIENT }}
+        run: |
+          if ($env:GITHUB_REF -like "refs/tags/v*" -and -not $env:DRAWER_GOOGLE_CLIENT) { throw "DRAWER_GOOGLE_CLIENT isn't in the repository's secrets: this release couldn't sync." }
+          windows/scripts/release.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: windows

@@ -234,6 +234,15 @@ impl App {
         std::mem::take(&mut self.requests)
     }
 
+    /// Writes the snippets and settings now, for sync, which must know that they're kept.
+    pub fn save_now(&self) -> std::io::Result<()> {
+        if self.live {
+            self.shared.library.save(&self.library_path)?;
+            self.shared.settings.save(&self.settings_path)?;
+        }
+        Ok(())
+    }
+
     pub fn settings(&self) -> &Settings {
         &self.shared.settings
     }

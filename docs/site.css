@@ -1,0 +1,62 @@
+/* The style of index.html and privacy.html. */
+:root {
+  color-scheme: light dark;
+  --back: #fbfbfc; --text: #1d1f25; --quiet: #5b606b; --line: #e1e3e8; --accent: #c4146f; --on-accent: #fff;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --back: #191b20; --text: #f0f1f4; --quiet: #a5aab5; --line: #33363f; --accent: #ff77b9; --on-accent: #1d1f25; }
+  /* Drawer's icon is as dark as the page. */
+  img[src$="icon.png"] { filter: drop-shadow(0 0 1px #8b909c); }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--back); color: var(--text); font: 17px/1.6 system-ui, sans-serif; }
+a { color: var(--accent); text-underline-offset: 3px; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+h1, h2 { line-height: 1.2; text-wrap: balance; }
+img { display: block; max-width: 100%; height: auto; }
+
+header, main, footer { max-width: 840px; margin: 0 auto; padding: 0 24px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 24px; }
+header a { color: var(--quiet); text-decoration: none; }
+header a:hover { color: var(--text); text-decoration: underline; }
+header .home { display: flex; align-items: center; gap: 8px; color: var(--text); font-weight: 600; }
+footer { margin-top: 72px; padding-bottom: 48px; }
+footer p { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; padding-top: 24px; border-top: 1px solid var(--line); font-size: 15px; }
+
+/* The home page */
+.intro { padding: 56px 0 48px; text-align: center; }
+.intro img { margin: 0 auto 16px; }
+.intro h1 { margin: 0; font-size: 48px; letter-spacing: -0.02em; }
+.intro p { max-width: 30em; margin: 12px auto 28px; color: var(--quiet); font-size: 20px; line-height: 1.45; text-wrap: balance; }
+.download { display: inline-block; padding: 11px 24px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-weight: 600; text-decoration: none; }
+.download:hover { filter: brightness(1.08); }
+.shot { border-radius: 10px; box-shadow: 0 0 0 1px var(--line), 0 16px 40px rgb(0 0 0 / 0.14); }
+/* A Mac window's own corners: the picture is black outside them. */
+.mac { border-radius: 2.9% / 3.6%; }
+figure { margin: 0; }
+figcaption { margin-top: 14px; color: var(--quiet); font-size: 15px; text-align: center; }
+.home-page h2 { margin: 72px 0 12px; font-size: 28px; letter-spacing: -0.01em; }
+.tools { margin: 0; }
+.tools div { display: grid; grid-template-columns: 9em 1fr; gap: 16px; padding: 14px 0; border-top: 1px solid var(--line); }
+.tools dt { font-weight: 600; }
+.tools dd { margin: 0; }
+.tools small { color: var(--quiet); font-size: 15px; }
+.sync p { max-width: 38em; margin: 0 0 28px; }
+
+/* The privacy policy */
+.policy { padding-top: 40px; }
+.policy > * { max-width: 660px; }
+.policy h1 { margin: 0; font-size: 38px; letter-spacing: -0.02em; }
+.policy .date { margin: 8px 0 28px; color: var(--quiet); }
+.policy h2 { margin: 40px 0 8px; font-size: 21px; }
+.policy p { margin: 0 0 14px; }
+.policy ul { margin: 0 0 14px; padding-left: 22px; }
+.policy li { margin-bottom: 10px; }
+
+@media (max-width: 560px) {
+  .intro { padding: 32px 0; }
+  .intro h1 { font-size: 40px; }
+  .intro p { font-size: 18px; }
+  .tools div { grid-template-columns: 1fr; gap: 0; }
+  .home-page h2 { margin-top: 56px; font-size: 24px; }
+}

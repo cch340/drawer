@@ -827,7 +827,7 @@ fn set<T: PartialEq>(slot: &mut T, value: Option<T>) {
     }
 }
 
-fn apply_settings(s: &FileSettings, tools: &mut Tools) {
+pub(crate) fn apply_settings(s: &FileSettings, tools: &mut Tools) {
     set(&mut tools.settings.theme, named(&s.appearance));
     let accent = if s.accent.as_deref() == Some("system") { Some(AccentChoice::Windows) } else { named(&s.accent).filter(|a| *a != AccentChoice::Windows) };
     set(&mut tools.settings.accent, accent);

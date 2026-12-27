@@ -1,8 +1,8 @@
 //! The debug harness. `Drawer.exe --debug-…` runs one part of Drawer or of a tool, without the
 //! tray, shortcuts, links or real settings:
 //!
-//! - `--debug-settings 0-7 [--grab-to file.png] [--show-in-captures] [--quit-after S]`: the
-//!   Settings window on General, Appearance, Cropmark, Clipmark, Typemark, Screenmark, Shortcuts or About, over sample tools
+//! - `--debug-settings 0-8 [--grab-to file.png] [--show-in-captures] [--quit-after S]`: the
+//!   Settings window on General, Appearance, Cropmark, Clipmark, Typemark, Screenmark, Shortcuts, Sync or About, over sample tools
 //!   (default settings, a sample history in memory, a local "Open at login"). Prints
 //!   `WINDOW x,y,w,h "Drawer Settings" … HWND n`; `--grab-to` saves an image of it.
 //!   `--theme light|dark` and `--accent teal` (any of Settings' names) set the appearance.
@@ -10,6 +10,8 @@
 //!   Import panel (Import works on the sample tools: nothing real changes).
 //!   `--update 1.3.0 [--update-state checking|downloading|installing|failed]`, or `--update-state newest|idle`: About with that
 //!   known about new versions. Nothing is looked for or installed.
+//!   `--sync off|waiting|found|on|syncing|again|failed|leaving|versions`: page 7 in that state, over
+//!   samples. Nothing signs in or syncs.
 //!   `--lose-gpu-after S` destroys the shared graphics device then, as a driver reset would.
 //!   Prints `GPU generation N` as Settings' device changes: 0 means it shares the device the
 //!   tools made, and a new number after a loss means it recovered.
@@ -81,7 +83,7 @@ fn settings(args: &[String]) -> i32 {
         return 2;
     }
     if page.is_none() && panel.is_none() && step.is_none() {
-        eprintln!("--debug-settings needs a page number 0-7 (General, Appearance, Cropmark, Clipmark, Typemark, Screenmark, Shortcuts, About)");
+        eprintln!("--debug-settings needs a page number 0-8 (General, Appearance, Cropmark, Clipmark, Typemark, Screenmark, Shortcuts, Sync, About)");
         return 2;
     }
     drawer_win::exclude::set_show_in_captures(args.iter().any(|a| a == "--show-in-captures"));
@@ -128,6 +130,15 @@ fn settings(args: &[String]) -> i32 {
             _ => State::Idle,
         };
         drawer.tools.updates = Updates::pretend(state, version.as_deref());
+    }
+    if let Some(state) = value(args, "--sync") {
+        match crate::sync::runner::Sync::pretend(&state) {
+            Some(sync) => (drawer.tools.sync, drawer.sync_at_start) = (sync, Some(state)),
+            None => {
+                eprintln!("--sync doesn't know {state}");
+                return 2;
+            }
+        }
     }
     match value(args, "--transfer").as_deref() {
         Some("export") => drawer.transfer_at_start = Some(None),

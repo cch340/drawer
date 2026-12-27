@@ -196,7 +196,7 @@ cargo run -p drawer --example make_icon     # redraw drawer/assets/drawer.ico an
 ```
 
 `Drawer.exe --debug-…` is the harness for everything:
-- `--debug-settings 0-7 [--grab-to out.png] [--theme dark] [--accent teal] [--lose-gpu-after S] [--transfer export|import --file f.drawer] [--update 1.3.0 --update-state downloading]`: the Settings window over sample tools (`--transfer`: General's Export or Import panel; `7 --update`: About with its Updates).
+- `--debug-settings 0-8 [--grab-to out.png] [--theme dark] [--accent teal] [--lose-gpu-after S] [--transfer export|import --file f.drawer] [--update 1.3.0 --update-state downloading]`: the Settings window over sample tools (`--transfer`: General's Export or Import panel; `8 --update`: About with its Updates; `7 --sync on`: Sync, in one of the states in `docs/modules/sync.md`).
 - `--debug-launcher [--query rec] [--tool cropmark] [--recording running|paused]`: the panel, over sample tools; choosing something only prints it.
 - `--debug-welcome welcome|import|tools|permissions|ready [--file f.drawer]`: a step of the window a new install starts with (`import` needs the file).
 - `--debug-popup`, `--debug-actions`, `--debug-read`: Clipmark's.
