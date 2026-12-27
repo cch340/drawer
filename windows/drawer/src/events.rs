@@ -62,6 +62,10 @@ pub enum ShellEvent {
     AccessSetUp(Result<(), Option<String>>),
     /// Setup or the uninstaller asks Drawer to quit.
     Quit,
+    /// Settings › Sync: a button.
+    Sync(crate::sync::runner::Ask),
+    /// What Google or its Drive answered, to the job with this number.
+    SyncAnswered(u64, Box<crate::sync::runner::Answer>),
     /// Look for a new version now: the menu's or Settings' button.
     CheckForUpdates,
     /// See whether the daily look is due.

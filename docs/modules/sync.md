@@ -1,14 +1,18 @@
 # Sync
 
-**Files:** `windows/drawer/src/sync/*.rs`, `shared/sync-cases.json`
+**Files:** `windows/drawer/src/sync/*.rs`, `windows/drawer/src/sync_ui.rs`, `shared/sync-cases.json`
 
-The same snippets and settings on all of a person's devices, through a hidden folder in their own Google Drive. **Being built:** the merging rules and the kept copies are done on Windows. Sign-in, the Settings page and the Mac app aren't.
+The same snippets and settings on all of a person's devices, through a hidden folder in their own Google Drive. **Being built:** done on Windows but not yet tried with a real Google account. The Mac app has none of it.
 
 | File | Does |
 |---|---|
 | `doc.rs` | The format, and how two copies become one. Pure |
 | `engine.rs` | What changed here, and what has to change here. Pure |
 | `backup.rs` | The copies kept before sync changes anything |
+| `settings.rs` | The settings that sync, by name |
+| `google.rs` | Signing in, and the folder in Google Drive |
+| `runner.rs` | When a sync runs, and what Settings shows. Google is asked on threads; snippets and settings change only on the event loop |
+| `sync_ui.rs` | Settings › Sync |
 | `cases.rs` | Runs the shared cases, and random changes on three devices (tests only) |
 
 ## What syncs
@@ -50,12 +54,22 @@ Times are Unix milliseconds. `left` marks a disconnected device. A higher `versi
 
 Both apps must pass every case in `shared/sync-cases.json`. Each has made-up devices and steps: `sync` (`stop` cuts it short), `record`, `settle` (all sync until nothing changes), edits, and `expect…`. A rule that changes gets a case first.
 
-`cargo test -p drawer --lib sync`
+`cargo test -p drawer --lib sync` also runs two PCs against a pretend Google.
+
+## When it syncs
+
+Drawer looks for changes at most every 2 seconds and sends them 5 seconds after the last one. It syncs every 5 minutes anyway, and tries again 2 minutes after a failure. A device writes its file at least every 15 minutes, so the others show when it last synced.
+
+`%APPDATA%\Drawer\Sync` holds `google.dat` (the sign-in, encrypted with DPAPI), `state.json` and `Copies`. The first two go on Disconnect.
+
+`--debug-settings 7 --sync off|waiting|found|on|syncing|again|failed|leaving|versions` shows the page in that state over samples. Nothing signs in.
 
 ## Google
 
 Registered once, in the owner's Google Cloud project: Drive API on, External, only the `drive.appdata` scope, one **Desktop app** client for both systems.
 
-- The client file is `~/.drawer-google/client.json`. **Never commit or print it:** this repo is public, and Google's terms don't allow credentials in open source projects.
-- In **Testing**, only listed test users can sign in, and each sign-in lasts 7 days. Publishing needs a home page and a privacy page (drafts: `docs/index.html`, `docs/privacy.html`).
+- Signing in: the system browser, a one-time address on `127.0.0.1`, PKCE and `state`.
+- **Never call Google's `revoke`** when one device disconnects: it signs out every device of that person.
+- The client is built in from `~/.drawer-google/client.json`, or from `DRAWER_GOOGLE_CLIENT` (the file's text; a repository secret on GitHub, still to be added). Without it, Drawer builds but can't sync, and a tagged release fails. **Never commit or print it:** this repo is public, and Google's terms don't allow credentials in open source projects.
+- In **Testing**, only listed test users can sign in, and each sign-in lasts 7 days. Publishing needs a home page and a privacy page (`docs/index.html`, `docs/privacy.html`, for GitHub Pages; not online yet).
 - Google deletes a client nobody used for six months, after an email.

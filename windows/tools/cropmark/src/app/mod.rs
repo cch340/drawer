@@ -301,6 +301,11 @@ impl App {
     }
 
     /// Saves settings after a change (errors are shown, not fatal).
+    /// Writes the settings now, for sync, which must know that they're kept.
+    pub fn save_now(&self) -> std::io::Result<()> {
+        self.settings.save(&self.settings_path)
+    }
+
     fn save_settings(&mut self) {
         self.saved_settings = self.settings.clone();
         if let Err(e) = self.settings.save(&self.settings_path) {

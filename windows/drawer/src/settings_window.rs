@@ -1,6 +1,6 @@
 //! Drawer's Settings window: General (sign-in, which tools are on), Appearance (theme and
 //! accent, for every tool), Cropmark, Clipmark, Typemark, Screenmark, Shortcuts (every tool's, with the
-//! recorder), About.
+//! recorder), Sync (`sync_ui`), About.
 //!
 //! Windows 11 Settings is the model: a sidebar of pages, then each setting as its own row in
 //! a card (an icon, a title, a one-line description, its control on the right). The accent
@@ -43,11 +43,12 @@ pub enum Page {
     Typemark,
     Screenmark,
     Shortcuts,
+    Sync,
     About,
 }
 
 impl Page {
-    pub const ALL: [Page; 8] = [Page::General, Page::Appearance, Page::Cropmark, Page::Clipmark, Page::Typemark, Page::Screenmark, Page::Shortcuts, Page::About];
+    pub const ALL: [Page; 9] = [Page::General, Page::Appearance, Page::Cropmark, Page::Clipmark, Page::Typemark, Page::Screenmark, Page::Shortcuts, Page::Sync, Page::About];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -58,6 +59,7 @@ impl Page {
             Page::Typemark => "Typemark",
             Page::Screenmark => "Screenmark",
             Page::Shortcuts => "Shortcuts",
+            Page::Sync => "Sync",
             Page::About => "About",
         }
     }
@@ -72,6 +74,7 @@ impl Page {
             Page::Typemark => glyph::FONT,
             Page::Screenmark => glyph::VIDEO,
             Page::Shortcuts => glyph::KEYBOARD,
+            Page::Sync => glyph::CLOUD,
             Page::About => glyph::INFO,
         }
     }
@@ -212,6 +215,7 @@ pub struct SettingsWindow {
     problem: Option<String>,
     /// Settings › General › Move to another device.
     pub(crate) transfer: crate::transfer_ui::TransferUi,
+    pub(crate) sync: crate::sync_ui::SyncUi,
     /// Whether Drawer has the permission to work over administrator apps.
     ui_access: bool,
     /// Its install is under way (Windows is asking, or it's copying).
@@ -237,6 +241,7 @@ impl SettingsWindow {
             scroll_to: None,
             problem: None,
             transfer: Default::default(),
+            sync: Default::default(),
             ui_access: drawer_win::access::has_ui_access(),
             access_busy: false,
         }
@@ -278,6 +283,7 @@ impl SettingsWindow {
             self.print_screen_setting = cropmark::app::registry::print_screen_setting();
             self.confirm_clear = false;
             self.problem = None;
+            self.sync = Default::default();
         }
     }
 
@@ -1023,6 +1029,7 @@ impl UiWindow<DrawerUi> for SettingsWindow {
                     Page::Typemark => self.snippets(ui, app),
                     Page::Screenmark => self.recordings(ui, app),
                     Page::Shortcuts => self.shortcuts(ui, app),
+                    Page::Sync => self.sync.show(ui, app),
                     Page::About => self.about(ui, app),
                 }
                 ui.add_space(24.0);

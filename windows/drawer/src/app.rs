@@ -99,6 +99,8 @@ pub fn run(args: &[String]) -> i32 {
 
 /// The tools with their real settings and history.
 fn live_tools(proxy: &EventLoopProxy<DrawerEvent>, pool: &GpuPool) -> (Tools, Option<String>) {
+    // Before the tools: a settings or snippets file that can't be read is replaced as they start.
+    let sync = crate::sync::runner::Sync::load(Proxy::mapped(proxy.clone(), DrawerEvent::Shell));
     let crop = Proxy::mapped(proxy.clone(), DrawerEvent::Cropmark);
     let clip = Proxy::mapped(proxy.clone(), DrawerEvent::Clipmark);
     let cropmark = cropmark::app::App::new(crop, pool.clone());
@@ -113,7 +115,7 @@ fn live_tools(proxy: &EventLoopProxy<DrawerEvent>, pool: &GpuPool) -> (Tools, Op
     let typemark = typemark::app::App::open(Proxy::mapped(proxy.clone(), DrawerEvent::Typemark), pool.clone());
     let screenmark = screenmark::app::App::open(Proxy::mapped(proxy.clone(), DrawerEvent::Screenmark), pool.clone());
     let settings = DrawerSettings::load(&DrawerSettings::path(false));
-    (Tools { cropmark, clipmark, typemark, screenmark, settings, login: LoginStore::Registry, updates: crate::updates::Updates::new(), open_key: Default::default() }, problem)
+    (Tools { cropmark, clipmark, typemark, screenmark, settings, login: LoginStore::Registry, updates: crate::updates::Updates::new(), open_key: Default::default(), sync }, problem)
 }
 
 /// Tools for the harness and tests: Cropmark's and Typemark's settings in `dir`, a sample
@@ -132,7 +134,7 @@ pub(crate) fn harness_tools_with(
     let clipmark = clipmark::app::App::new(clip, pool.clone(), clipmark::debug::sample_store(), dir.join("clipmark.json"), false);
     let typemark = typemark::app::App::new(typ, pool.clone(), dir.join("typemark.json"), dir.join("snippets.json"), false);
     let screenmark = screenmark::app::App::new(rec, pool, dir.join("screenmark.json"), false);
-    Tools { cropmark, clipmark, typemark, screenmark, settings, login: LoginStore::Local(false), updates: Default::default(), open_key: Default::default() }
+    Tools { cropmark, clipmark, typemark, screenmark, settings, login: LoginStore::Local(false), updates: Default::default(), open_key: Default::default(), sync: Default::default() }
 }
 
 /// [`harness_tools_with`] for tests, with no event loop to send to.
@@ -168,6 +170,8 @@ pub struct Drawer {
     pub(crate) launcher_at_start: Option<(Launcher, (i32, i32))>,
     /// Harness: list the text actions on the Shortcuts page (`--actions`).
     pub(crate) show_actions_at_start: bool,
+    /// Settings › Sync opens asking to disconnect (`leaving`), or with the earlier versions.
+    pub(crate) sync_at_start: Option<String>,
     /// Harness: start scrolled down this far (`--scroll`, in points).
     pub(crate) scroll_at_start: Option<f32>,
     started: bool,
@@ -246,6 +250,7 @@ impl Drawer {
             open_panel_at_start: false,
             launcher_at_start: None,
             show_actions_at_start: false,
+            sync_at_start: None,
             scroll_at_start: None,
             started: false,
             live,
@@ -324,6 +329,11 @@ impl Drawer {
             self.open_settings(page, Some((x, y)), el);
             if let Some(win) = self.settings_window.and_then(|id| self.host.content_mut::<SettingsWindow>(id)) {
                 win.show_actions = self.show_actions_at_start;
+                match self.sync_at_start.as_deref() {
+                    Some("leaving") => win.sync.leaving = Some(false),
+                    Some("versions") => win.sync.versions = Some(self.tools.sync.versions()),
+                    _ => {}
+                }
                 win.scroll_to = self.scroll_at_start;
             }
             if let Some(start) = self.transfer_at_start.take()
@@ -365,6 +375,14 @@ impl Drawer {
             let _ = proxy.send_event(ShellEvent::DailyUpdates(yes));
         });
         true
+    }
+
+    /// Sync works on all the tools, and is kept with them for Settings to show.
+    fn with_sync<R>(&mut self, act: impl FnOnce(&mut crate::sync::runner::Sync, &mut Tools) -> R) -> R {
+        let mut sync = std::mem::take(&mut self.tools.sync);
+        let result = act(&mut sync, &mut self.tools);
+        self.tools.sync = sync;
+        result
     }
 
     fn repaint_settings(&self) {
@@ -484,6 +502,14 @@ impl Drawer {
                 }
             }
             ShellEvent::Quit => el.exit(),
+            ShellEvent::Sync(ask) => {
+                self.with_sync(|sync, tools| sync.asked(ask, tools));
+                self.repaint_settings();
+            }
+            ShellEvent::SyncAnswered(job, answer) => {
+                self.with_sync(|sync, tools| sync.answered(job, *answer, tools));
+                self.repaint_settings();
+            }
             ShellEvent::CheckForUpdates => {
                 self.tools.updates.check(false, self.shell_proxy.clone());
                 self.repaint_settings();
@@ -885,6 +911,10 @@ impl Drawer {
                 break;
             }
         }
+        let (sync_wake, sync_changed) = self.with_sync(|sync, tools| sync.tick(tools, Instant::now()));
+        if sync_changed {
+            self.repaint_settings();
+        }
         if self.tools.settings != self.saved_settings {
             if self.tools.settings.appearance() != self.saved_settings.appearance() {
                 self.apply_appearance();
@@ -908,7 +938,7 @@ impl Drawer {
         }
         self.host.repaint_due();
         self.harness_checks();
-        let wake = [self.host.next_repaint(), self.scheduler.next(), self.grab_at, self.quit_at, self.lose_gpu_at]
+        let wake = [self.host.next_repaint(), self.scheduler.next(), self.grab_at, self.quit_at, self.lose_gpu_at, sync_wake]
             .into_iter()
             .chain(tool_wake)
             .flatten()

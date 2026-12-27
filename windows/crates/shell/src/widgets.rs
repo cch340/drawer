@@ -55,6 +55,16 @@ pub fn divider(ui: &mut Ui) {
 /// One setting: an optional icon, a title and an optional description on the left, `control`
 /// on the right. 48 points tall, 64 with a description.
 pub fn setting_row<R>(ui: &mut Ui, glyph: Option<char>, title: &str, description: Option<&str>, control: impl FnOnce(&mut Ui) -> R) -> R {
+    row(ui, glyph, title, description, 200.0, control)
+}
+
+/// A [`setting_row`] with nothing to click: the words take the whole width.
+pub fn info_row(ui: &mut Ui, glyph: char, title: &str, description: &str) {
+    row(ui, Some(glyph), title, Some(description), 0.0, |_| {});
+}
+
+/// `reserved`: the width kept for the control.
+fn row<R>(ui: &mut Ui, glyph: Option<char>, title: &str, description: Option<&str>, reserved: f32, control: impl FnOnce(&mut Ui) -> R) -> R {
     let p = palette(ui);
     let height = if description.is_some() { 60.0 } else { 44.0 };
     ui.allocate_ui_with_layout(vec2(ui.available_width(), height), Layout::left_to_right(Align::Center), |ui| {
@@ -63,13 +73,15 @@ pub fn setting_row<R>(ui: &mut Ui, glyph: Option<char>, title: &str, description
             ui.label(icon(g, 18.0).color(p.text));
             ui.add_space(8.0);
         }
-        let text_width = (ui.available_width() - 200.0).max(120.0);
+        let text_width = (ui.available_width() - reserved).max(120.0);
         ui.allocate_ui_with_layout(vec2(text_width, height), Layout::top_down(Align::Min).with_main_justify(false), |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space(if description.is_some() { 10.0 } else { 12.0 });
             ui.label(RichText::new(title).size(14.0).color(p.text));
             if let Some(d) = description {
                 ui.add(egui::Label::new(RichText::new(d).size(12.0).color(p.text_secondary)).wrap());
+                // Under a second line.
+                ui.add_space(10.0);
             }
         });
         ui.with_layout(Layout::right_to_left(Align::Center), control).inner
@@ -346,6 +358,11 @@ pub mod glyph {
     pub const TIMER: char = '\u{E916}';
     pub const CAMERA: char = '\u{E960}';
     pub const SYNC: char = '\u{E895}';
+    pub const CLOUD: char = '\u{E753}';
+    pub const HOME: char = '\u{E80F}';
+    pub const SLIDERS: char = '\u{E9E9}';
+    pub const LAPTOP: char = '\u{E7F8}';
+    pub const BACK: char = '\u{E72B}';
     pub const DOWNLOAD: char = '\u{E896}';
     pub const FULL_SCREEN: char = '\u{E740}';
     pub const TEXT_SCAN: char = '\u{E8C1}';

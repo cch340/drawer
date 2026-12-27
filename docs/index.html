@@ -1,18 +1,41 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Drawer</title><meta name="viewport" content="width=device-width, initial-scale=1"><style>:root{color-scheme:light dark}body{font:17px/1.6 system-ui,sans-serif;max-width:680px;margin:0 auto;padding:48px 24px}img{border-radius:20px}h1{line-height:1.2}h2{margin-top:2em;font-size:1.2em}</style></head>
+<head>
+<meta charset="utf-8">
+<title>Drawer</title>
+<meta name="description" content="A set of small utility apps for macOS and Windows, in one menu bar or tray app.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="images/icon.png">
+<link rel="stylesheet" href="site.css">
+</head>
 <body>
+<main class="home-page">
+<div class="intro">
+<img src="images/icon.png" width="112" height="112" alt="">
 <h1>Drawer</h1>
-<p>A set of small utility apps for macOS and Windows, in one menu bar or tray app:</p>
-<ul>
-<li><b>Cropmark</b> captures your screen and lets you mark it up.</li>
-<li><b>Clipmark</b> keeps what you copy and pastes it back from a searchable list.</li>
-<li><b>Typemark</b> turns abbreviations into text as you type.</li>
-<li><b>Tilemark</b> (Mac only) moves and resizes windows with shortcuts.</li>
-<li><b>Screenmark</b> records the screen.</li>
-</ul>
+<p>A set of small utility apps for macOS and Windows, in one menu bar or tray app.</p>
+<a class="download" href="https://github.com/cch340/drawer/releases/latest">Download Drawer</a>
+</div>
+<figure>
+<img class="shot mac" src="images/editor.png" width="840" height="670" alt="Cropmark's editor, with an arrow, numbered steps, a highlight and blurred text on a screenshot">
+<figcaption>Marking up a screenshot in Cropmark, on a Mac</figcaption>
+</figure>
+
+<h2>What's in it</h2>
+<dl class="tools">
+<div><dt>Cropmark</dt><dd>Captures your screen and lets you mark it up.</dd></div>
+<div><dt>Clipmark</dt><dd>Keeps what you copy and pastes it back from a searchable list.</dd></div>
+<div><dt>Typemark</dt><dd>Turns abbreviations into text as you type.</dd></div>
+<div><dt>Tilemark</dt><dd>Moves and resizes windows with shortcuts. <small>Mac only</small></dd></div>
+<div><dt>Screenmark</dt><dd>Records the screen.</dd></div>
+</dl>
+
+<section class="sync">
 <h2>Sync with Google Drive</h2>
 <p>If you choose to connect Google Drive, Drawer keeps your snippets and settings the same on all your devices. It uses a hidden folder of its own in your Drive and can't see your other files. Your clipboard history never syncs.</p>
-<p><a href="https://github.com/cch340/drawer/releases/latest">Download Drawer</a> · <a href="https://github.com/cch340/drawer">Source code</a> · <a href="privacy.html">Privacy policy</a></p>
+<img class="shot" src="images/sync.png" width="900" height="640" loading="lazy" alt="Drawer's Sync settings on Windows: in sync, with switches for snippets and settings, and a list of two devices">
+</section>
+</main>
+<footer><p><a href="https://github.com/cch340/drawer">Source code</a> <a href="privacy.html">Privacy policy</a></p></footer>
 </body>
 </html>

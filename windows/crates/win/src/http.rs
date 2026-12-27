@@ -1,4 +1,4 @@
-//! Fetching a file over HTTPS with Windows' own HTTP client (WinHTTP): it uses the PC's proxy
+//! Fetching a file, or asking a service something, over HTTPS with Windows' own HTTP client (WinHTTP): it uses the PC's proxy
 //! settings and certificates. Only `https://` is allowed, except to this PC itself, for tests.
 
 use std::ffi::c_void;
@@ -104,6 +104,52 @@ pub fn get(url: &str, limit: u64, to: &mut dyn Write, mut progress: impl FnMut(u
     Ok(())
 }
 
+/// What a service answered, whatever its status.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Answer {
+    pub status: u32,
+    pub body: Vec<u8>,
+}
+
+/// Sends `body` to `url` and gives the answer, at most `limit` bytes. Redirects aren't followed:
+/// `headers` may hold a key that's for this server only. Blocks.
+pub fn send(method: &str, url: &str, headers: &[(&str, &str)], body: &[u8], limit: usize) -> Result<Answer, String> {
+    let at = parse(url).ok_or("the address isn't one Drawer uses")?;
+    let odd = |s: &str| s.contains(['\r', '\n']);
+    if headers.iter().any(|(name, value)| odd(name) || odd(value)) {
+        return Err("the request made no sense".into());
+    }
+    let headers: Vec<u16> = headers.iter().flat_map(|(name, value)| format!("{name}: {value}\r\n").encode_utf16().collect::<Vec<_>>()).collect();
+    let length = u32::try_from(body.len()).map_err(|_| "it's bigger than it should be")?;
+    // SAFETY: as in `get`; `body` and `headers` outlive the request.
+    unsafe {
+        let session = Handle::new(WinHttpOpen(w!("Drawer"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0))?;
+        WinHttpSetTimeouts(session.0, 15_000, 15_000, 30_000, 30_000).map_err(said)?;
+        let server = Handle::new(WinHttpConnect(session.0, &HSTRING::from(&at.host), at.port, 0))?;
+        let secure = if at.secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
+        let (method, path) = (HSTRING::from(method), HSTRING::from(&at.path));
+        let request = Handle::new(WinHttpOpenRequest(server.0, &method, &path, PCWSTR::null(), PCWSTR::null(), std::ptr::null(), secure))?;
+        let off = (WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES).to_ne_bytes();
+        WinHttpSetOption(Some(request.0), WINHTTP_OPTION_DISABLE_FEATURE, Some(&off)).map_err(said)?;
+        let sent = (!body.is_empty()).then_some(body.as_ptr() as *const c_void);
+        WinHttpSendRequest(request.0, (!headers.is_empty()).then_some(&headers[..]), sent, length, length, 0).map_err(said)?;
+        WinHttpReceiveResponse(request.0, std::ptr::null_mut()).map_err(said)?;
+        let status = number(&request, WINHTTP_QUERY_STATUS_CODE).ok_or("the server's answer made no sense")?;
+        let (mut body, mut buffer) = (Vec::new(), vec![0u8; 64 * 1024]);
+        loop {
+            let mut read = 0u32;
+            WinHttpReadData(request.0, buffer.as_mut_ptr() as *mut _, buffer.len() as u32, &mut read).map_err(said)?;
+            if read == 0 {
+                return Ok(Answer { status, body });
+            }
+            body.extend_from_slice(&buffer[..read as usize]);
+            if body.len() > limit {
+                return Err("it's bigger than it should be".into());
+            }
+        }
+    }
+}
+
 /// A number from the answer's headers.
 unsafe fn number(request: &Handle, what: u32) -> Option<u32> {
     let mut value = 0u32;
@@ -151,6 +197,27 @@ mod tests {
 
     fn reply(status: &str, length: usize, body: &[u8]) -> Vec<u8> {
         [format!("HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n").as_bytes(), body].concat()
+    }
+
+    #[test]
+    fn a_request_carries_its_headers_and_body_and_stays_with_its_server() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/ask?x=1", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (mut got, mut buffer) = (Vec::new(), [0; 4096]);
+            while !got.ends_with(b"hello") {
+                let n = stream.read(&mut buffer).unwrap();
+                got.extend_from_slice(&buffer[..n]);
+            }
+            stream.write_all(b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:9/\r\nContent-Length: 3\r\nConnection: close\r\n\r\nno!").unwrap();
+            String::from_utf8(got).unwrap()
+        });
+        let answer = send("PATCH", &url, &[("Authorization", "Bearer x")], b"hello", 100).unwrap();
+        assert_eq!(answer, Answer { status: 302, body: b"no!".to_vec() });
+        let got = server.join().unwrap();
+        assert!(got.starts_with("PATCH /ask?x=1 HTTP/1.1\r\n") && got.contains("Authorization: Bearer x\r\n"), "{got}");
+        assert!(send("GET", &url, &[("A", "b\r\nC: d")], b"", 100).is_err(), "no header inside another");
     }
 
     #[test]

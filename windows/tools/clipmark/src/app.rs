@@ -278,6 +278,14 @@ impl App {
         std::mem::take(&mut self.messages)
     }
 
+    /// Writes the settings now, for sync, which must know that they're kept.
+    pub fn save_now(&self) -> std::io::Result<()> {
+        if self.live {
+            self.shared.settings.save(&self.settings_path)?;
+        }
+        Ok(())
+    }
+
     pub fn settings(&self) -> &Settings {
         &self.shared.settings
     }
