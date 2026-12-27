@@ -3,6 +3,7 @@
 
 use drawer_win::files::{LocalTime, unique_path};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use windows::Win32::UI::Shell::{FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SHFILEOPSTRUCTW, SHFileOperationW, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR, w};
@@ -14,16 +15,41 @@ pub fn new_path(folder: &Path, t: LocalTime) -> PathBuf {
 }
 
 /// Where the edited version of a recording goes: "… edited.mp4" (or .gif), next to it.
-pub fn edited_path(recording: &Path, extension: &str) -> PathBuf {
+pub fn edited_path(recording: &Path, extension: &str) -> Kept {
     beside_path(recording, "edited", extension)
 }
 
-/// A free name next to `video`: "… `what`.mp4".
-pub fn beside_path(video: &Path, what: &str, extension: &str) -> PathBuf {
+/// The names being written to now: their files may not be there yet.
+static KEPT: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// A free name that nothing else here is given until this is dropped, so that two windows can
+/// save copies of the same video at once.
+#[derive(Debug)]
+pub struct Kept(PathBuf);
+
+impl std::ops::Deref for Kept {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        KEPT.lock().unwrap_or_else(PoisonError::into_inner).retain(|p| *p != self.0);
+    }
+}
+
+/// A free name next to `video`: "… `what`.mp4". Keep it until the file is written.
+pub fn beside_path(video: &Path, what: &str, extension: &str) -> Kept {
     let stem = video.file_stem().unwrap_or_default().to_string_lossy();
     let what = format!(" {what}");
     let stem = stem.strip_suffix(what.as_str()).unwrap_or(&stem);
-    unique_path(video.parent().unwrap_or(Path::new(".")), &format!("{stem}{what}.{extension}"), Path::exists)
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    let taken = |p: &Path| p.exists() || kept.iter().any(|k| k == p);
+    let path = unique_path(video.parent().unwrap_or(Path::new(".")), &format!("{stem}{what}.{extension}"), taken);
+    kept.push(path.clone());
+    Kept(path)
 }
 
 /// Recordings in `folder` that were never finished, with the name each would have had.
@@ -86,9 +112,27 @@ mod tests {
         std::fs::write(dir.join("Someone's.recording.mp4"), "x").unwrap();
         assert_eq!(cut_off(&dir), [(part, dir.join("Recording 2026-12-02 at 09.05.03 2.mp4"))], "never over another file, nor one that isn't ours");
         assert!(cut_off(&dir.join("missing")).is_empty());
-        assert_eq!(edited_path(&first, "gif"), dir.join("Recording 2026-12-02 at 09.05.03 edited.gif"));
+        assert_eq!(*edited_path(&first, "gif"), *dir.join("Recording 2026-12-02 at 09.05.03 edited.gif"));
         std::fs::write(dir.join("Recording 2026-12-02 at 09.05.03 edited.mp4"), "x").unwrap();
-        assert_eq!(edited_path(&dir.join("Recording 2026-12-02 at 09.05.03 edited.mp4"), "mp4"), dir.join("Recording 2026-12-02 at 09.05.03 edited 2.mp4"));
+        assert_eq!(*edited_path(&dir.join("Recording 2026-12-02 at 09.05.03 edited.mp4"), "mp4"), *dir.join("Recording 2026-12-02 at 09.05.03 edited 2.mp4"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn two_copies_at_once_get_their_own_names() {
+        // Nothing is written: the names alone have to differ.
+        let dir = std::env::temp_dir().join("screenmark-tests").join(format!("kept-{}", std::process::id()));
+        let video = dir.join("Trip.mov");
+        let first = beside_path(&video, "compressed", "mp4");
+        let second = beside_path(&video, "compressed", "mp4");
+        assert_eq!((&*first, &*second), (&*dir.join("Trip compressed.mp4"), &*dir.join("Trip compressed 2.mp4")));
+        drop(first);
+        assert_eq!(*beside_path(&video, "compressed", "mp4"), *dir.join("Trip compressed.mp4"), "free again once it's done with");
+        let names: Vec<_> = std::thread::scope(|s| {
+            let all: Vec<_> = (0..8).map(|_| s.spawn(|| beside_path(&video, "edited", "mp4"))).collect();
+            all.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        let different: std::collections::HashSet<_> = names.iter().map(|n| n.to_path_buf()).collect();
+        assert_eq!(different.len(), 8);
     }
 }
