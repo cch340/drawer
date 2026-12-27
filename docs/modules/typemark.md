@@ -2,7 +2,7 @@
 
 **Files:** `Typemark/*.swift`
 
-Snippets: type an abbreviation in any app and it becomes its text. A port of the Windows app's Typemark (`windows/tools/typemark/`), off until it's switched on in Settings › General.
+Snippets: type an abbreviation in any app and it becomes its text. A port of the Windows app's Typemark (`windows/tools/typemark/`), off until it's switched on in Settings › General (a new install's welcome window has it on).
 
 ## What it's for, next to macOS's own
 

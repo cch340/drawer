@@ -2,7 +2,7 @@
 
 **Files:** `Tilemark/*.swift`
 
-Moves and resizes the window in front with a shortcut: halves, quarters, thirds, maximize, center, the next display, and back to where it was. Mac only (Windows has Snap), and off until it's switched on in Settings › General.
+Moves and resizes the window in front with a shortcut: halves, quarters, thirds, maximize, center, the next display, and back to where it was. Mac only (Windows has Snap), and off until it's switched on in Settings › General (a new install's welcome window has it on).
 
 macOS 15 and later tile windows themselves. Tilemark is for what they don't do: thirds, stepping through sizes, and carrying a layout to another display. Dragging to a screen edge is left to macOS.
 

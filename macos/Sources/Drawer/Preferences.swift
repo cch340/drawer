@@ -330,12 +330,13 @@ final class Preferences: ObservableObject {
         didSet { defaults.set(clipmarkEnabled, forKey: "clipmarkEnabled") }
     }
 
-    /// Off until it's switched on: it watches the keyboard, and macOS has text replacement of its own.
+    /// Off until it's switched on (the welcome window has every tool on): it watches the keyboard,
+    /// and macOS has text replacement of its own.
     @Published var typemarkEnabled: Bool {
         didSet { defaults.set(typemarkEnabled, forKey: "typemarkEnabled") }
     }
-    /// Off until it's switched on: macOS tiles windows too, and another window manager may have
-    /// the same shortcuts.
+    /// Off until it's switched on (the welcome window has every tool on): macOS tiles windows too,
+    /// and another window manager may have the same shortcuts.
     @Published var tilemarkEnabled: Bool {
         didSet { defaults.set(tilemarkEnabled, forKey: "tilemarkEnabled") }
     }
@@ -362,6 +363,22 @@ final class Preferences: ObservableObject {
         case .tilemark: tilemarkEnabled
         case .screenmark: screenmarkEnabled
         }
+    }
+
+    func setEnabled(_ tool: DrawerTool, _ on: Bool) {
+        switch tool {
+        case .cropmark: cropmarkEnabled = on
+        case .clipmark: clipmarkEnabled = on
+        case .typemark: typemarkEnabled = on
+        case .tilemark: tilemarkEnabled = on
+        case .screenmark: screenmarkEnabled = on
+        }
+    }
+
+    /// Where the welcome window is; nil once it's done, and for everyone who had Drawer before
+    /// there was one. Until then Clipmark and Typemark don't start (`AppDelegate`).
+    @Published var welcome: WelcomeStep? {
+        didSet { defaults.set(welcome?.rawValue, forKey: "welcome") }
     }
     /// A command with no entry has no shortcut.
     @Published var shortcuts: [CommandID: Shortcut] {
@@ -395,6 +412,7 @@ final class Preferences: ObservableObject {
         tilemarkEnabled = defaults.bool(forKey: "tilemarkEnabled")
         screenmarkEnabled = defaults.object(forKey: "screenmarkEnabled") as? Bool ?? true
         tilemarkCycles = defaults.object(forKey: "tilemark.cycles") as? Bool ?? true
+        welcome = WelcomeStep(rawValue: defaults.string(forKey: "welcome") ?? "")
 
         if let data = defaults.data(forKey: "shortcuts"),
            let stored = try? JSONDecoder().decode([String: Shortcut].self, from: data) {

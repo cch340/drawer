@@ -8,7 +8,7 @@ Settings › General › Move to another device: Export… writes one `.drawer` 
 |---|---|
 | `TransferFile.swift` | The format, and the password. Pure |
 | `Transfer.swift` | `gather` (what's here into a file) and `apply` (a file into here) |
-| `TransferView.swift` | The Settings section and the two sheets |
+| `TransferView.swift` | The Settings section and the two sheets. The welcome window uses the import one too |
 | `TransferChecks.swift` | `--debug-transfer-checks` |
 
 ## What goes in

@@ -25,6 +25,12 @@ final class Updater: NSObject, ObservableObject {
         }
     }
 
+    /// The welcome window's switch. Written even when it's off already: an answer is what stops
+    /// Sparkle from asking.
+    func choose(daily: Bool) {
+        controller?.updater.automaticallyChecksForUpdates = daily
+    }
+
     /// Quitting now is for an update that opens the new version by itself.
     private(set) var isRelaunching = false
 
@@ -67,6 +73,13 @@ final class Updater: NSObject, ObservableObject {
 }
 
 extension Updater: SPUUpdaterDelegate {
+    /// Sparkle asks about daily checks at the second launch. Not while the welcome window is
+    /// waiting, which asks that itself (allowing Screen Recording reopens Drawer).
+    @objc(updaterShouldPromptForPermissionToCheckForUpdates:)
+    func updaterShouldPromptForPermissionToCheck(forUpdates updater: SPUUpdater) -> Bool {
+        Preferences.shared.welcome == nil && UserDefaults.standard.bool(forKey: "SUHasLaunchedBefore")
+    }
+
     func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
         isRelaunching = true
     }
