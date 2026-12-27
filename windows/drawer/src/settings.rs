@@ -9,6 +9,17 @@ use egui::Color32;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// A step of the welcome window (`welcome`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Step {
+    /// Set up as new, or import.
+    Welcome,
+    Tools,
+    Permissions,
+    Ready,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DrawerSettings {
@@ -34,6 +45,9 @@ pub struct DrawerSettings {
     pub open_shortcut: Option<Shortcut>,
     /// The features started last from the panel, newest first (`Feature::key`).
     pub recent: Vec<String>,
+    /// Where a new install is in the welcome window; `None` once it's done, and for everyone
+    /// who had Drawer before it. Until then nothing watches the clipboard or the keyboard.
+    pub welcome: Option<Step>,
 }
 
 /// Ctrl+Shift+D.
@@ -53,6 +67,7 @@ impl Default for DrawerSettings {
             started_before: false,
             open_shortcut: Some(DEFAULT_OPEN_SHORTCUT),
             recent: Vec::new(),
+            welcome: None,
         }
     }
 }
@@ -189,6 +204,7 @@ mod tests {
         std::fs::write(&path, r#"{ "cropmark": false }"#).unwrap();
         let old = DrawerSettings::load(&path);
         assert_eq!((old.theme, old.accent), (ThemeChoice::System, AccentChoice::Magenta), "files from before Appearance");
+        assert_eq!(old.welcome, None, "people updating don't see the welcome window");
         assert_eq!(old.daily_updates, None, "nobody has been asked yet");
         assert_eq!(old.open_shortcut.unwrap().display(), "Ctrl+Shift+D");
         std::fs::write(&path, r#"{ "openShortcut": null }"#).unwrap();

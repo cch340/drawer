@@ -252,32 +252,11 @@ impl SettingsWindow {
     /// allow. One here: working over apps that run as administrator.
     fn permissions(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
         section(ui, "Permissions");
-        card(ui, |ui| {
-            let (allowed, busy) = (self.ui_access, self.access_busy);
-            let mut turn_on = false;
-            setting_row(
-                ui,
-                Some(glyph::SHIELD),
-                "Work over administrator apps",
-                Some("Capture, paste and expand snippets while an app running as administrator, such as Task Manager, is in front"),
-                |ui| {
-                    if allowed {
-                        let p = palette(ui);
-                        ui.label(RichText::new("Allowed").size(14.0).color(p.text_secondary));
-                        ui.label(RichText::new(glyph::CHECK.to_string()).font(drawer_shell::widgets::icon_font(14.0)).color(accent()));
-                    } else if busy {
-                        ui.label(RichText::new("Waiting for Windows…").size(14.0).color(palette(ui).text_secondary));
-                    } else {
-                        turn_on = button(ui, None, "Turn On…").clicked();
-                    }
-                },
-            );
-            if turn_on {
-                self.access_busy = true;
-                self.problem = None;
-                app.events.push(ShellEvent::SetUpAccess);
-            }
-        });
+        if permission_card(ui, self.ui_access, self.access_busy) {
+            self.access_busy = true;
+            self.problem = None;
+            app.events.push(ShellEvent::SetUpAccess);
+        }
         if !self.ui_access {
             note(ui, "Windows asks once for an administrator's approval. Drawer then moves to C:\\Program Files\\Drawer, adds itself to Start and restarts.");
         }
@@ -1090,6 +1069,32 @@ impl UiWindow<DrawerUi> for SettingsWindow {
     fn gpu_reset(&mut self) {
         self.icon = None;
     }
+}
+
+/// "Work over administrator apps", for Settings and the welcome window. True when Turn On… was
+/// clicked: push `ShellEvent::SetUpAccess`.
+pub fn permission_card(ui: &mut Ui, allowed: bool, busy: bool) -> bool {
+    let mut turn_on = false;
+    card(ui, |ui| {
+        setting_row(
+            ui,
+            Some(glyph::SHIELD),
+            "Work over administrator apps",
+            Some("Capture, paste and expand snippets while an app running as administrator, such as Task Manager, is in front"),
+            |ui| {
+                if allowed {
+                    let p = palette(ui);
+                    ui.label(RichText::new("Allowed").size(14.0).color(p.text_secondary));
+                    ui.label(RichText::new(glyph::CHECK.to_string()).font(drawer_shell::widgets::icon_font(14.0)).color(accent()));
+                } else if busy {
+                    ui.label(RichText::new("Waiting for Windows…").size(14.0).color(palette(ui).text_secondary));
+                } else {
+                    turn_on = button(ui, None, "Turn On…").clicked();
+                }
+            },
+        );
+    });
+    turn_on
 }
 
 /// One accent color to choose: a filled circle, ringed when chosen. Windows' accent has a

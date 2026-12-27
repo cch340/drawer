@@ -137,7 +137,10 @@ impl TransferUi {
         });
         match &mut self.panel {
             Some(Panel::Export(_)) => self.export_panel(ui, app, proxy),
-            Some(Panel::Import(_)) => self.import_panel(ui, app, proxy),
+            Some(Panel::Import(_)) => {
+                self.import_body(ui, app, proxy);
+                self.import_buttons(ui, app, proxy);
+            }
             None => {}
         }
         if let Some(done) = &self.done {
@@ -145,7 +148,7 @@ impl TransferUi {
         }
     }
 
-    fn choose_file(&mut self, window: WindowId, proxy: Option<&Proxy<ShellEvent>>) {
+    pub fn choose_file(&mut self, window: WindowId, proxy: Option<&Proxy<ShellEvent>>) {
         let Some(proxy) = proxy.cloned() else { return };
         self.choosing = true;
         std::thread::spawn(move || {
@@ -229,10 +232,74 @@ impl TransferUi {
         }
     }
 
-    fn import_panel(&mut self, ui: &mut Ui, app: &mut DrawerCtx, proxy: Option<&Proxy<ShellEvent>>) {
+    /// A file was chosen, and hasn't been imported or cancelled yet.
+    pub fn importing(&self) -> bool {
+        matches!(self.panel, Some(Panel::Import(_)))
+    }
+
+    pub fn choosing(&self) -> bool {
+        self.choosing
+    }
+
+    /// What the last import did, or why the file couldn't be read.
+    pub fn said(&self) -> Option<&str> {
+        self.done.as_deref()
+    }
+
+    pub fn cancel_import(&mut self) {
+        self.panel = None;
+    }
+
+    /// What going on with the import does now, and whether it can.
+    pub fn next_import_step(&self) -> (&'static str, bool) {
+        match &self.panel {
+            Some(Panel::Import(i)) if i.file.is_some() => ("Import", !i.parts.is_empty()),
+            Some(Panel::Import(i)) => ("Unlock", transfer::is_sealed(&i.data) && !i.password.is_empty() && !i.working),
+            _ => ("Import", false),
+        }
+    }
+
+    /// Unlocks the file, or imports what was picked. True once it's imported.
+    pub fn go_on_importing(&mut self, app: &mut DrawerCtx, proxy: Option<&Proxy<ShellEvent>>) -> bool {
+        let Some(Panel::Import(import)) = &mut self.panel else { return false };
+        import.problem = None;
+        let Some(file) = &import.file else {
+            import.working = true;
+            unlock(import.data.clone(), Some(import.password.clone()), proxy, app.window);
+            return false;
+        };
+        match transfer::apply(file, import.parts, app.tools) {
+            Ok(result) => {
+                self.done = Some(result.message());
+                self.panel = None;
+                true
+            }
+            Err(e) => {
+                import.problem = Some(format!("Couldn't import: {e} Nothing was changed."));
+                false
+            }
+        }
+    }
+
+    fn import_buttons(&mut self, ui: &mut Ui, app: &mut DrawerCtx, proxy: Option<&Proxy<ShellEvent>>) {
+        let (label, ready) = self.next_import_step();
+        ui.horizontal(|ui| {
+            if ui.add_enabled_ui(ready, |ui| accent_button(ui, None, label)).inner.clicked() {
+                self.go_on_importing(app, proxy);
+            }
+            if button(ui, None, "Cancel").clicked() {
+                self.cancel_import();
+            }
+            if matches!(&self.panel, Some(Panel::Import(i)) if i.working) {
+                ui.spinner();
+            }
+        });
+    }
+
+    /// The password a locked file needs, then what will and won't be imported.
+    pub fn import_body(&mut self, ui: &mut Ui, app: &mut DrawerCtx, proxy: Option<&Proxy<ShellEvent>>) {
         let Some(Panel::Import(import)) = &mut self.panel else { return };
         let p = palette(ui);
-        let (mut close, mut done) = (false, None);
         ui.add_space(4.0);
         if import.file.is_none() {
             if transfer::is_sealed(&import.data) {
@@ -251,20 +318,6 @@ impl TransferUi {
             if let Some(problem) = &import.problem {
                 ui.label(RichText::new(problem).size(12.0).color(p.warning));
             }
-            ui.horizontal(|ui| {
-                let ready = transfer::is_sealed(&import.data) && !import.password.is_empty() && !import.working;
-                if ui.add_enabled_ui(ready, |ui| accent_button(ui, None, "Unlock")).inner.clicked() {
-                    import.working = true;
-                    import.problem = None;
-                    unlock(import.data.clone(), Some(import.password.clone()), proxy, app.window);
-                }
-                if button(ui, None, "Cancel").clicked() {
-                    close = true;
-                }
-                if import.working {
-                    ui.spinner();
-                }
-            });
         } else if let Some(file) = import.file.clone() {
             let preview = import.preview.get_or_insert_with(|| transfer::preview(&file, app.tools)).clone();
             let there = file.parts();
@@ -318,26 +371,6 @@ impl TransferUi {
             if let Some(problem) = &import.problem {
                 ui.label(RichText::new(problem).size(12.0).color(p.warning));
             }
-            ui.horizontal(|ui| {
-                if ui.add_enabled_ui(!import.parts.is_empty(), |ui| accent_button(ui, None, "Import")).inner.clicked() {
-                    match transfer::apply(&file, import.parts, app.tools) {
-                        Ok(result) => {
-                            done = Some(result.message());
-                            close = true;
-                        }
-                        Err(e) => import.problem = Some(format!("Couldn't import: {e} Nothing was changed.")),
-                    }
-                }
-                if button(ui, None, "Cancel").clicked() {
-                    close = true;
-                }
-            });
-        }
-        if done.is_some() {
-            self.done = done;
-        }
-        if close {
-            self.panel = None;
         }
     }
 }

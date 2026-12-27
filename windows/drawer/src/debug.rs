@@ -18,6 +18,9 @@
 //! - `--debug-launcher [--query rec] [--tool cropmark] [--recording running|paused]`: the panel that
 //!   opens Drawer, over the same sample tools, with `--debug-settings`' other flags. Choosing
 //!   something only prints `CHOSE capture-area`.
+//! - `--debug-welcome welcome|import|tools|permissions|ready`: a step of the welcome window a new
+//!   install starts with, over the same sample tools, with `--debug-settings`' other flags.
+//!   `import` needs `--file f.drawer`.
 //! - `--debug-popup`, `--debug-actions`, `--debug-read`: Clipmark's (see `clipmark::debug`).
 //! - `--debug-snippets`, `--debug-expand`, `--debug-form`: Typemark's (see `typemark::debug`).
 //! - `--debug-record`, `--debug-record-check`, `--debug-video`, `--debug-video-finish`: Screenmark's (see `screenmark::debug`).
@@ -42,7 +45,7 @@ pub fn run(args: &[String]) -> i32 {
     }
     drawer_shell::theme::set_appearance(look.appearance());
     match flag.as_str() {
-        "--debug-settings" | "--debug-launcher" => settings(args),
+        "--debug-settings" | "--debug-launcher" | "--debug-welcome" => settings(args),
         "--debug-popup" | "--debug-actions" | "--debug-read" => clipmark::run_debug(args),
         "--debug-snippets" | "--debug-expand" | "--debug-form" | "--debug-search" => typemark::run_debug(args),
         "--debug-screenmark" | "--debug-export" | "--debug-record" | "--debug-record-check" | "--debug-video" | "--debug-video-finish" => screenmark::run_debug(args),
@@ -63,7 +66,21 @@ fn settings(args: &[String]) -> i32 {
         panel.pretend_recording = value(args, "--recording").map(|state| state == "paused");
         panel
     });
-    if page.is_none() && panel.is_none() {
+    let step = value(args, "--debug-welcome").and_then(|s| serde_json::from_str(&format!("\"{}\"", s.replace("import", "welcome"))).ok());
+    let import = if value(args, "--debug-welcome").as_deref() == Some("import") {
+        let Some(Ok(data)) = value(args, "--file").map(std::fs::read) else {
+            eprintln!("--debug-welcome import needs --file path.drawer");
+            return 2;
+        };
+        Some(data)
+    } else {
+        None
+    };
+    if args.iter().any(|a| a == "--debug-welcome") && step.is_none() {
+        eprintln!("--debug-welcome needs welcome, import, tools, permissions or ready");
+        return 2;
+    }
+    if page.is_none() && panel.is_none() && step.is_none() {
         eprintln!("--debug-settings needs a page number 0-7 (General, Appearance, Cropmark, Clipmark, Typemark, Screenmark, Shortcuts, About)");
         return 2;
     }
@@ -87,6 +104,12 @@ fn settings(args: &[String]) -> i32 {
     drawer_shell::theme::set_appearance(drawer.tools.settings.appearance());
     let (area, _) = drawer_win::input::work_area_at(0, 0);
     let at = (area.left + 40, area.top + 40);
+    if step.is_some() {
+        drawer.tools.updates.on = true;
+    }
+    drawer.tools.settings.welcome = step;
+    drawer.welcome_at_start = step.map(|_| at);
+    drawer.transfer_at_start = import.map(Some);
     drawer.open_at_start = page.map(|page| (page, at));
     drawer.show_actions_at_start = args.iter().any(|a| a == "--actions");
     drawer.scroll_at_start = value(args, "--scroll").and_then(|s| s.parse::<f32>().ok());

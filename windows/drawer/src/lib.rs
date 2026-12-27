@@ -18,6 +18,7 @@ pub mod transfer;
 pub mod transfer_ui;
 pub mod tray;
 pub mod updates;
+pub mod welcome;
 
 /// Entry point for the binary.
 pub fn run(args: Vec<String>) -> i32 {
