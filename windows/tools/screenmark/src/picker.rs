@@ -151,7 +151,7 @@ mod tests {
     use winit::window::WindowId;
 
     fn with(picker: &mut Picker, f: impl FnOnce(&mut Picker, &mut RecCtx)) -> Vec<Option<PixelRect>> {
-        let mut shared = Shared { settings: Settings::default(), stage: Stage::Ready, timeline: None, stop_keys: None };
+        let mut shared = Shared { settings: Settings::default(), stage: Stage::Ready, timeline: None, stop_keys: None, compressing: Vec::new() };
         let mut events = Vec::new();
         f(picker, &mut RecCtx { window: WindowId::dummy(), shared: &mut shared, events: &mut events });
         events.into_iter().map(|e| if let RecEvent::Picked(a) = e { a } else { panic!("{e:?}") }).collect()

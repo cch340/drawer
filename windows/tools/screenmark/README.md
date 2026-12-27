@@ -38,6 +38,17 @@ That needs to be chosen before recording, because the pointer is then left out o
 
 Space plays and pauses, Delete removes the chosen zoom.
 
+## Making a video smaller
+
+**Compress a Video…** in the tray menu, or "Compress a video" in Drawer's panel, takes any MP4, MOV or M4V on this PC, not only recordings. The original never changes: the smaller one is saved next to it as `… compressed.mp4`.
+
+- **Best quality**: the same size of picture, up to 4K.
+- **Balanced**: at most 1080p.
+- **Smaller file**: at most 720p, 30 frames a second.
+- **Size limit**: at most 10, 16, 25, 50 or 100 MB. The picture gets smaller when that's needed to keep it clear.
+
+It shows about how big the result will be, and says so when a video is about as small as it gets. One that comes out no smaller isn't kept. HDR videos become ordinary ones. iPhone videos in HEVC need Microsoft's "HEVC Video Extensions" if the PC doesn't have them.
+
 ## How it works
 
 | File | What it does |
@@ -51,6 +62,7 @@ Space plays and pauses, Delete removes the chosen zoom.
 | `track.rs`, `tracker.rs`, `pointer.rs` | What the pointer did, for the editor |
 | `motion.rs`, `compose.rs` | Where a zoom looks, and drawing a frame of the edited video. The preview and the file use the same code |
 | `reader.rs`, `player.rs`, `export.rs` | Reading a video, playing it in the editor, writing the edited one |
+| `compress.rs`, `compressor.rs`, `hlg.rs` | Making any video smaller, its window, and the colors of iPhones' HDR |
 | `check.rs`, `pattern.rs`, `debug.rs` | The harness |
 
 Things to know before changing it:
@@ -62,6 +74,8 @@ Things to know before changing it:
 - **What's on the screen during a pause, or after the end, must never get in.** Frames from before it may still be waiting for the encoder, and each is drawn from the newest picture taken. So such a picture waits until they're written (`left_out`).
 - **A frame lasts until the next one that was written.** The file has no other way to say that frames are missing, and the sound would drift from the picture.
 - Seeking to a place before the second key frame goes to that key frame, not back to the first. `Frames::seek` checks.
+- **Windows leaves out an MP4's edit lists**, which say when picture and sound start. `mp4::starts` reads them, for Compress. Without it a cut phone video is out of step.
+- **Windows' reader turns sideways videos upright by itself**, but only fits them if it's asked for the turned size.
 - `gifski` isn't used: its license (AGPL) doesn't fit. GIFs keep only what changed since the frame before.
 
 ## Checking it
@@ -86,3 +100,4 @@ By hand, on a real PC:
 - [ ] Copy pastes the file into a chat and into Explorer; dragging the picture out works; Delete puts it in the Recycle Bin.
 - [ ] End Drawer in Task Manager while recording, start it again: "Recording recovered".
 - [ ] Zoom and polish: click a few things, stop, play it in the editor with sound, save, and play the file.
+- `--debug-compress f.mp4 --out out.mp4 [--goal best|balanced|small|25]`, `--debug-screenmark compress --file f.mp4`: what Compress makes (a number: at most that many MB), and its window.

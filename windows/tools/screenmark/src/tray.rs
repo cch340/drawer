@@ -10,6 +10,7 @@ pub enum TrayAction {
     TogglePause,
     Stop,
     Edit,
+    Compress,
     OpenFolder,
 }
 
@@ -24,6 +25,7 @@ pub fn items(recording: Option<bool>, shortcut: impl Fn(TrayAction) -> Option<St
         None => vec![named(TrayAction::Area, "Record Area or Window…"), named(TrayAction::Screen, "Record Full Screen…")],
     };
     list.push(named(TrayAction::Edit, "Edit a Recording…"));
+    list.push(named(TrayAction::Compress, "Compress a Video…"));
     list.push(named(TrayAction::OpenFolder, "Open Recordings Folder"));
     list
 }
@@ -46,9 +48,9 @@ mod tests {
     fn the_menu_follows_the_recording() {
         let keys = |a: TrayAction| (a == TrayAction::Area || a == TrayAction::Stop).then(|| "Ctrl+Shift+7".to_string());
         let titles = |recording| items(recording, keys).into_iter().map(|(_, t)| t).collect::<Vec<_>>();
-        assert_eq!(titles(None), ["Record Area or Window…\tCtrl+Shift+7", "Record Full Screen…", "Edit a Recording…", "Open Recordings Folder"]);
-        assert_eq!(titles(Some(false)), ["Stop Recording\tCtrl+Shift+7", "Pause Recording", "Edit a Recording…", "Open Recordings Folder"]);
+        assert_eq!(titles(None), ["Record Area or Window…\tCtrl+Shift+7", "Record Full Screen…", "Edit a Recording…", "Compress a Video…", "Open Recordings Folder"]);
+        assert_eq!(titles(Some(false)), ["Stop Recording\tCtrl+Shift+7", "Pause Recording", "Edit a Recording…", "Compress a Video…", "Open Recordings Folder"]);
         assert_eq!(titles(Some(true))[1], "Resume Recording");
-        assert_eq!(append_menu(&Submenu::new("Screenmark", true), items(None, keys)).len(), 4);
+        assert_eq!(append_menu(&Submenu::new("Screenmark", true), items(None, keys)).len(), 5);
     }
 }

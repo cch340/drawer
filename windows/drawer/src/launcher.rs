@@ -48,6 +48,7 @@ pub enum Feature {
     StopRecording,
     PauseRecording,
     EditRecording,
+    CompressVideo,
     RecordingsFolder,
     Settings,
 }
@@ -66,6 +67,7 @@ impl Feature {
             Feature::StopRecording => "stop-recording".into(),
             Feature::PauseRecording => "pause-recording".into(),
             Feature::EditRecording => "edit-recording".into(),
+            Feature::CompressVideo => "compress-video".into(),
             Feature::RecordingsFolder => "recordings-folder".into(),
             // From when each page had an entry.
             Feature::Settings => "settings-general".into(),
@@ -75,7 +77,7 @@ impl Feature {
     /// It works on, or over, the app that was in front, so that app gets the focus back first.
     /// The others open a window of their own.
     pub fn over_app(self) -> bool {
-        !matches!(self, Feature::Settings | Feature::EditSnippets | Feature::EditRecording | Feature::RecordingsFolder)
+        !matches!(self, Feature::Settings | Feature::EditSnippets | Feature::EditRecording | Feature::CompressVideo | Feature::RecordingsFolder)
     }
 
     /// It takes a picture of the screen, which the panel must be gone from.
@@ -182,6 +184,7 @@ pub fn entries(tools: &Tools, recording: Option<bool>) -> Vec<Entry> {
             add(Feature::RecordScreen, page, "Record full screen", "Full screen", "screen recording video gif monitor", keys(RecKey::Screen), glyph::MONITOR);
         }
         add(Feature::EditRecording, page, "Edit a recording", "Edit", "video trim zoom gif open", None, glyph::EDIT);
+        add(Feature::CompressVideo, page, "Compress a video", "Compress", "smaller reduce shrink file size mp4 mov mb", None, glyph::SHRINK);
         add(Feature::RecordingsFolder, page, "Open recordings folder", "Recordings", "video files saved", None, glyph::FOLDER);
     }
     // What's on its pages finds it too. The tools' names are there for "clipmark settings".
@@ -568,7 +571,7 @@ mod tests {
         let mut keys: Vec<String> = entries(&t, None).into_iter().chain(entries(&t, Some(false))).map(|e| e.feature.key()).collect();
         keys.sort();
         keys.dedup();
-        assert_eq!(keys.len(), 6 + 2 + 2 + 6 + 1);
+        assert_eq!(keys.len(), 6 + 2 + 2 + 7 + 1);
     }
 
     #[test]

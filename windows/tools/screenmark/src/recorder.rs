@@ -6,7 +6,7 @@
 //! here: a 59.95 Hz monitor recorded at 60 would otherwise lose and repeat frames in turns.
 
 use crate::clock::{self, SECOND, Timeline};
-use crate::encoder::{Encoder, VideoFormat};
+use crate::encoder::{Encoder, SOUND, VideoFormat};
 use crate::mixer::{Mixer, RATE};
 use crate::mp4;
 use crate::screen::{self, Converter, Gpu, Look, Screen};
@@ -229,10 +229,10 @@ fn run(
     stop_sound: &Arc<AtomicBool>,
 ) -> windows::core::Result<Report> {
     let gpu = Gpu::for_monitor(monitor)?;
-    let format = VideoFormat { w: area.w, h: area.h, fps: options.fps };
-    let has_sound = !options.sources.is_empty();
-    let mut encoder = match Encoder::new(&gpu, part, format, has_sound, options.hardware) {
-        Err(_) if options.hardware => Encoder::new(&gpu, part, format, has_sound, false)?,
+    let format = VideoFormat::screen(area.w, area.h, options.fps);
+    let sound = (!options.sources.is_empty()).then_some(SOUND);
+    let mut encoder = match Encoder::new(&gpu, part, format, sound, options.hardware) {
+        Err(_) if options.hardware => Encoder::new(&gpu, part, format, sound, false)?,
         made => made?,
     };
     let (packets, heard) = mpsc::channel();
@@ -349,14 +349,14 @@ fn run(
         } else if now - taken.1 > STUCK {
             return Err(windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "the video encoder stopped"));
         }
-        if has_sound && (!held_up || stopped.is_some()) {
+        if sound.is_some() && (!held_up || stopped.is_some()) {
             let ready = timeline.length((now - SOUND_DELAY).max(start)).min(length);
             encoder.sound(&mixer.take(to_sound(ready) as u64))?;
         }
         let behind = closes(next) <= length_at(now - PICTURE_DELAY);
         if let Some(at) = stopped
             && !behind
-            && now - at >= if has_sound { SOUND_DELAY } else { PICTURE_DELAY }
+            && now - at >= if sound.is_some() { SOUND_DELAY } else { PICTURE_DELAY }
         {
             break length;
         }

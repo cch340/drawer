@@ -132,7 +132,12 @@ fn read_track(trak: &[u8]) -> io::Result<Track> {
     let long = b.flags()?.0 == 1;
     b.take(if long { 16 } else { 8 })?;
     track.id = b.u32()?;
-    b.take(if long { 12 } else { 8 } + 52)?;
+    b.take(if long { 12 } else { 8 } + 16)?;
+    let matrix = b.take(36)?;
+    if matrix[..4] != 0x1_0000u32.to_be_bytes() || matrix[16..20] != 0x1_0000u32.to_be_bytes() {
+        // The copy wouldn't say so.
+        return Err(broken("it's filmed sideways"));
+    }
     track.size = (b.u32()?, b.u32()?);
     let mut b = Bytes(need(trak, &[b"mdia", b"mdhd"])?);
     let long = b.flags()?.0 == 1;
@@ -285,6 +290,103 @@ fn read(file: &mut File) -> io::Result<Vec<Track>> {
     }
     tracks.retain(|t| !t.samples.is_empty() && matches!(&t.kind, b"vide" | b"soun"));
     if tracks.iter().any(|t| &t.kind == b"vide") { Ok(tracks) } else { Err(broken("there's no video in it")) }
+}
+
+/// When a video's picture and sound start, by its own notes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Starts {
+    /// In 100 ns. Below 0 for what was cut off the front but is still in the file.
+    pub picture: i64,
+    pub sound: i64,
+    /// How long the picture goes on, from 0, if it says.
+    pub length: Option<i64>,
+}
+
+/// Windows leaves out the notes ("edit lists") that say when a video's picture and sound start.
+/// Phones' cut videos have them, and those of many other apps.
+pub fn starts(path: &Path) -> io::Result<Starts> {
+    let mut file = File::open(path)?;
+    let (all, mut at) = (file.metadata()?.len(), 0);
+    while at + 8 <= all {
+        file.seek(SeekFrom::Start(at))?;
+        let mut head = [0u8; 16];
+        let got = 16.min((all - at) as usize);
+        file.read_exact(&mut head[..got])?;
+        let (size, skip) = match u32::from_be_bytes(head[..4].try_into().expect("four")) as u64 {
+            0 => (all - at, 8),
+            1 => (u64::from_be_bytes(head[8..].try_into().expect("eight")), 16),
+            n => (n, 8),
+        };
+        if size < skip || size > all - at {
+            break;
+        }
+        if &head[4..8] == b"moov" && size < 1 << 30 {
+            let mut data = vec![0; (size - skip) as usize];
+            file.seek(SeekFrom::Start(at + skip))?;
+            file.read_exact(&mut data)?;
+            return starts_in(&data);
+        }
+        at += size;
+    }
+    Err(broken("it doesn't say what's in it"))
+}
+
+fn starts_in(moov: &[u8]) -> io::Result<Starts> {
+    let scale = |header: &[u8]| -> io::Result<i128> {
+        let mut b = Bytes(header);
+        let long = b.flags()?.0 == 1;
+        b.take(if long { 16 } else { 8 })?;
+        Ok(b.u32()?.max(1) as i128)
+    };
+    let ticks = |n: i128, scale: i128| (n * crate::clock::SECOND as i128 / scale) as i64;
+    let whole = scale(need(moov, &[b"mvhd"])?)?;
+    let (mut picture, mut sound) = (None, None);
+    let mut boxes = Bytes(moov);
+    while let Some((name, trak)) = boxes.next()? {
+        if &name != b"trak" {
+            continue;
+        }
+        let Some(kind) = find(trak, &[b"mdia", b"hdlr"])?.and_then(|h| h.get(8..12)) else { continue };
+        let slot = match kind {
+            b"vide" => &mut picture,
+            b"soun" => &mut sound,
+            _ => continue,
+        };
+        // Windows plays the first of each.
+        if slot.is_some() {
+            continue;
+        }
+        let own = scale(need(trak, &[b"mdia", b"mdhd"])?)?;
+        // Frames that wait for a later one move them all back.
+        let first = match find(trak, &[b"mdia", b"minf", b"stbl", b"ctts"])? {
+            // Only the first few can be shown first.
+            Some(b) => {
+                let step = find(trak, &[b"mdia", b"minf", b"stbl", b"stts"])?.map(|b| list(b, 2)).transpose()?.and_then(|l| l.first().map(|e| e[1])).unwrap_or(0) as i128;
+                let shifts = list(b, 2)?;
+                let shifts = shifts.iter().flat_map(|e| std::iter::repeat_n(e[1] as i32 as i128, e[0].min(32) as usize)).take(32);
+                shifts.enumerate().map(|(i, s)| i as i128 * step + s).min().unwrap_or(0)
+            }
+            None => 0,
+        };
+        let (mut wait, mut skipped, mut long) = (0, None, 0);
+        if let Some(edits) = find(trak, &[b"edts", b"elst"])? {
+            let mut b = Bytes(edits);
+            let (version, _) = b.flags()?;
+            for _ in 0..b.u32()? {
+                let (lasts, from) = if version == 1 { (b.u64()? as i128, b.u64()? as i64) } else { (b.u32()? as i128, b.u32()? as i32 as i64) };
+                b.u32()?;
+                long += lasts;
+                match (from, skipped) {
+                    (-1, None) => wait += lasts,
+                    (0.., None) => skipped = Some(from as i128),
+                    _ => {}
+                }
+            }
+        }
+        *slot = Some((ticks(wait, whole) + ticks(first - skipped.unwrap_or(0), own), Some(ticks(long, whole)).filter(|l| *l > 0)));
+    }
+    let (picture, length) = picture.ok_or_else(|| broken("there's no video in it"))?;
+    Ok(Starts { picture, sound: sound.map_or(0, |s| s.0), length })
 }
 
 fn put(out: &mut Vec<u8>, name: &[u8; 4], fill: impl FnOnce(&mut Vec<u8>)) {
@@ -575,6 +677,34 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
         let bytes = |s: &Sample| made[s.offset as usize..][..s.size as usize].to_vec();
         (frames, tracks.iter().map(|t| t.samples.iter().map(|s| (*s, bytes(s))).collect()).collect())
+    }
+
+    #[test]
+    fn when_picture_and_sound_start() {
+        let boxed = |name: &[u8; 4], inside: Vec<u8>| {
+            let mut out = Vec::new();
+            put(&mut out, name, |o| o.extend_from_slice(&inside));
+            out
+        };
+        let numbers = |n: &[u32]| n.iter().flat_map(|n| n.to_be_bytes()).collect::<Vec<u8>>();
+        let track = |kind: &[u8; 4], scale: u32, edits: &[u32], table: Vec<u8>| {
+            let handler = [numbers(&[0, 0]), kind.to_vec()].concat();
+            let media = [boxed(b"mdhd", numbers(&[0, 0, 0, scale])), boxed(b"hdlr", handler), boxed(b"minf", boxed(b"stbl", table))].concat();
+            let list = [numbers(&[0, edits.len() as u32 / 3]), numbers(edits)].concat();
+            boxed(b"trak", [boxed(b"edts", boxed(b"elst", list)), boxed(b"mdia", media)].concat())
+        };
+        // Frames come 1000 apart and wait for later ones: the first is shown at 2000.
+        let table = [boxed(b"stts", numbers(&[0, 1, 4, 1000])), boxed(b"ctts", numbers(&[0, 2, 1, 2000, 3, 3000]))].concat();
+        let moov = |picture: &[u32], sound: &[u32]| {
+            [boxed(b"mvhd", numbers(&[0, 0, 0, 1000])), track(b"vide", 30_000, picture, table.clone()), track(b"soun", 48_000, sound, Vec::new())].concat()
+        };
+        let half = crate::clock::SECOND / 2;
+        let late = starts_in(&moov(&[500, u32::MAX, 0, 4000, 2000, 0], &[4000, 0, 0])).unwrap();
+        assert_eq!(late, Starts { picture: half, sound: 0, length: Some(half * 9) });
+        // Half a second cut off the front of both.
+        let cut = starts_in(&moov(&[4000, 17_000, 0], &[4000, 24_000, 0])).unwrap();
+        assert_eq!(cut, Starts { picture: -half, sound: -half, length: Some(half * 8) });
+        assert!(starts_in(&boxed(b"mvhd", numbers(&[0, 0, 0, 1000]))).is_err());
     }
 
     #[test]

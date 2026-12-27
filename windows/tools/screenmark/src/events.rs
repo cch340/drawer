@@ -18,6 +18,8 @@ pub struct Finished {
     pub rescued: bool,
     /// Made by the editor.
     pub edited: bool,
+    /// Made smaller: how many bytes the original has.
+    pub was: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -44,6 +46,7 @@ pub enum RecEvent {
     /// Chosen in Drawer's panel: begin, as the shortcuts do, or one of the menu's items.
     Begin { full_screen: bool },
     ChooseFile,
+    ChooseToCompress,
     OpenFolder,
     /// The countdown's next second.
     Count,
@@ -75,6 +78,9 @@ pub enum RecEvent {
     Edit,
     /// Open this file in the editor (`None`: nothing was chosen).
     EditFile(Option<PathBuf>),
+    /// Make this video smaller (`None`: nothing was chosen).
+    CompressFile(Option<PathBuf>),
+    Compressed { window: WindowId, result: Result<Finished, String> },
     /// An editor's export ended.
     Exported { window: WindowId, result: Result<Finished, String> },
 }

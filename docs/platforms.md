@@ -12,7 +12,8 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 
 ## Still to do
 
-Nothing.
+- Mac: Screenmark's Compress a Video (Windows has it).
+- Mac: check Screenmark's editor with an iPhone video filmed upright. Nothing in its code looks at how the picture is turned.
 
 Not checked yet: the Logi Options+ plugin on Windows. The welcome window on a real first install, on either system.
 
@@ -99,6 +100,7 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | Rings around clicks, shortcuts pressed, camera | Yes | Yes | Same. Shortcuts need Accessibility on the Mac |
 | Recover a recording after a crash | Yes | Yes | Same, up to about its last second |
 | Editor: cut the ends, shapes, backgrounds, GIF | Yes | Yes | Same |
+| Compress a Video: a smaller copy of any MP4 or MOV, by quality or to fit a size limit | No | Yes | Still to do on the Mac |
 | Automatic zoom on clicks, pointer drawn afterwards | Yes | Yes | Same, and the `.track.json` beside a recording is the same file. Only for recordings made with "Zoom and polish afterwards" |
 
 ## Log
@@ -107,6 +109,8 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
+| 2026-12-28 | Windows | Screenmark: Compress a Video makes a smaller copy of any MP4 or MOV on the PC: best quality, balanced, smaller, or at most 10 to 100 MB | Still to do on the Mac |
+| 2026-12-28 | Windows | Screenmark's editor: videos filmed sideways fill the picture and are saved upright, and iPhone HDR videos aren't dark | Not checked on the Mac yet |
 | 2026-12-28 | Both | The welcome window can sync with your other devices: sign in to Google there, and your snippets and settings arrive before you choose the tools | Same |
 | 2026-12-27 | Mac | Settings › Sync: sign in with Google in the browser, and snippets and settings stay the same on all your devices. A copy is kept before sync changes anything, and can be restored for 30 days | Windows had it first |
 | 2026-12-27 | Windows | Settings › Sync: sign in with Google in the browser, and snippets and settings stay the same on all your devices. A copy is kept before sync changes anything, and can be restored for 30 days | Done on the Mac (above) |
