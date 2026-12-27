@@ -67,6 +67,8 @@ final class TypemarkController {
     private var subscriptions: Set<AnyCancellable> = []
     private var saveTask: Task<Void, Never>?
     private var unsaved = false
+    /// The snippets were read from their file: not the examples of a new one, or empty after a damaged one.
+    private(set) var foundLibrary = false
     private var composing = false
     private var snippetsWindow: NSWindow?
     private var panel: FloatingPanel?
@@ -90,6 +92,7 @@ final class TypemarkController {
         if let library {
             model.library = library
         } else {
+            foundLibrary = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(SnippetLibrary.self, from: $0) } != nil
             do { model.library = try SnippetLibrary.load(url) } catch { loadProblem = error.localizedDescription }
         }
         // @Published emits before the value changes, so the sinks run after it.
@@ -244,6 +247,14 @@ final class TypemarkController {
         } catch {
             Toast.show("Couldn't save the snippets", detail: error.localizedDescription, symbol: "exclamationmark.triangle.fill", duration: 4)
         }
+    }
+
+    /// Writes the snippets now, for sync: it has to know they're saved.
+    func saveNow() throws {
+        guard live, loadProblem == nil else { return }
+        saveTask?.cancel()
+        try model.library.save(url)
+        unsaved = false
     }
 
     /// Makes a snippet of `text` (Clipmark's Save as Snippet), and opens it to give it an

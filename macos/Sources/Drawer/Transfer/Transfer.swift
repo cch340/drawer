@@ -213,11 +213,11 @@ enum Transfer {
     }
 
     /// Sets a value only if it's different: some settings do something when they're set.
-    private static func set<Root: AnyObject, T: Equatable>(_ root: Root, _ path: ReferenceWritableKeyPath<Root, T>, _ value: T?) {
+    static func set<Root: AnyObject, T: Equatable>(_ root: Root, _ path: ReferenceWritableKeyPath<Root, T>, _ value: T?) {
         if let value, root[keyPath: path] != value { root[keyPath: path] = value }
     }
 
-    private static func apply(_ s: TransferFile.Settings) {
+    static func apply(_ s: TransferFile.Settings) {
         let prefs = Preferences.shared, clip = ClipmarkSettings.shared, type = TypemarkSettings.shared
         set(prefs, \.appearance, s.appearance.flatMap(AppearanceChoice.init(rawValue:)))
         set(prefs, \.accent, s.accent.flatMap(AccentChoice.init(rawValue:)))

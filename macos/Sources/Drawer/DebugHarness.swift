@@ -12,14 +12,16 @@ import ImageIO
 ///   Drawer --debug-overlay image.png [--quit-after 6]
 ///   Drawer --debug-ocr     image.png          (prints the text and exits)
 ///   Drawer --debug-render  image.png --out result.png   (draws every annotation type)
-///   Drawer --debug-settings 0-8 [--quit-after 6]   (General, Appearance, Cropmark, Clipmark, Typemark, Tilemark, Screenmark, Shortcuts, About)
+///   Drawer --debug-settings 0-9 [--quit-after 6]   (General, Appearance, Cropmark, Clipmark, Typemark, Tilemark, Screenmark, Shortcuts, Sync, About)
 ///                                          (General also takes --transfer export|import|windows|password: that sheet open, over the samples)
 ///                                          (About also takes --updates [--update 1.3.0]: its Updates as in a release, with that version waiting)
+///                                          (Sync also takes --sync off|waiting|found|on|syncing|again|failed|leaving|versions: that state, over samples)
 ///   Drawer --debug-welcome welcome|import|tools|permissions|ready [--missing-permissions] [--quit-after 6]   (a step of the window a new
 ///                                          install starts with, every tool on; import: its sheet over a sample file; saves no step)
 ///   Drawer --debug-welcome-checks          (the welcome window: who gets it, its steps, the permissions it asks for; no UI)
 ///   Drawer --debug-update                  (installs an update with no windows; only in the app scripts/check-updater.sh makes)
 ///   Drawer --debug-transfer-checks         (Export and Import: the file, its password, merging; no UI)
+///   Drawer --debug-sync-checks [cases.json]   (sync: shared/sync-cases.json, random changes, two Macs against a pretend Google; no UI)
 ///   Any window flag also takes --grab-to out.png: the window (or its sheet) drawn to a file, even with the screen locked.
 ///   Any window flag also takes --theme system|light|dark and --accent magenta|teal|… (see AccentChoice).
 ///   Drawer --debug-toast [--quit-after 4]
@@ -99,6 +101,9 @@ enum DebugHarness {
         }
         if flag == "--debug-transfer-checks" {
             exit(TransferChecks.run() ? 0 : 1)
+        }
+        if flag == "--debug-sync-checks" {
+            exit(SyncChecks.run(cases: argument(flag)) ? 0 : 1)
         }
         if flag == "--debug-split-checks" {
             exit(SplitChecks.run() ? 0 : 1)
@@ -327,6 +332,10 @@ enum DebugHarness {
                 SettingsWindowController.clipmark = sampleClipmark()
                 SettingsWindowController.typemark = sampleTypemark()
                 TransferSection.debugSheet = argument("--transfer")
+                let state = argument("--sync") ?? "off"
+                guard let sync = SyncController.pretend(state, .starter()) else { print("--sync doesn't know \(state)"); exit(1) }
+                SettingsWindowController.sync = sync
+                SyncSettingsView.debugState = state
                 if args.contains("--updates") { Updater.shared.pretend(available: argument("--update")) }
                 let tab = SettingsWindowController.Tab(rawValue: Int(argument("--debug-settings") ?? "") ?? 0) ?? .general
                 SettingsWindowController.shared.show(tab)
