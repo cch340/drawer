@@ -247,15 +247,12 @@ impl Sync {
         match ask {
             Ask::Connect => self.connect(),
             Ask::OpenAgain => self.open_browser(),
-            Ask::Cancel => {
-                self.drop_job();
-                self.phase = if self.saved.state.device.id.is_empty() { Phase::Off } else { Phase::SignIn };
-            }
-            Ask::Join => {
-                if let Phase::Found(found) = std::mem::take(&mut self.phase) {
-                    self.join(found.0, tools);
-                }
-            }
+            Ask::Cancel => self.cancel(),
+            Ask::Join => match std::mem::take(&mut self.phase) {
+                Phase::Found(found) => self.join(found.0, tools),
+                // Asked twice.
+                other => self.phase = other,
+            },
             Ask::Now => self.fetch(),
             Ask::Disconnect { delete } => self.disconnect(delete),
             Ask::Snippets(on) => {
@@ -268,6 +265,15 @@ impl Sync {
             }
             Ask::Restore(at) => self.restore(at, tools),
         }
+    }
+
+    /// Stops waiting for the browser, or doesn't join. Nothing, once it syncs.
+    pub fn cancel(&mut self) {
+        if !matches!(self.phase, Phase::Waiting { .. } | Phase::Found(_)) {
+            return;
+        }
+        self.drop_job();
+        self.phase = if self.saved.state.device.id.is_empty() { Phase::Off } else { Phase::SignIn };
     }
 
     fn changed_choice(&mut self) {

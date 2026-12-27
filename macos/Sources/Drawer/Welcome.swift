@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// The steps of the window a new install starts with. Kept in `Preferences.welcome` until it's
@@ -27,7 +28,8 @@ enum WelcomeStep: String, CaseIterable {
 ///
 /// It's only for a new install: people updating have chosen already. It has choices, each with a
 /// line about it; it isn't a tutorial. Import comes before the tools, because a file says which
-/// of them are on.
+/// of them are on. Syncing starts there too, with `SyncController` doing the work: a Mac with
+/// nothing of its own joins without asking, otherwise it says first what will change.
 @MainActor
 enum Welcome {
     /// Whether Drawer (or Cropmark.app before it) has never run here: it has no data and no
@@ -80,8 +82,11 @@ enum Welcome {
 @MainActor
 final class WelcomeModel: ObservableObject {
     @Published private(set) var step: WelcomeStep { didSet { if live { prefs.welcome = step } } }
-    /// "Import from a PC or Mac" is chosen.
-    @Published var imports = false
+    /// The ways to begin.
+    enum Start { case new, sync, file }
+    @Published var start = Start.new
+    /// Continue was clicked with `.sync`: the page about that is shown.
+    @Published private(set) var syncing = false
     /// The file that's being imported.
     @Published var file: ImportFile?
     /// What an import did, or why the file can't be used.
@@ -101,23 +106,72 @@ final class WelcomeModel: ObservableObject {
     /// False for the harness: nothing is saved or switched on.
     private let live: Bool
     private let prefs = Preferences.shared
+    let sync: SyncController
+    private var subscription: AnyCancellable?
 
-    init(step: WelcomeStep, live: Bool) {
+    /// `syncing`: the harness, as after Continue with "Sync with my other devices".
+    init(step: WelcomeStep, live: Bool, sync: SyncController? = nil, syncing: Bool = false) {
         self.step = step
         self.live = live
+        self.sync = sync ?? SettingsWindowController.sync
+        self.syncing = syncing
+        if syncing { start = .sync }
+        // It says so before it changes.
+        subscription = self.sync.objectWillChange.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.followSync() } }
+    }
+
+    /// A sign-in that ended goes back to the choices, which say why, and a Mac with nothing of its
+    /// own joins right away.
+    func followSync() {
+        guard syncing else { return }
+        switch sync.view {
+        case .off, .signIn, .cantSync: syncing = false
+        case .found(_, _, let joining) where joining.here == 0: sync.join()
+        default: break
+        }
+    }
+
+    /// Continue: "Start Syncing" when it has to be asked, nil while the browser is waited for.
+    var goOnTitle: String? {
+        guard step == .welcome, syncing else { return step == .ready ? "Done" : "Continue" }
+        return switch sync.view {
+        case .found: "Start Syncing"
+        case .on(let busy): busy && sync.last == 0 ? nil : "Continue"
+        default: nil
+        }
     }
 
     var tools: Set<DrawerTool> { Set(DrawerTool.allCases.filter(prefs.isEnabled)) }
     var steps: [WelcomeStep] { WelcomeStep.shown(permissions: !Welcome.needed(tools).isEmpty) }
 
     func goOn() {
-        if step == .welcome, imports { return chooseFile() }
+        if step == .welcome {
+            if syncing {
+                if case .found = sync.view { return sync.join() }
+                guard case .on = sync.view else { return }
+                syncing = false
+            } else if start == .sync {
+                notice = nil
+                // Already syncing, after Back?
+                if case .on = sync.view {} else { sync.connect() }
+                syncing = true
+                return followSync()
+            } else if start == .file {
+                return chooseFile()
+            }
+        }
         if let next = step.beside(forward: true, in: steps) { return go(next) }
         finish()
         onDone()
     }
 
     func goBack() {
+        if syncing {
+            sync.cancel()
+            syncing = false
+            return
+        }
         if let previous = step.beside(forward: false, in: steps) { go(previous) }
     }
 
@@ -136,7 +190,7 @@ final class WelcomeModel: ObservableObject {
     }
 
     func imported(_ message: String) {
-        imports = false // Back, then Continue, doesn't ask for the file again
+        start = .new // Back, then Continue, doesn't ask for the file again
         go(.tools)
         notice = (message, false)
     }
@@ -144,6 +198,7 @@ final class WelcomeModel: ObservableObject {
     /// Done, or closed before that: what was chosen so far stays. The last step's switches count
     /// only once they were seen.
     func finish() {
+        sync.cancel() // closed while the browser was open
         guard live else { return }
         if step == .ready {
             Updater.shared.choose(daily: daily)
@@ -162,8 +217,8 @@ final class WelcomeModel: ObservableObject {
 final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
     let model: WelcomeModel
 
-    init(step: WelcomeStep, live: Bool = true) {
-        model = WelcomeModel(step: step, live: live)
+    init(step: WelcomeStep, live: Bool = true, syncing: Bool = false) {
+        model = WelcomeModel(step: step, live: live, syncing: syncing)
         let window = NSWindow(contentViewController: NSHostingController(rootView: WelcomeView(model: model)))
         super.init(window: window)
         window.title = "Welcome to Drawer"
@@ -197,12 +252,19 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
 
 private struct WelcomeView: View {
     @ObservedObject var model: WelcomeModel
+    @ObservedObject private var sync: SyncController
+
+    init(model: WelcomeModel) {
+        self.model = model
+        sync = model.sync
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 switch model.step {
-                case .welcome: StartPage(model: model)
+                case .welcome where model.syncing: SyncPage(sync: sync)
+                case .welcome: StartPage(model: model, sync: sync)
                 case .tools: ToolsPage(model: model)
                 case .permissions: PermissionsPage(tools: model.tools)
                 case .ready: ReadyPage(model: model)
@@ -213,10 +275,11 @@ private struct WelcomeView: View {
             HStack(spacing: 8) {
                 Text("\(model.step.number(in: model.steps)) of \(model.steps.count)").font(.callout).foregroundStyle(.secondary)
                 Spacer()
-                if model.step != .welcome {
+                if model.step != .welcome || model.syncing {
                     Button(action: model.goBack) { Text("Back").frame(minWidth: 72) }
                 }
-                Button(action: model.goOn) { Text(model.step == .ready ? "Done" : "Continue").frame(minWidth: 72) }
+                Button(action: model.goOn) { Text(model.goOnTitle ?? "Continue").frame(minWidth: 72) }
+                    .disabled(model.goOnTitle == nil)
                     .buttonStyle(.borderedProminent)
                     .tint(Brand.accent)
                     .keyboardShortcut(.defaultAction)
@@ -265,6 +328,7 @@ private struct Note: View {
 
 private struct StartPage: View {
     @ObservedObject var model: WelcomeModel
+    @ObservedObject var sync: SyncController
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -274,12 +338,14 @@ private struct StartPage: View {
                     .accessibilityHidden(true)
                 PageTitle(title: "Welcome to Drawer", line: "Screenshots, clipboard, snippets and recording in one app.")
             }
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 12) {
-                    choice("Set up as new", "Start with every tool on. It takes a minute.", symbol: "plus", imports: false)
-                    choice("Import from a PC or Mac", "Bring your settings, snippets and clips in one file.", symbol: "square.and.arrow.down", imports: true)
+            VStack(alignment: .leading, spacing: 10) {
+                choice("Set up as new", "Start with every tool on. It takes a minute.", symbol: "plus", .new)
+                // A copy built from source may not be able to.
+                if sync.view != .cantSync {
+                    choice("Sync with my other devices", "Sign in to Google in your browser to get your snippets and settings, and keep them the same from now on.", symbol: "cloud", .sync)
                 }
-                Note(text: "To make the file, open Drawer on the other device, go to Settings › General and choose Export.")
+                choice("Import a file", "Bring your settings, snippets and clips once, from Settings › General › Export on a PC or Mac.", symbol: "square.and.arrow.down", .file)
+                if model.start == .sync, let problem = sync.problem { Note(text: problem, warning: true) }
                 if let notice = model.notice { Note(text: notice.text, warning: notice.failed) }
             }
             .padding(.horizontal, 28)
@@ -287,32 +353,87 @@ private struct StartPage: View {
         .padding(.top, 12)
     }
 
-    /// One of the two ways to start: a card to click, outlined in the accent when chosen.
-    private func choice(_ title: String, _ line: String, symbol: String, imports: Bool) -> some View {
-        let chosen = model.imports == imports
+    /// One of the ways to start: a card to click, outlined in the accent when chosen.
+    private func choice(_ title: String, _ line: String, symbol: String, _ start: WelcomeModel.Start) -> some View {
+        let chosen = model.start == start
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        return Button { model.imports = imports } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .top) {
-                    Image(systemName: symbol).font(.system(size: 22)).frame(height: 28)
-                    Spacer()
-                    Image(systemName: chosen ? "largecircle.fill.circle" : "circle").font(.system(size: 16))
-                        .foregroundStyle(chosen ? AnyShapeStyle(Brand.accent) : AnyShapeStyle(.tertiary))
+        return Button { model.start = start } label: {
+            HStack(spacing: 16) {
+                Image(systemName: symbol).font(.system(size: 21)).frame(width: 28).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.system(size: 15, weight: .semibold))
+                    Text(line).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer()
-                Text(title).font(.system(size: 15, weight: .semibold))
-                Text(line).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.leading)
-                    .frame(height: 34, alignment: .topLeading)
+                Spacer(minLength: 0)
+                Image(systemName: chosen ? "largecircle.fill.circle" : "circle").font(.system(size: 16))
+                    .foregroundStyle(chosen ? AnyShapeStyle(Brand.accent) : AnyShapeStyle(.tertiary))
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 156)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
             .background(shape.fill(Color.primary.opacity(0.04)))
             .overlay(shape.strokeBorder(chosen ? AnyShapeStyle(Brand.accent) : AnyShapeStyle(Color.primary.opacity(0.15)), lineWidth: chosen ? 2 : 1))
             .contentShape(shape)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+/// Signing in, and what came of it.
+private struct SyncPage: View {
+    @ObservedObject var sync: SyncController
+
+    var body: some View {
+        switch sync.view {
+        case .found(let device, let synced, let joining):
+            PageTitle(title: "Found your other device", line: "\(device) synced \(syncAgo(synced, now: SyncController.now)). This is what happens on this Mac:")
+            Form { SyncJoiningRows(joining: joining) }.formStyle(.grouped)
+        case .on(let busy):
+            let first = sync.last == 0
+            PageTitle(title: !first ? "You're in sync" : busy ? "Syncing…" : "Not in sync yet", line: about(first))
+            Form {
+                Section {
+                    row("Snippets", sync.snippetsHere, symbol: DrawerTool.typemark.symbol, done: !first)
+                    row("Settings", "Appearance and the tools' options. Shortcuts sync only between Macs.", symbol: "slider.horizontal.3", done: !first)
+                } footer: {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let problem = sync.problem { Note(text: problem, warning: true) }
+                        Note(text: "Next, choose the tools for this device. You can change what syncs in Settings › Sync.")
+                    }
+                }
+            }
+            .formStyle(.grouped)
+        default:
+            PageTitle(title: "Finish in your browser", line: "Sign in to Google and choose Allow, then come back here.")
+            Form {
+                Section {
+                    LabeledContent {
+                        Button("Open Again") { sync.openBrowser() }
+                    } label: {
+                        RowLabel(symbol: "cloud", title: "Google Drive", line: "Didn't your browser open?")
+                    }
+                } footer: {
+                    Note(text: "Drawer gets a hidden folder of its own in your Google Drive and can't see your other files. The copy there isn't locked with a password, so don't keep passwords in snippets.")
+                }
+            }
+            .formStyle(.grouped)
+        }
+    }
+
+    private func about(_ first: Bool) -> String {
+        let account = "Connected to \(sync.account)."
+        if first { return account }
+        return account + (sync.devices.first { !$0.here }.map { " Last synced from \($0.name)." } ?? " This is your first device.")
+    }
+
+    private func row(_ title: String, _ line: String, symbol: String, done: Bool) -> some View {
+        LabeledContent {
+            if done { Label("Synced", systemImage: "checkmark").foregroundStyle(.green) }
+        } label: {
+            RowLabel(symbol: symbol, title: title, line: line)
+        }
     }
 }
 

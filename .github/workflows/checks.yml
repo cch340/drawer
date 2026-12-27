@@ -76,6 +76,10 @@ jobs:
           done
           .build/debug/Drawer --debug-settings 8 --sync on --theme dark --grab-to shots/on-dark.png --quit-after 3 || true
           .build/debug/Drawer --debug-settings 0 --quit-after 3 || true
+          .build/debug/Drawer --debug-welcome welcome --theme light --grab-to shots/w-choose.png --quit-after 3 || true
+          for s in waiting found on; do
+            .build/debug/Drawer --debug-welcome welcome --sync $s --theme light --grab-to shots/w-$s.png --quit-after 3 || true
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

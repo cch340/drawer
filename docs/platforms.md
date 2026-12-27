@@ -29,7 +29,7 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | One app, one icon, one Settings window, tools switched on and off | Yes | Yes | Same |
 | Menu with a submenu and icon for each tool | Yes | Yes | Same (the tray menu on Windows) |
 | A panel to search and start every feature, from one shortcut or by opening Drawer again | Yes | Yes | Same, with Tilemark's layouts in it on the Mac. ⌃⇧D, Ctrl+Shift+D on Windows. On the Mac it doesn't show when Drawer starts by hand, only once it runs |
-| A welcome window the first time Drawer opens: set up as new or import, choose the tools, permissions, Open at login and updates | Yes | Yes | Same. Only for a new install, not after an update. Every tool is on in it, also the Mac's Typemark and Tilemark, which stay off for people who had Drawer already. Clipmark and Typemark start once it's done or closed. The Mac's permissions page has Screen Recording and Accessibility, only those the chosen tools need |
+| A welcome window the first time Drawer opens: set up as new, sync with your other devices or import a file, choose the tools, permissions, Open at login and updates | Yes | Yes | Same. Only for a new install, not after an update. Every tool is on in it, also the Mac's Typemark and Tilemark, which stay off for people who had Drawer already. Clipmark and Typemark start once it's done or closed. The Mac's permissions page has Screen Recording and Accessibility, only those the chosen tools need |
 | Appearance: light, dark, accent color | Yes | Yes | Same |
 | Open at login | Yes | Yes | Same |
 | Shortcuts you can record, with clash warnings | Yes | Yes | Tilemark's are in its own tab on the Mac |

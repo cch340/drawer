@@ -17,6 +17,7 @@ enum WelcomeChecks {
         steps()
         permissions()
         model()
+        syncing()
         print("RESULT: \(failures == 0 ? "all \(count) checks pass" : "\(failures) of \(count) checks fail")")
         return failures == 0
     }
@@ -59,6 +60,32 @@ enum WelcomeChecks {
         }
     }
 
+    private static func syncing() {
+        func at(_ state: String) -> WelcomeModel { WelcomeModel(step: .welcome, live: false, sync: SyncController.pretend(state, .starter()), syncing: true) }
+        for (state, title) in [("waiting", nil), ("found", "Start Syncing"), ("on", "Continue"), ("off", "Continue"), ("again", "Continue")] as [(String, String?)] {
+            let model = at(state)
+            model.followSync()
+            eq(model.syncing, !["off", "again"].contains(state), "\(state): a sign-in that ended goes back to the choices")
+            eq(model.goOnTitle, title, "\(state): the button")
+        }
+        for state in ["waiting", "found"] {
+            let back = at(state), closed = at(state)
+            back.goBack()
+            closed.finish()
+            // (The pretend one was connected before, so it asks for a new sign-in.)
+            eq([back.sync.view, closed.sync.view], [.signIn, .signIn], "\(state): Back and closing stop it")
+            eq(back.step, .welcome, "\(state): Back shows the choices")
+        }
+        let on = at("on")
+        on.goOn()
+        eq(on.step, .tools, "then the tools")
+        on.goBack()
+        on.goOn()
+        eq([on.step == .welcome, on.syncing, on.sync.view == .on(busy: false)], [true, true, true], "Back, then Continue, doesn't sign in again")
+        on.goBack()
+        eq(on.sync.view, .on(busy: false), "and Back doesn't disconnect")
+    }
+
     private static func model() {
         let before = Preferences.shared.welcome
         let model = WelcomeModel(step: .welcome, live: false)
@@ -66,11 +93,11 @@ enum WelcomeChecks {
         model.onDone = { closed = true }
         model.goBack()
         eq(model.step, .welcome, "nothing before the first")
-        model.imports = true
+        model.start = .file
         model.imported("Imported the settings.")
         eq(model.step, .tools, "an import goes on to the tools")
         eq(model.notice?.text, "Imported the settings.", "and says what it did")
-        eq(model.imports, false, "going back doesn't import again")
+        eq(model.start, .new, "going back doesn't import again")
         model.goBack()
         eq(model.step, .welcome, "back")
         eq(model.notice == nil, true, "what an import did is said once")

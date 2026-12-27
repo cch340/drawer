@@ -7,17 +7,21 @@
 //! - Until it's done or closed, Clipmark and Typemark don't start (`Tools::set_clipmark_enabled`).
 //!   Closing it keeps the choices made so far. The last step's are only taken once it was seen.
 //! - Import comes before the tools, because a file says which of them are on.
+//! - Syncing starts here too, with `sync::runner` doing the work. A PC with nothing of its own
+//!   joins without asking; otherwise it says first what will change, as Settings does.
 
 use crate::events::ShellEvent;
 use crate::host::{DrawerCtx, DrawerUi, Tools, UiWindow};
 use crate::settings::Step;
 use crate::settings_window::permission_card;
+use crate::sync::runner::{Ask, View, counted};
+use crate::sync_ui::{found_line, joining_card};
 use crate::transfer_ui::TransferUi;
 use cropmark::app::commands::Command;
 use drawer_shell::Proxy;
 use drawer_shell::style::{Palette, palette};
 use drawer_shell::theme::{accent, semibold};
-use drawer_shell::widgets::{card, divider, glyph, icon_font, keycap, note, radio_mark, setting_row, shortcut_parts, switch};
+use drawer_shell::widgets::{button, card, divider, glyph, icon_font, keycap, note, radio_mark, setting_row, shortcut_parts, switch};
 use egui::{Align, Align2, CornerRadius, FontId, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 /// Client size in points.
@@ -28,8 +32,11 @@ const STEPS: [Step; 4] = [Step::Welcome, Step::Tools, Step::Permissions, Step::R
 
 pub struct WelcomeWindow {
     proxy: Proxy<ShellEvent>,
-    /// "Import from a PC or Mac" is chosen.
-    import: bool,
+    start: Start,
+    /// Continue was clicked with [`Start::Sync`]: the page about that is shown.
+    syncing: bool,
+    /// Connect was asked for in this frame; `sync` doesn't show it yet.
+    connecting: bool,
     pub(crate) transfer: TransferUi,
     /// The last step's switches.
     login: bool,
@@ -43,6 +50,14 @@ pub struct WelcomeWindow {
     tray_icon: Option<(bool, egui::TextureHandle)>,
 }
 
+/// The ways to begin.
+#[derive(Clone, Copy, PartialEq)]
+enum Start {
+    New,
+    Sync,
+    Import,
+}
+
 /// The step before or after `step`.
 fn beside(step: Step, forward: bool) -> Option<Step> {
     let at = STEPS.iter().position(|s| *s == step)?;
@@ -53,7 +68,9 @@ impl WelcomeWindow {
     pub fn new(proxy: Proxy<ShellEvent>) -> Self {
         WelcomeWindow {
             proxy,
-            import: false,
+            start: Start::New,
+            syncing: false,
+            connecting: false,
             transfer: Default::default(),
             login: true,
             daily: true,
@@ -64,6 +81,11 @@ impl WelcomeWindow {
             app_icon: None,
             tray_icon: None,
         }
+    }
+
+    /// The harness: as after Continue with "Sync with my other devices".
+    pub(crate) fn show_sync(&mut self) {
+        (self.start, self.syncing) = (Start::Sync, true);
     }
 
     /// The install for the permission didn't happen: `None` when the person said no.
@@ -82,6 +104,8 @@ impl WelcomeWindow {
 
     /// Takes the last step's choices, if it was seen, and lets the tools start.
     fn finish(&mut self, tools: &mut Tools) -> Result<(), String> {
+        // Closed while the browser was open.
+        tools.sync.cancel();
         let mut result = Ok(());
         if tools.settings.welcome == Some(Step::Ready) {
             if tools.updates.on {
@@ -101,7 +125,7 @@ impl WelcomeWindow {
         ui.add_space(12.0);
     }
 
-    fn welcome(&mut self, ui: &mut Ui) {
+    fn welcome(&mut self, ui: &mut Ui, app: &DrawerCtx) {
         let icon = self.app_icon.get_or_insert_with(|| {
             let size = (56.0 * ui.ctx().pixels_per_point()).round() as u32;
             texture(ui, "welcome-icon", size, &crate::icon::app_rgba(size))
@@ -112,20 +136,86 @@ impl WelcomeWindow {
             ui.add_space(8.0);
             ui.vertical(|ui| self.title(ui, "Welcome to Drawer", "Screenshots, clipboard, snippets and recording in one app."));
         });
-        let width = (ui.available_width() - 12.0) / 2.0;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            if choice(ui, width, glyph::ADD, "Set up as new", "Start with every tool on. It takes a minute.", !self.import) {
-                self.import = false;
-            }
-            if choice(ui, width, glyph::DOWNLOAD, "Import from a PC or Mac", "Bring your settings, snippets and clips in one file.", self.import) {
-                self.import = true;
+        let mut ways = vec![
+            (Start::New, glyph::ADD, "Set up as new", "Start with every tool on. It takes a minute."),
+            (Start::Sync, glyph::CLOUD, "Sync with my other devices", "Sign in to Google in your browser to get your snippets and settings, and keep them the same from now on."),
+            (Start::Import, glyph::DOWNLOAD, "Import a file", "Bring your settings, snippets and clips once, from Settings › General › Export on a PC or Mac."),
+        ];
+        // A copy built from source may not be able to.
+        if app.tools.sync.view() == View::CantSync {
+            ways.remove(1);
+        }
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 10.0;
+            for (start, icon, title, line) in ways {
+                if choice(ui, icon, title, line, self.start == start) {
+                    self.start = start;
+                }
             }
         });
-        ui.add_space(8.0);
-        note(ui, "To make the file, open Drawer on the other device, go to Settings › General and choose Export.");
+        if self.start == Start::Sync
+            && let Some(problem) = &app.tools.sync.problem
+        {
+            ui.label(RichText::new(problem).size(12.0).color(palette(ui).warning));
+        }
         if let Some(said) = self.transfer.said() {
             ui.label(RichText::new(said).size(12.0).color(palette(ui).warning));
+        }
+    }
+
+    /// Signing in, and what came of it.
+    fn sync(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
+        let sync = &app.tools.sync;
+        match sync.view() {
+            View::Waiting => {
+                self.title(ui, "Finish in your browser", "Sign in to Google and choose Allow, then come back here.");
+                card(ui, |ui| {
+                    setting_row(ui, Some(glyph::CLOUD), "Google Drive", Some("Didn't your browser open?"), |ui| {
+                        if button(ui, None, "Open Again").clicked() {
+                            app.events.push(ShellEvent::Sync(Ask::OpenAgain));
+                        }
+                    })
+                });
+                note(ui, "Drawer gets a hidden folder of its own in your Google Drive and can't see your other files. The copy there isn't locked with a password, so don't keep passwords in snippets.");
+            }
+            View::Found { device, synced, joining } => {
+                self.title(ui, "Found your other device", &found_line(&device, synced));
+                joining_card(ui, &joining);
+            }
+            View::On { busy } => {
+                let first = sync.last() == 0;
+                let others: Vec<String> = sync.devices().into_iter().filter(|d| !d.here).map(|d| d.name).collect();
+                let account = format!("Connected to {}.", sync.account());
+                let (title, line) = match others.first() {
+                    _ if first && busy => ("Syncing…", account),
+                    _ if first => ("Not in sync yet", account),
+                    Some(newest) => ("You're in sync", format!("{account} Last synced from {newest}.")),
+                    None => ("You're in sync", format!("{account} This is your first device.")),
+                };
+                self.title(ui, title, &line);
+                let library = app.tools.typemark.library();
+                let snippets = format!("{} in {}.", counted(library.all().count(), "snippet"), counted(library.groups.len(), "group"));
+                card(ui, |ui| {
+                    synced_row(ui, glyph::FONT, "Snippets", &snippets, !first);
+                    divider(ui);
+                    synced_row(ui, glyph::SLIDERS, "Settings", "Appearance and the tools' options. Shortcuts sync only between PCs.", !first);
+                });
+                if let Some(problem) = &sync.problem {
+                    ui.label(RichText::new(problem).size(12.0).color(palette(ui).warning));
+                }
+                note(ui, "Next, choose the tools for this device. You can change what syncs in Settings › Sync.");
+            }
+            _ => {}
+        }
+    }
+
+    /// Before the page about syncing is drawn: a sign-in that ended goes back to the choices,
+    /// which say why, and a PC with nothing of its own joins right away.
+    fn follow_sync(&mut self, app: &mut DrawerCtx) {
+        match app.tools.sync.view() {
+            View::Off | View::SignIn | View::CantSync => self.syncing = false,
+            View::Found { joining, .. } if joining.here == 0 => app.events.push(ShellEvent::Sync(Ask::Join)),
+            _ => {}
         }
     }
 
@@ -234,6 +324,8 @@ impl WelcomeWindow {
 
     fn foot(&mut self, ui: &mut Ui, step: Step, app: &mut DrawerCtx) {
         let importing = step == Step::Welcome && self.transfer.importing();
+        let syncing = step == Step::Welcome && self.syncing;
+        let sync = app.tools.sync.view();
         let number = STEPS.iter().position(|s| *s == step).unwrap_or(0) + 1;
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
             ui.label(RichText::new(format!("{number} of {}", STEPS.len())).size(12.0).color(palette(ui).text_secondary));
@@ -241,6 +333,8 @@ impl WelcomeWindow {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let (label, ready) = match step {
                     Step::Welcome if importing => self.transfer.next_import_step(),
+                    Step::Welcome if syncing && matches!(sync, View::Found { .. }) => ("Start Syncing", true),
+                    Step::Welcome if syncing => ("Continue", matches!(sync, View::On { .. }) && (app.tools.sync.last() > 0 || sync == View::On { busy: false })),
                     Step::Welcome => ("Continue", !self.transfer.choosing()),
                     Step::Ready => ("Done", true),
                     // Drawer is about to restart, or Windows is asking.
@@ -254,7 +348,17 @@ impl WelcomeWindow {
                                 self.go(Some(Step::Tools), app);
                             }
                         }
-                        Step::Welcome if self.import => self.transfer.choose_file(app.window, Some(&self.proxy)),
+                        Step::Welcome if syncing && matches!(sync, View::Found { .. }) => app.events.push(ShellEvent::Sync(Ask::Join)),
+                        Step::Welcome if self.start == Start::Sync && !syncing => {
+                            self.syncing = true;
+                            self.to_top = true;
+                            // Already syncing, after Back.
+                            if !matches!(sync, View::On { .. }) {
+                                app.events.push(ShellEvent::Sync(Ask::Connect));
+                                self.connecting = true;
+                            }
+                        }
+                        Step::Welcome if self.start == Start::Import => self.transfer.choose_file(app.window, Some(&self.proxy)),
                         Step::Ready => match self.finish(app.tools) {
                             Ok(()) => app.events.push(ShellEvent::CloseWindow(app.window)),
                             Err(e) => {
@@ -264,12 +368,19 @@ impl WelcomeWindow {
                                 self.problem = Some(e);
                             }
                         },
-                        _ => self.go(beside(step, true), app),
+                        _ => {
+                            self.syncing = false;
+                            self.go(beside(step, true), app);
+                        }
                     }
                 }
-                if (importing || step != Step::Welcome) && ui.add_enabled_ui(!self.access_busy, |ui| wide_button(ui, "Back", false)).inner {
+                if (importing || syncing || step != Step::Welcome) && ui.add_enabled_ui(!self.access_busy, |ui| wide_button(ui, "Back", false)).inner {
                     if importing {
                         self.transfer.cancel_import();
+                        self.to_top = true;
+                    } else if syncing {
+                        app.tools.sync.cancel();
+                        self.syncing = false;
                         self.to_top = true;
                     } else {
                         self.go(beside(step, false), app);
@@ -312,10 +423,25 @@ fn tool_row(ui: &mut Ui, icon: char, name: &str, line: &str, keys: Option<String
     })
 }
 
-/// One of the two ways to start: a card to click, outlined in the accent when chosen.
-fn choice(ui: &mut Ui, width: f32, icon: char, title: &str, line: &str, chosen: bool) -> bool {
+/// Something that syncs, with a tick once it did.
+fn synced_row(ui: &mut Ui, icon: char, name: &str, line: &str, done: bool) {
+    setting_row(ui, Some(icon), name, Some(line), |ui| {
+        if done {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.label(RichText::new("Synced").size(13.0).color(palette(ui).text_secondary));
+            ui.label(RichText::new(glyph::CHECK).font(icon_font(14.0)).color(accent()));
+        }
+    });
+}
+
+/// One of the ways to start: a card to click, outlined in the accent when chosen.
+fn choice(ui: &mut Ui, icon: char, title: &str, line: &str, chosen: bool) -> bool {
     let p: &Palette = palette(ui);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 156.0), Sense::click());
+    let words = ui.available_width() - 18.0 - 26.0 - 16.0 - 16.0 - 18.0 - 18.0;
+    let name = ui.painter().layout(title.into(), FontId::new(15.0, egui::FontFamily::Name(drawer_shell::theme::SEMIBOLD_FAMILY.into())), p.text, words);
+    let about = ui.painter().layout(line.into(), FontId::proportional(12.0), p.text_secondary, words);
+    let tall = name.size().y + 3.0 + about.size().y;
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), (tall + 32.0).max(72.0)), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, chosen, title));
     let fill = if response.hovered() { p.control_hover } else { p.card };
     let edge = if chosen {
@@ -326,15 +452,13 @@ fn choice(ui: &mut Ui, width: f32, icon: char, title: &str, line: &str, chosen: 
         Stroke::new(1.0, p.control_border)
     };
     ui.painter().rect(rect, 8.0, fill, edge, StrokeKind::Inside);
-    let inside = rect.shrink(18.0);
-    ui.painter().text(inside.left_top(), Align2::LEFT_TOP, icon, icon_font(26.0), p.text);
-    radio_mark(ui, pos2(inside.right() - 9.0, inside.top() + 9.0), chosen, accent());
-    let name = ui.painter().layout(title.into(), FontId::new(15.0, egui::FontFamily::Name(drawer_shell::theme::SEMIBOLD_FAMILY.into())), p.text, inside.width());
-    let about = ui.painter().layout(line.into(), FontId::proportional(12.0), p.text_secondary, inside.width());
-    let top = inside.top() + 48.0;
-    let below = top + name.size().y + 6.0;
-    ui.painter().galley(pos2(inside.left(), top), name, p.text);
-    ui.painter().galley(pos2(inside.left(), below), about, p.text_secondary);
+    let y = rect.center().y;
+    ui.painter().text(pos2(rect.left() + 31.0, y), Align2::CENTER_CENTER, icon, icon_font(24.0), p.text);
+    radio_mark(ui, pos2(rect.right() - 27.0, y), chosen, accent());
+    let (left, top) = (rect.left() + 60.0, y - tall / 2.0);
+    let below = top + name.size().y + 3.0;
+    ui.painter().galley(pos2(left, top), name, p.text);
+    ui.painter().galley(pos2(left, below), about, p.text_secondary);
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -345,6 +469,9 @@ impl UiWindow<DrawerUi> for WelcomeWindow {
     fn ui(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
         // `None` for the last frame, once it's done.
         let Some(step) = app.tools.settings.welcome else { return };
+        if self.syncing && !std::mem::take(&mut self.connecting) {
+            self.follow_sync(app);
+        }
         let p = palette(ui);
         egui::Panel::bottom("welcome foot")
             .exact_size(FOOT_H)
@@ -368,7 +495,8 @@ impl UiWindow<DrawerUi> for WelcomeWindow {
                             let proxy = self.proxy.clone();
                             self.transfer.import_body(ui, app, Some(&proxy));
                         }
-                        Step::Welcome => self.welcome(ui),
+                        Step::Welcome if self.syncing => self.sync(ui, app),
+                        Step::Welcome => self.welcome(ui, app),
                         Step::Tools => self.tools(ui, app),
                         Step::Permissions => self.permissions(ui, app),
                         Step::Ready => self.ready(ui, app),
@@ -418,6 +546,33 @@ mod tests {
         assert_eq!(beside(Step::Permissions, true), Some(Step::Ready));
         assert_eq!(beside(Step::Permissions, false), Some(Step::Tools));
         assert_eq!(beside(Step::Ready, true), None);
+    }
+
+    #[test]
+    fn a_sign_in_that_ended_goes_back_to_the_choices() {
+        let mut t = tools(Step::Welcome, "sync");
+        let mut follow = |state: &str| {
+            t.sync = crate::sync::runner::Sync::pretend(state).unwrap();
+            let mut w = window();
+            w.show_sync();
+            let mut events = Vec::new();
+            w.follow_sync(&mut DrawerCtx { tools: &mut t, events: &mut events, window: winit::window::WindowId::dummy() });
+            (w.syncing, events.len())
+        };
+        assert_eq!(follow("off"), (false, 0), "said no, or it failed");
+        assert_eq!(follow("waiting"), (true, 0));
+        assert_eq!(follow("found"), (true, 0), "snippets here: asked first");
+        assert_eq!(follow("on"), (true, 0));
+    }
+
+    #[test]
+    fn closed_while_the_browser_is_open_nothing_syncs() {
+        for state in ["waiting", "found"] {
+            let mut t = tools(Step::Welcome, "sync-closed");
+            t.sync = crate::sync::runner::Sync::pretend(state).unwrap();
+            window().finish(&mut t).unwrap();
+            assert!(!matches!(t.sync.view(), View::Waiting | View::Found { .. }), "{state}");
+        }
     }
 
     #[test]
