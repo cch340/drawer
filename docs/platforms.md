@@ -12,7 +12,7 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 
 ## Still to do
 
-Nothing now.
+- **Sync** through Google Drive, on both: being built, nothing to see yet. The merging rules are done on Windows; the Mac needs the same ones and has to pass `shared/sync-cases.json` ([sync](modules/sync.md)).
 
 Not checked yet: the Logi Options+ plugin on Windows. The welcome window on a real first install, on either system.
 

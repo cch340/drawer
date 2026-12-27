@@ -14,6 +14,7 @@ pub mod migrate;
 pub mod sandbox;
 pub mod settings;
 pub mod settings_window;
+pub mod sync;
 pub mod transfer;
 pub mod transfer_ui;
 pub mod tray;

@@ -43,7 +43,7 @@ pub struct Imported {
 
 /// What makes a snippet the same as another: its abbreviation in any case or, without one, its
 /// text. `None` when it has neither.
-fn identity(abbreviation: &str, text: &str) -> Option<(String, String)> {
+pub fn identity(abbreviation: &str, text: &str) -> Option<(String, String)> {
     let abbreviation = abbreviation.trim();
     if !abbreviation.is_empty() {
         Some((abbreviation.to_lowercase(), String::new()))
@@ -133,7 +133,7 @@ impl Library {
 }
 
 /// An app as Windows names it, by its file: `Slack` (from a Mac) becomes `Slack.exe`.
-fn windows_app_name(app: &str) -> String {
+pub fn windows_app_name(app: &str) -> String {
     let app = app.trim();
     if app.to_ascii_lowercase().ends_with(".exe") { app.to_string() } else { format!("{app}.exe") }
 }
