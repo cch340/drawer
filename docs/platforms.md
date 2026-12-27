@@ -12,7 +12,9 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 
 ## Still to do
 
-Nothing that is known. Not checked yet: the Logi Options+ plugin on Windows.
+- **Mac:** the welcome window a new install starts with (as on Windows, with every tool on, and Screen Recording and Accessibility on its permissions page).
+
+Not checked yet: the Logi Options+ plugin on Windows.
 
 Ideas for new tools are in [backlog.md](backlog.md).
 
@@ -27,6 +29,7 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | One app, one icon, one Settings window, tools switched on and off | Yes | Yes | Same |
 | Menu with a submenu and icon for each tool | Yes | Yes | Same (the tray menu on Windows) |
 | A panel to search and start every feature, from one shortcut or by opening Drawer again | Yes | Yes | Same, with Tilemark's layouts in it on the Mac. ⌃⇧D, Ctrl+Shift+D on Windows. On the Mac it doesn't show at the first launch by hand, only once Drawer runs |
+| A welcome window the first time Drawer opens: set up as new or import, choose the tools, permissions, Open at login and updates | No | Yes | To do on the Mac. Only for a new install, not after an update. Clipmark and Typemark start once it's done or closed |
 | Appearance: light, dark, accent color | Yes | Yes | Same |
 | Open at login | Yes | Yes | Same |
 | Shortcuts you can record, with clash warnings | Yes | Yes | Tilemark's are in its own tab on the Mac |
@@ -103,6 +106,7 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
+| 2026-12-27 | Windows | A new install opens a welcome window: set up as new or import from a PC or Mac, choose the tools (all on), one optional permission, then Open at login and the daily look for updates (instead of the question at the second start). Nothing copied or typed is watched until it's done or closed | To do on the Mac |
 | 2026-12-24 | Windows | While choosing what to capture or record, a click on Settings, the Snippets window or one of Drawer's panels takes that window. It used to take the window behind it | Mac had it first |
 | 2026-12-24 | Mac | ⌃⇧D, **Open Drawer** in the menu, or opening Drawer again shows a panel with every feature and one entry for Settings: search it, or pick a tool from the row at the bottom. What was used last comes first | Windows had it first |
 | 2026-12-24 | Mac | Clipmark: Text actions. Select text in any app, press ⌃⌥A and change its case, remove line breaks, tidy JSON, convert a timestamp, remove link tracking, add up numbers, search the clips for it and more. Each can have a shortcut of its own. Has its own switch | Windows had it first |

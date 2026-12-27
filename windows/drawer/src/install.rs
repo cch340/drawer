@@ -339,6 +339,17 @@ fn forget(data: bool) {
     }
 }
 
+/// Whether nothing of Drawer's, or of the apps before it, was ever kept for this person: a new
+/// install, not an update. Ask before the tools open, since they make their folders.
+pub fn is_new_here() -> bool {
+    none_exist(&data_folders(sandbox::roaming(), sandbox::local()))
+}
+
+/// False when Windows didn't say where the folders are.
+fn none_exist(folders: &[PathBuf]) -> bool {
+    !folders.is_empty() && folders.iter().all(|f| !f.exists())
+}
+
 /// The folders Drawer and its tools keep settings, snippets and the clipboard history in: these
 /// by name, and nothing when Windows didn't say where they are.
 fn data_folders(roaming: Option<PathBuf>, local: Option<PathBuf>) -> Vec<PathBuf> {
@@ -605,6 +616,18 @@ mod tests {
         assert!(exe.is_absolute() && exe.is_file(), "{}", exe.display());
         assert_eq!(powershell(r#"if ($env:PSModulePath -ne "$PSHOME\Modules") { throw $env:PSModulePath }"#), Ok(()));
         assert_eq!(powershell("if (-not (Get-Command New-SelfSignedCertificate)) { throw 'not found' }"), Ok(()));
+    }
+
+    #[test]
+    fn a_new_install_has_none_of_the_folders() {
+        let dir = std::env::temp_dir().join("drawer-tests").join(format!("new-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let folders = data_folders(Some(dir.join("Roaming")), Some(dir.join("Local")));
+        assert!(none_exist(&folders));
+        std::fs::create_dir_all(dir.join("Roaming").join("Cropmark")).unwrap();
+        assert!(!none_exist(&folders), "someone who had Cropmark before Drawer isn't new");
+        assert!(!none_exist(&[]), "not when the folders aren't known");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

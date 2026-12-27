@@ -89,17 +89,25 @@ impl Tools {
 
     pub fn set_clipmark_enabled(&mut self, on: bool) {
         self.settings.clipmark = on;
-        self.clipmark.set_enabled(on);
+        self.clipmark.set_enabled(on && self.settings.welcome.is_none());
     }
 
     pub fn set_typemark_enabled(&mut self, on: bool) {
         self.settings.typemark = on;
-        self.typemark.set_enabled(on);
+        self.typemark.set_enabled(on && self.settings.welcome.is_none());
     }
 
     pub fn set_screenmark_enabled(&mut self, on: bool) {
         self.settings.screenmark = on;
         self.screenmark.set_enabled(on);
+    }
+
+    /// The welcome window is done or was closed: Clipmark and Typemark, which watch what's
+    /// copied and typed, start now if they're on.
+    pub fn finish_welcome(&mut self) {
+        self.settings.welcome = None;
+        self.set_clipmark_enabled(self.settings.clipmark);
+        self.set_typemark_enabled(self.settings.typemark);
     }
 
     /// Pauses every tool's global shortcuts while Settings records one, or brings them back.

@@ -8,10 +8,11 @@
 use crate::events::{AppEvent, ClipEvent, DrawerEvent, RecEvent, ShellEvent, TypeEvent};
 use crate::host::{Host, LoginStore, Tools, WindowKind, WindowSpec, new_host};
 use crate::migrate::{self, MUTEX, WINDOW_CLASS};
-use crate::settings::DrawerSettings;
+use crate::settings::{DrawerSettings, Step};
 use crate::settings_window::{HEIGHT as SETTINGS_HEIGHT, MIN_SIZE as SETTINGS_MIN, Page, SettingsWindow, WIDTH as SETTINGS_WIDTH};
 use crate::tray::{Tray, TrayAction};
 use crate::launcher::{self, Feature, Launcher, SIZE as LAUNCHER_SIZE};
+use crate::welcome::{SIZE as WELCOME_SIZE, WelcomeWindow};
 use clipmark::store::Store;
 use drawer_shell::Proxy;
 use drawer_shell::host::GpuPool;
@@ -157,6 +158,10 @@ pub struct Drawer {
     settings_window: Option<WindowId>,
     /// The panel, while it's open, and the window it opened over.
     launcher: Option<(WindowId, Option<HWND>)>,
+    /// The window a new install starts with, while it's open.
+    welcome_window: Option<WindowId>,
+    /// Harness: open it at start, at this position.
+    pub(crate) welcome_at_start: Option<(i32, i32)>,
     /// Show the panel once Drawer has started.
     pub(crate) open_panel_at_start: bool,
     /// Harness: open this panel at start, at this position.
@@ -192,6 +197,8 @@ impl Drawer {
     pub(crate) fn new(proxy: EventLoopProxy<DrawerEvent>, live: bool) -> Drawer {
         let pool = GpuPool::default();
         let shell_proxy = Proxy::mapped(proxy.clone(), DrawerEvent::Shell);
+        // Before the tools make their folders.
+        let new_here = live && crate::install::is_new_here();
         let (tools, problem) = if live {
             live_tools(&proxy, &pool)
         } else {
@@ -234,6 +241,8 @@ impl Drawer {
             scheduler: Scheduler::new(),
             settings_window: None,
             launcher: None,
+            welcome_window: None,
+            welcome_at_start: None,
             open_panel_at_start: false,
             launcher_at_start: None,
             show_actions_at_start: false,
@@ -251,11 +260,15 @@ impl Drawer {
             lose_gpu_at: None,
             gpu_generation: None,
         };
-        let (crop, clip) = (drawer.tools.settings.cropmark, drawer.tools.settings.clipmark);
-        drawer.tools.cropmark.set_enabled(crop);
-        drawer.tools.clipmark.set_enabled(clip);
-        drawer.tools.typemark.set_enabled(drawer.tools.settings.typemark);
-        drawer.tools.screenmark.set_enabled(drawer.tools.settings.screenmark);
+        if new_here {
+            // Differs from `saved_settings`, so it's saved, and a restart comes back to it.
+            drawer.tools.settings.welcome = Some(Step::Welcome);
+        }
+        let on = drawer.tools.settings.clone();
+        drawer.tools.set_cropmark_enabled(on.cropmark);
+        drawer.tools.set_clipmark_enabled(on.clipmark);
+        drawer.tools.set_typemark_enabled(on.typemark);
+        drawer.tools.set_screenmark_enabled(on.screenmark);
         drawer
     }
 
@@ -277,8 +290,23 @@ impl Drawer {
             // The menu shows it.
             self.menu_dirty = true;
             let asked = self.start_updates();
+            // Also at sign-in and after the restart a permission needs, but not over a capture
+            // that a link starts: it then opens with the panel.
+            if self.tools.settings.welcome.is_some() && self.pending_link.is_none() {
+                self.open_panel_at_start = false;
+                self.open_welcome(None, el);
+            }
             if std::mem::take(&mut self.open_panel_at_start) && !asked {
                 self.open_launcher(Launcher::default(), None, None, el);
+            }
+        }
+        if let Some(at) = self.welcome_at_start.take() {
+            self.open_welcome(Some(at), el);
+            let proxy = self.shell_proxy.clone();
+            if let (Some(id), Some(data)) = (self.welcome_window, self.transfer_at_start.take().flatten())
+                && let Some(transfer) = self.transfer_in(id)
+            {
+                transfer.file_read(Ok(data), Some(&proxy), id);
             }
         }
         if let Some((launcher, at)) = self.launcher_at_start.take() {
@@ -320,6 +348,10 @@ impl Drawer {
         }
         // Not while the PC is still busy signing in.
         self.scheduler.add(Instant::now() + Duration::from_secs(60), ShellEvent::DailyCheck);
+        // The welcome window asks, and may restart Drawer.
+        if self.tools.settings.welcome.is_some() {
+            return false;
+        }
         if !std::mem::replace(&mut self.tools.settings.started_before, true) || self.tools.settings.daily_updates.is_some() {
             return false;
         }
@@ -356,6 +388,10 @@ impl Drawer {
                     self.settings_window = None;
                 }
                 self.launcher.take_if(|(open, _)| *open == id);
+                if self.welcome_window.take_if(|open| *open == id).is_some() {
+                    // Clipmark and Typemark may have started.
+                    self.menu_dirty = true;
+                }
             }
             ShellEvent::Repaint(id) => self.host.request_repaint(id),
             ShellEvent::GpuLost(generation) => self.host.gpu_lost(generation),
@@ -401,18 +437,14 @@ impl Drawer {
             }
             ShellEvent::TransferRead { window, data } => {
                 let proxy = self.shell_proxy.clone();
-                if self.host.is_open(window)
-                    && let Some(win) = self.host.content_mut::<SettingsWindow>(window)
-                {
-                    win.transfer.file_read(data, Some(&proxy), window);
+                if let Some(transfer) = self.transfer_in(window) {
+                    transfer.file_read(data, Some(&proxy), window);
                     self.host.request_repaint(window);
                 }
             }
             ShellEvent::TransferOpened { window, result } => {
-                if self.host.is_open(window)
-                    && let Some(win) = self.host.content_mut::<SettingsWindow>(window)
-                {
-                    win.transfer.opened(*result);
+                if let Some(transfer) = self.transfer_in(window) {
+                    transfer.opened(*result);
                     self.host.request_repaint(window);
                 }
             }
@@ -436,6 +468,12 @@ impl Drawer {
                 match result {
                     Ok(()) => el.exit(),
                     Err(why) => {
+                        if let Some(id) = self.welcome_window
+                            && let Some(win) = self.host.content_mut::<WelcomeWindow>(id)
+                        {
+                            win.access_failed(why.clone());
+                            self.host.request_repaint(id);
+                        }
                         if let Some(id) = self.settings_window
                             && let Some(win) = self.host.content_mut::<SettingsWindow>(id)
                         {
@@ -544,11 +582,65 @@ impl Drawer {
         }
     }
 
+    /// Import, in whichever window it was started: Settings or the welcome window.
+    fn transfer_in(&mut self, window: WindowId) -> Option<&mut crate::transfer_ui::TransferUi> {
+        if self.welcome_window == Some(window) {
+            return self.host.content_mut::<WelcomeWindow>(window).map(|w| &mut w.transfer);
+        }
+        self.host.content_mut::<SettingsWindow>(window).map(|w| &mut w.transfer)
+    }
+
+    /// Opens the window a new install starts with, in the middle of the screen (or at `at`), or
+    /// brings it forward.
+    fn open_welcome(&mut self, at: Option<(i32, i32)>, el: &ActiveEventLoop) {
+        if let Some(id) = self.welcome_window {
+            if let Some(w) = self.host.winit(id) {
+                w.set_minimized(false);
+            }
+            if let Some(hwnd) = self.host.hwnd(id) {
+                input::bring_to_front(hwnd);
+            }
+            return;
+        }
+        let (cx, cy) = input::cursor_position();
+        let (area, scale) = input::work_area_at(cx, cy);
+        let w = ((WELCOME_SIZE.0 * scale).round() as i32).min(area.right - area.left);
+        let h = ((WELCOME_SIZE.1 * scale).round() as i32).min(area.bottom - area.top);
+        let (x, y) = at.unwrap_or((area.left + (area.right - area.left - w) / 2, area.top + ((area.bottom - area.top - h) / 2 - (30.0 * scale) as i32).max(0)));
+        let spec = WindowSpec {
+            title: "Drawer".into(),
+            rect: drawer_shell::PixelRect { x, y, w: w as u32, h: h as u32 },
+            kind: WindowKind::Normal { min_size: (w as u32, h as u32), resizable: false },
+            focus: self.live,
+        };
+        let content = WelcomeWindow::new(self.shell_proxy.clone());
+        match self.host.open(el, spec, Box::new(content), &mut self.tools, &mut self.events) {
+            Ok(id) => {
+                self.welcome_window = Some(id);
+                if self.live
+                    && let Some(hwnd) = self.host.hwnd(id)
+                {
+                    input::bring_to_front(hwnd);
+                }
+            }
+            Err(e) => {
+                // Drawer mustn't wait for a window nobody can see.
+                eprintln!("couldn't open the welcome window: {e}");
+                self.tools.finish_welcome();
+            }
+        }
+    }
+
     /// Opens the panel on the monitor under the pointer (or at `at`), above the middle. `target`
     /// is the window that gets the focus back.
     fn open_launcher(&mut self, content: Launcher, target: Option<HWND>, at: Option<(i32, i32)>, el: &ActiveEventLoop) {
         if let Some(hwnd) = self.launcher.and_then(|(id, _)| self.host.hwnd(id)) {
             input::bring_to_front(hwnd);
+            return;
+        }
+        // A new install is set up first.
+        if self.tools.settings.welcome.is_some() {
+            self.open_welcome(None, el);
             return;
         }
         let (cx, cy) = input::cursor_position();
@@ -848,7 +940,7 @@ impl Drawer {
                 println!("GPU generation {g}");
             }
         }
-        let window = self.launcher.map(|(id, _)| id).or(self.settings_window);
+        let window = self.launcher.map(|(id, _)| id).or(self.welcome_window).or(self.settings_window);
         if self.report_window
             && let Some(id) = window
             && let Some(shown) = self.host.shown_after(id)
@@ -856,7 +948,7 @@ impl Drawer {
             self.report_window = false;
             let r = self.host.outer_rect(id).unwrap_or_default();
             let hwnd = self.host.hwnd(id).map_or(0, |h| h.0 as isize);
-            let name = if self.launcher.is_some() { "Drawer" } else { "Drawer Settings" };
+            let name = if self.launcher.is_some() || self.welcome_window.is_some() { "Drawer" } else { "Drawer Settings" };
             println!("WINDOW {},{},{},{} \"{name}\" SHOWN_MS {} HWND {hwnd}", r.x, r.y, r.w, r.h, shown.as_millis());
             if self.grab_to.is_some() {
                 // A few frames later, once it has sized itself to its page.
@@ -943,6 +1035,21 @@ mod tests {
         assert!(!tools.typemark.enabled() && !tools.settings.typemark);
         tools.set_screenmark_enabled(false);
         assert!(!tools.screenmark.enabled() && !tools.settings.screenmark);
+    }
+
+    #[test]
+    fn nothing_is_watched_until_the_welcome_window_is_done() {
+        let dir = std::env::temp_dir().join("drawer-tests").join(format!("welcome-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut tools = harness_tools(DrawerSettings { welcome: Some(Step::Tools), ..Default::default() }, &dir);
+        tools.set_clipmark_enabled(true);
+        tools.set_typemark_enabled(true);
+        assert!(tools.settings.clipmark && tools.settings.typemark, "chosen");
+        assert!(!tools.clipmark.enabled() && !tools.typemark.enabled(), "but not started");
+        tools.set_typemark_enabled(false);
+        tools.finish_welcome();
+        assert!(tools.clipmark.enabled() && !tools.typemark.enabled());
+        assert_eq!(tools.settings.welcome, None);
     }
 
     #[test]

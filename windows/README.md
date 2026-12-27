@@ -200,6 +200,8 @@ The window-opening flags print `WINDOW x,y,w,h "title"` lines.
 Not yet checked on the installed copy, because it needs a person at the keyboard. Run `windows\scripts\build.ps1 -Run`, then:
 
 - [ ] Settings › General › Permissions › Turn On…: Windows asks once, Drawer restarts from `C:\Program Files\Drawer`, the row says Allowed, Drawer is in Start search, and Open at login (if on) points at the new copy. Then with Task Manager in front: Print Screen captures, a Typemark abbreviation expands in its search box, and Clipmark pastes there. Dragging a capture out of the editor into Telegram works (not WhatsApp: known).
+- [ ] On a PC or account that never had Drawer, the welcome window opens from Setup's last page. Copying something and typing `;date` do nothing until it's done or closed; then both work, and the tray menu has Clipmark and Typemark. Turn On… on its third page comes back to that page after the restart, with Allowed. Import with a locked file asks for its password. After Done, Open at login is as chosen and the second start asks nothing.
+- [ ] Updating from an earlier version doesn't show the welcome window.
 - [ ] The real `Drawer-Setup-<version>.exe`, on a PC or account without Drawer: what SmartScreen says, no administrator prompt, Drawer in Start and in Installed apps, and it opens from the last page.
 - [ ] Turn On… from that copy: the one in `%LOCALAPPDATA%\Programs\Drawer` and its entry in Installed apps are gone, and one for Program Files is there.
 - [ ] Setup again with Drawer in Program Files: Windows asks for an administrator, and Drawer still works over Task Manager afterwards.
