@@ -14,7 +14,7 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 
 Nothing.
 
-Not checked yet: signing in to Google on a real Mac, and a real Mac and PC syncing with each other ([sync](modules/sync.md)). The Logi Options+ plugin on Windows. The welcome window on a real first install, on either system.
+Not checked yet: the Logi Options+ plugin on Windows. The welcome window on a real first install, on either system.
 
 Ideas for new tools are in [backlog.md](backlog.md).
 
