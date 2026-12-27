@@ -1007,6 +1007,8 @@ mod tests {
         from.add(&NewClip { kind: Kind::Image, text: String::new(), image_png: Some(png.clone()), thumb_png: Some(vec![9]), width: 4, height: 5, source: String::new(), html: None, rtf: None }).unwrap();
         from.add(&NewClip::files(&[PathBuf::from(r"C:\a.txt")], "explorer.exe")).unwrap();
         from.add_collection("Rows", &[NewClip::text("same", ""), NewClip::text("same", ""), NewClip::text("last", "")]).unwrap();
+        // Clips are put in order by the millisecond: these are later than the ones above.
+        std::thread::sleep(std::time::Duration::from_millis(2));
         to.add(&NewClip::text("shared", "")).unwrap();
         to.add(&NewClip::text("mine", "")).unwrap();
 
