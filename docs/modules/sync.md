@@ -2,7 +2,7 @@
 
 **Files:** `windows/drawer/src/sync/*.rs`, `windows/drawer/src/sync_ui.rs`, `shared/sync-cases.json`
 
-The same snippets and settings on all of a person's devices, through a hidden folder in their own Google Drive. **Being built:** done on Windows but not yet tried with a real Google account. The Mac app has none of it.
+The same snippets and settings on all of a person's devices, through a hidden folder in their own Google Drive. **Being built:** done on Windows, and signing in was tried with a real Google account. The Mac app has none of it.
 
 | File | Does |
 |---|---|
