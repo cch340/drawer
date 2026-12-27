@@ -225,7 +225,10 @@ private struct WelcomeView: View {
             .padding(.horizontal, 28)
             .frame(height: 64)
         }
-        .frame(width: 560, height: 560)
+        .frame(width: 560, height: 500)
+        // One background for the whole window, also behind the forms.
+        .scrollContentBackground(.hidden)
+        .background(Color(nsColor: .windowBackgroundColor))
         .sheet(item: $model.file) { file in
             ImportSheet(data: file.data) { model.imported($0) }
         }
@@ -239,7 +242,7 @@ private struct PageTitle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.system(size: 26, weight: .semibold))
-            Text(line).font(.system(size: 14)).foregroundStyle(.secondary)
+            Text(line).font(.system(size: 13.5)).foregroundStyle(.secondary)
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 28)
@@ -269,7 +272,7 @@ private struct StartPage: View {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64)
                     .padding(.leading, 28).padding(.trailing, -14)
                     .accessibilityHidden(true)
-                PageTitle(title: "Welcome to Drawer", line: "Screenshots, clipboard, snippets, windows and recording in one app.")
+                PageTitle(title: "Welcome to Drawer", line: "Screenshots, clipboard, snippets and recording in one app.")
             }
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 12) {
