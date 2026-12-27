@@ -9,7 +9,7 @@ On the Mac, [Sparkle](https://sparkle-project.org) does the work.
 ## How it goes
 
 1. The welcome window has a switch for checking once a day (`Updater.choose`). Someone who had Drawer before that window, or closed it before its last page, is asked by Sparkle on the second launch instead; not while the window is waiting (`updaterShouldPromptForPermissionToCheckForUpdates`). The answer is the switch in Settings › About. (It belongs to this Mac, so it isn't in a `.drawer` file.)
-2. A check reads `SUFeedURL`: `appcast.xml`, attached to the latest GitHub release. It has that version's build number, address and signature. (While a release waits for its Mac build, it has the last release's `appcast.xml`, so Macs find nothing new yet.)
+2. A check reads `SUFeedURL`: `appcast.xml`, attached to the latest GitHub release. It has that version's build number, address and signature. (While a release waits for its Mac app, for minutes or for days, it has the last release's `appcast.xml`, so Macs find nothing new yet.)
 3. Sparkle compares its build number (`sparkle:version`) with the app's `CFBundleVersion`. **Raise `CFBundleVersion` for every release**, or nobody is offered it (the workflow refuses a tag that forgot).
 4. A daily check never opens a window. `Updater` adds **Update to 1.3.0…** at the top of the menu and shows one toast. **Check for Updates…** opens Sparkle's window straight away.
 5. On Install, Sparkle downloads the `.dmg`, checks it, asks Drawer to quit (a running recording is saved first), replaces the app and opens it. It never installs by itself (`SUAllowsAutomaticUpdates` is off).

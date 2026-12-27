@@ -35,7 +35,7 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | Open at login | Yes | Yes | Same |
 | Shortcuts you can record, with clash warnings | Yes | Yes | Tilemark's are in its own tab on the Mac |
 | Export and import settings, snippets and clips (`.drawer` file) | Yes | Yes | Same file, either way between them. Shortcuts, app lists and the save folder stay on their own system |
-| Sync snippets and settings through Google Drive (Settings › Sync) | Yes | Yes | Same, not released yet. No clips. Shortcuts and app lists sync only between PCs, or between Macs |
+| Sync snippets and settings through Google Drive (Settings › Sync) | Yes | Yes | Same. Windows from 1.5.0, the Mac from its next release. No clips. Shortcuts and app lists sync only between PCs, or between Macs |
 | Permissions list in Settings | Yes | Yes | Mac: Screen Recording and Accessibility, each turned on in System Settings (macOS asks for the microphone and camera when Screenmark first uses them). Windows: one, "Work over administrator apps" (Task Manager and other apps run as administrator), which installs Drawer in Program Files as an accessibility app (`uiAccess`) |
 | "Permissions Needed…" in the menu | Yes | No | By design: nothing on Windows stops working without the permission |
 | Updates itself | Yes | Yes | From a release; a copy built from source doesn't. Only updates signed with our key are accepted. Windows: asks for an administrator when Drawer is in Program Files |
