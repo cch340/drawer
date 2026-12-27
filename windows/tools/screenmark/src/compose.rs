@@ -207,7 +207,7 @@ impl Scene {
 }
 
 /// Runs `draw` on every row, spread over the processor's cores.
-fn each_band(image: &mut RgbaImage, draw: impl Fn(usize, &mut [[u8; 4]]) + Sync) {
+pub(crate) fn each_band(image: &mut RgbaImage, draw: impl Fn(usize, &mut [[u8; 4]]) + Sync) {
     let w = image.width() as usize;
     let rows = image.height() as usize;
     let threads = if w * rows < 100_000 { 1 } else { std::thread::available_parallelism().map_or(4, |n| n.get()).min(8) };

@@ -15,9 +15,15 @@ pub fn new_path(folder: &Path, t: LocalTime) -> PathBuf {
 
 /// Where the edited version of a recording goes: "… edited.mp4" (or .gif), next to it.
 pub fn edited_path(recording: &Path, extension: &str) -> PathBuf {
-    let stem = recording.file_stem().unwrap_or_default().to_string_lossy();
-    let stem = stem.strip_suffix(" edited").unwrap_or(&stem);
-    unique_path(recording.parent().unwrap_or(Path::new(".")), &format!("{stem} edited.{extension}"), Path::exists)
+    beside_path(recording, "edited", extension)
+}
+
+/// A free name next to `video`: "… `what`.mp4".
+pub fn beside_path(video: &Path, what: &str, extension: &str) -> PathBuf {
+    let stem = video.file_stem().unwrap_or_default().to_string_lossy();
+    let what = format!(" {what}");
+    let stem = stem.strip_suffix(what.as_str()).unwrap_or(&stem);
+    unique_path(video.parent().unwrap_or(Path::new(".")), &format!("{stem}{what}.{extension}"), Path::exists)
 }
 
 /// Recordings in `folder` that were never finished, with the name each would have had.

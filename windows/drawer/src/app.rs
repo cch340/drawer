@@ -743,6 +743,7 @@ impl Drawer {
             Feature::StopRecording => tools.screenmark.push(RecEvent::Stop),
             Feature::PauseRecording => tools.screenmark.push(RecEvent::TogglePause),
             Feature::EditRecording => tools.screenmark.push(RecEvent::ChooseFile),
+            Feature::CompressVideo => tools.screenmark.push(RecEvent::ChooseToCompress),
             Feature::RecordingsFolder => tools.screenmark.push(RecEvent::OpenFolder),
             Feature::Settings => self.open_settings(Page::General, None, el),
         }

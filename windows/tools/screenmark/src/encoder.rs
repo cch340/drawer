@@ -34,16 +34,25 @@ pub struct VideoFormat {
     pub w: u32,
     pub h: u32,
     pub fps: u32,
+    /// Bits a second.
+    pub bitrate: u32,
 }
 
+/// Bits a second for `per_pixel` bits to each pixel, at 30 frames.
+pub fn bitrate((w, h): (u32, u32), fps: u32, per_pixel: f64) -> f64 {
+    // 60 frames need less than twice what 30 do: they differ less from each other.
+    w as f64 * h as f64 * 30.0 * (fps as f64 / 30.0).powf(0.6) * per_pixel
+}
+
+/// The sound of a recording, in bytes a second: 192 kbit/s, the most the encoder does. It also
+/// does 12,000, 16,000 and 20,000.
+pub const SOUND: u32 = 24_000;
+
 impl VideoFormat {
-    /// Bits a second: screens are mostly still and sharp, so this is about small text staying
-    /// readable while something scrolls.
-    pub fn bitrate(&self) -> u32 {
-        let pixels = self.w as f64 * self.h as f64;
-        // 60 frames need less than twice what 30 do: they differ less from each other.
-        let rate = pixels * 30.0 * (self.fps as f64 / 30.0).powf(0.6) * 0.1;
-        rate.clamp(1_500_000.0, 60_000_000.0) as u32
+    /// For recordings: screens are mostly still and sharp, so the bitrate is about small text
+    /// staying readable while something scrolls.
+    pub fn screen(w: u32, h: u32, fps: u32) -> VideoFormat {
+        VideoFormat { w, h, fps, bitrate: bitrate((w, h), fps, 0.1).clamp(1_500_000.0, 60_000_000.0) as u32 }
     }
 
     fn media_type(&self, kind: &GUID) -> Result<IMFMediaType> {
@@ -97,7 +106,8 @@ pub struct Encoder {
 }
 
 impl Encoder {
-    pub fn new(gpu: &Gpu, path: &Path, format: VideoFormat, sound: bool, hardware: bool) -> Result<Encoder> {
+    /// `sound`: its bytes a second, if there's any.
+    pub fn new(gpu: &Gpu, path: &Path, format: VideoFormat, sound: Option<u32>, hardware: bool) -> Result<Encoder> {
         start_media_foundation()?;
         unsafe {
             let (mut token, mut manager) = (0, None);
@@ -114,7 +124,7 @@ impl Encoder {
             let writer = MFCreateSinkWriterFromURL(&HSTRING::from(path), None, &options)?;
 
             let out = format.media_type(&MFVideoFormat_H264)?;
-            out.SetUINT32(&MF_MT_AVG_BITRATE, format.bitrate())?;
+            out.SetUINT32(&MF_MT_AVG_BITRATE, format.bitrate)?;
             out.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High.0 as u32)?;
             // A whole picture every two seconds: that's how finely a trim can cut.
             out.SetUINT32(&MF_MT_MAX_KEYFRAME_SPACING, format.fps * 2)?;
@@ -122,9 +132,8 @@ impl Encoder {
             let input = format.media_type(&MFVideoFormat_NV12)?;
             writer.SetInputMediaType(video, &input, None)?;
 
-            let sound = if sound {
-                // 192 kbit/s, the most the encoder does.
-                let stream = writer.AddStream(&sound_type(&MFAudioFormat_AAC, 24_000)?)?;
+            let sound = if let Some(rate) = sound {
+                let stream = writer.AddStream(&sound_type(&MFAudioFormat_AAC, rate)?)?;
                 let pcm = sound_type(&MFAudioFormat_PCM, RATE * 4)?;
                 pcm.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, 4)?;
                 writer.SetInputMediaType(stream, &pcm, None)?;
