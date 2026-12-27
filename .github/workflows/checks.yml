@@ -65,21 +65,6 @@ jobs:
             echo "::endgroup::"
           done
           [ -z "$failed" ] || { echo "::error::Failed:$failed"; exit 1; }
-      # TEMPORARY
-      - name: Pictures
-        run: |
-          mkdir shots
-          shot() { name="$1"; shift; .build/debug/Drawer "$@" --grab-to "shots/$name.png" --quit-after 3; }
-          for step in welcome import tools permissions ready; do shot "$step" --debug-welcome $step --theme light; done
-          shot missing --debug-welcome permissions --missing-permissions --theme light
-          shot dark-welcome --debug-welcome welcome --theme dark
-          shot dark-tools --debug-welcome tools --theme dark
-          shot settings --debug-settings 0 --theme light
-          shot settings-import --debug-settings 0 --transfer import --theme light
-      - uses: actions/upload-artifact@v4
-        with:
-          name: shots
-          path: macos/shots
 
   windows:
     needs: changes
