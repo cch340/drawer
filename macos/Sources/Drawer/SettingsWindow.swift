@@ -162,15 +162,7 @@ private struct GeneralSettings: View {
                 ForEach(DrawerTool.allCases, id: \.self) { tool in
                     Toggle(isOn: Binding(
                         get: { prefs.isEnabled(tool) },
-                        set: { on in
-                            switch tool {
-                            case .cropmark: prefs.cropmarkEnabled = on
-                            case .clipmark: prefs.clipmarkEnabled = on
-                            case .typemark: prefs.typemarkEnabled = on
-                            case .tilemark: prefs.tilemarkEnabled = on
-                            case .screenmark: prefs.screenmarkEnabled = on
-                            }
-                        })) {
+                        set: { prefs.setEnabled(tool, $0) })) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(tool.title)
                             Text(tool.summary).font(.callout).foregroundStyle(.secondary)

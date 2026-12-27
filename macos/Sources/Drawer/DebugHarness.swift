@@ -15,6 +15,9 @@ import ImageIO
 ///   Drawer --debug-settings 0-8 [--quit-after 6]   (General, Appearance, Cropmark, Clipmark, Typemark, Tilemark, Screenmark, Shortcuts, About)
 ///                                          (General also takes --transfer export|import|windows|password: that sheet open, over the samples)
 ///                                          (About also takes --updates [--update 1.3.0]: its Updates as in a release, with that version waiting)
+///   Drawer --debug-welcome welcome|import|tools|permissions|ready [--missing-permissions] [--quit-after 6]   (a step of the window a new
+///                                          install starts with, every tool on; import: its sheet over a sample file; saves no step)
+///   Drawer --debug-welcome-checks          (the welcome window: who gets it, its steps, the permissions it asks for; no UI)
 ///   Drawer --debug-update                  (installs an update with no windows; only in the app scripts/check-updater.sh makes)
 ///   Drawer --debug-transfer-checks         (Export and Import: the file, its password, merging; no UI)
 ///   Any window flag also takes --grab-to out.png: the window (or its sheet) drawn to a file, even with the screen locked.
@@ -137,6 +140,33 @@ enum DebugHarness {
         }
         // Typemark's windows over the example snippets: nothing is watched, typed or saved.
         if flag == "--debug-action-checks" { exit(TextActionChecks.run() ? 0 : 1) }
+        if flag == "--debug-welcome-checks" { exit(WelcomeChecks.run() ? 0 : 1) }
+        if flag == "--debug-welcome" {
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            app.mainMenu = MainMenu.make()
+            Permission.pretendMissing = args.contains("--missing-permissions")
+            SettingsWindowController.clipmark = sampleClipmark()
+            SettingsWindowController.typemark = sampleTypemark()
+            Updater.shared.pretend(available: nil)
+            for tool in DrawerTool.allCases { Preferences.shared.setEnabled(tool, true) }
+            let name = argument(flag) ?? "welcome"
+            guard let step = name == "import" ? .welcome : WelcomeStep(rawValue: name) else { print("no such step"); exit(1) }
+            let welcome = WelcomeWindowController(step: step, live: false)
+            if name == "import" {
+                welcome.model.imports = true
+                Task { // once there's a window for the sheet
+                    try? await Task.sleep(for: .milliseconds(300))
+                    welcome.model.file = TransferSection.sampleFile("windows").map { .init(data: $0) }
+                }
+            }
+            welcome.show()
+            withExtendedLifetime(welcome) {
+                scheduleQuit()
+                app.run()
+            }
+            return true
+        }
         if flag == "--debug-launcher-checks" { exit(LauncherChecks.run() ? 0 : 1) }
         if flag == "--debug-launcher" {
             let app = NSApplication.shared

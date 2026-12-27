@@ -24,7 +24,7 @@ struct TransferSection: View {
             LabeledContent {
                 HStack {
                     Button("Export…") { sheet = .export }
-                    Button("Import…", action: chooseFile)
+                    Button("Import…", action: openFile)
                 }
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
@@ -48,15 +48,21 @@ struct TransferSection: View {
         .onAppear(perform: openDebugSheet)
     }
 
-    private func chooseFile() {
+    /// Asks for an exported file and reads it; nil when none was chosen. The welcome window's too.
+    static func chooseFile() throws -> Data? {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [Self.type]
         panel.message = "A .\(TransferFile.fileExtension) file exported from Drawer on another device"
         panel.prompt = "Open"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        let data = try Data(contentsOf: url)
+        if !TransferFile.isSealed(data) { _ = try TransferFile.decode(data) }
+        return data
+    }
+
+    private func openFile() {
         do {
-            let data = try Data(contentsOf: url)
-            if !TransferFile.isSealed(data) { _ = try TransferFile.decode(data) }
+            guard let data = try Self.chooseFile() else { return }
             notice = nil
             sheet = .open(data)
         } catch {
@@ -67,7 +73,11 @@ struct TransferSection: View {
     private func openDebugSheet() {
         guard let name = Self.debugSheet else { return }
         Self.debugSheet = nil
-        guard name != "export" else { sheet = .export; return }
+        if name == "export" { sheet = .export } else if let data = Self.sampleFile(name) { sheet = .open(data) }
+    }
+
+    /// The harness's file to import: its own samples, as a Mac, `windows` or `password` one.
+    static func sampleFile(_ name: String) -> Data? {
         var file = Transfer.gather([.settings, .snippets, .kept, .history], typemark: SettingsWindowController.typemark,
                                    store: SettingsWindowController.clipmark?.store)
         if name == "windows" { // another system, with one clip and one tool that differ
@@ -76,7 +86,7 @@ struct TransferSection: View {
             file.settings?.tools = ["cropmark": true, "clipmark": true, "typemark": true]
             file.clips?.append(SavedClip(kind: "text", text: "Copied on the PC", created: file.exported, used: file.exported))
         }
-        if let data = try? file.encoded(password: name == "password" ? "sample password" : nil) { sheet = .open(data) }
+        return try? file.encoded(password: name == "password" ? "sample password" : nil)
     }
 }
 
@@ -181,7 +191,8 @@ private struct ExportSheet: View {
     }
 }
 
-private struct ImportSheet: View {
+/// What a file has, what to take from it, and Import. Settings' and the welcome window's.
+struct ImportSheet: View {
     let data: Data
     let done: (String) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -194,6 +205,11 @@ private struct ImportSheet: View {
 
     private let clipmark = SettingsWindowController.clipmark
     private let typemark = SettingsWindowController.typemark
+
+    init(data: Data, done: @escaping (String) -> Void) {
+        self.data = data
+        self.done = done
+    }
 
     /// What this Drawer can take from `file`.
     private func usable(_ file: TransferFile) -> TransferParts {

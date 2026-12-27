@@ -15,6 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private let tilemark = TilemarkController()
     private let screenmark = ScreenmarkController()
     private let launcher = LauncherController()
+    /// The window a new install starts with, while it's open.
+    private var welcome: WelcomeWindowController?
     private let typeSettings = TypemarkSettings.shared
     private let prefs = Preferences.shared
     private let clipSettings = ClipmarkSettings.shared
@@ -35,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard takeOverAsOnlyCopy() else { return }
+        Welcome.beginIfNew(prefs) // before anything is saved, which would make this an old install
 
         // Not visible for a menu bar app, but it gives windows their ⌘Z / ⌘C / ⌘S / ⌘W / ⌘,
         // shortcuts and text-field editing commands.
@@ -50,10 +53,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         } catch {
             clipmarkProblem = error.localizedDescription
         }
-        clipmark?.setEnabled(prefs.clipmarkEnabled)
         SettingsWindowController.clipmark = clipmark
-        typemark.setEnabled(prefs.typemarkEnabled)
         SettingsWindowController.typemark = typemark
+        startWatching()
         clipmark?.canSaveSnippet = prefs.typemarkEnabled
         clipmark?.onSaveSnippet = { [weak self] text in self?.typemark.newSnippet(from: text) }
         SplitRowsBridge.collections = { [weak self] in
@@ -103,25 +105,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         prefs.$clipmarkEnabled.dropFirst()
             .sink { [weak self] on in
                 MainActor.assumeIsolated {
-                    self?.clipmark?.setEnabled(on)
-                    self?.toolsChanged()
+                    guard let self else { return }
+                    self.clipmark?.setEnabled(on && !self.isWelcoming)
+                    self.toolsChanged()
                 }
             }
             .store(in: &subscriptions)
         prefs.$typemarkEnabled.dropFirst()
             .sink { [weak self] on in
                 MainActor.assumeIsolated {
-                    self?.typemark.setEnabled(on, ask: true)
-                    self?.clipmark?.canSaveSnippet = on
-                    self?.toolsChanged()
+                    guard let self else { return }
+                    self.typemark.setEnabled(on && !self.isWelcoming, ask: true)
+                    self.clipmark?.canSaveSnippet = on
+                    self.toolsChanged()
                 }
             }
             .store(in: &subscriptions)
         prefs.$tilemarkEnabled.dropFirst()
             .sink { [weak self] on in
                 MainActor.assumeIsolated {
-                    if on, !AXIsProcessTrusted() { TilemarkController.askForPermission() }
-                    self?.toolsChanged()
+                    guard let self else { return }
+                    if on, !self.isWelcoming, !AXIsProcessTrusted() { TilemarkController.askForPermission() }
+                    self.toolsChanged()
                 }
             }
             .store(in: &subscriptions)
@@ -144,6 +149,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             .store(in: &subscriptions)
 
         Updater.shared.start()
+        if isWelcoming { showWelcome() }
+    }
+
+    // MARK: - The welcome window
+
+    /// A new install that isn't set up yet. Nothing copied or typed is watched until it is, and
+    /// switching a tool on asks for no permission: the window has a step for those.
+    private var isWelcoming: Bool { prefs.welcome != nil }
+
+    /// Clipmark and Typemark, as their switches say. Start them only through here and the switches' sinks.
+    private func startWatching() {
+        clipmark?.setEnabled(prefs.clipmarkEnabled && !isWelcoming)
+        typemark.setEnabled(prefs.typemarkEnabled && !isWelcoming)
+    }
+
+    private func showWelcome() {
+        guard let step = prefs.welcome else { return }
+        if welcome == nil {
+            let window = WelcomeWindowController(step: step)
+            window.model.onFinish = { [weak self] in
+                self?.startWatching()
+                Task { @MainActor in self?.welcome = nil } // once it has closed
+            }
+            welcome = window
+        }
+        welcome?.show()
     }
 
     /// The menu and shortcuts again, after a tool was switched on or off or a recording started or
@@ -179,6 +210,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     private func run(_ id: CommandID, fromMenu: Bool) {
+        // The panel, and the tools that haven't started, come after the welcome window.
+        if isWelcoming, [nil, .clipmark, .typemark].contains(id.tool) { return showWelcome() }
         let delay: TimeInterval = fromMenu ? 0.2 : 0 // let the menu fade before grabbing the screen
         switch id {
         case .area: capture.start(.area, delay: delay)
@@ -532,6 +565,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// Clicking the Dock icon brings open editors forward. Opening Drawer again when it has no
     /// window (from Finder, Spotlight or Launchpad) shows its panel.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if isWelcoming {
+            showWelcome()
+            return false
+        }
         if LauncherController.hasWindows { return true }
         launcher.open()
         return false
