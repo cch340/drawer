@@ -121,6 +121,15 @@ pub struct FileSettings {
     pub fuzzy_search: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expand: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web_search: Option<String>,
+    /// What Drawer's panel finds besides apps and features.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub panel_files: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub panel_snippets: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub panel_clips: Option<bool>,
     /// What only makes sense on a Mac: kept as it is, never applied here.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mac: Option<serde_json::Value>,
@@ -139,6 +148,9 @@ pub struct WindowsSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clipmark_shortcut: Option<Shortcut>,
     pub win_v: bool,
+    /// Missing from files made before Win+S could open the panel: left as it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub win_s: Option<bool>,
     /// Missing from files made before Text actions: they're left as they are.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_actions: Option<TextActions>,
@@ -554,11 +566,16 @@ pub fn settings(tools: &Tools) -> FileSettings {
         rows_as: name(&clip.rows_as),
         fuzzy_search: Some(clip.fuzzy_search),
         expand: name(&typ.expand),
+        web_search: name(&tools.settings.web_search),
+        panel_files: Some(tools.settings.panel_files),
+        panel_snippets: Some(tools.settings.panel_snippets),
+        panel_clips: Some(tools.settings.panel_clips),
         mac: None,
         windows: Some(WindowsSettings {
             cropmark_shortcuts: Command::ALL.into_iter().filter_map(|c| crop.shortcut(c).map(|s| (c, s))).collect(),
             clipmark_shortcut: clip.shortcut,
             win_v: clip.win_v,
+            win_s: Some(tools.settings.win_s),
             text_actions: Some(TextActions { on: clip.text_actions, shortcut: clip.actions_shortcut, single: Some(clip.action_shortcuts.clone()) }),
             open_drawer: Some(OpenDrawer { shortcut: tools.settings.open_shortcut }),
             typemark_pause: typ.pause_shortcut,
@@ -848,6 +865,10 @@ pub(crate) fn apply_settings(s: &FileSettings, tools: &mut Tools) {
         set(&mut clip.fuzzy_search, s.fuzzy_search);
     }
     set(&mut tools.typemark.settings_mut().expand, named(&s.expand));
+    set(&mut tools.settings.web_search, named(&s.web_search));
+    set(&mut tools.settings.panel_files, s.panel_files);
+    set(&mut tools.settings.panel_snippets, s.panel_snippets);
+    set(&mut tools.settings.panel_clips, s.panel_clips);
     if let Some(w) = &s.windows {
         let crop = tools.cropmark.settings_mut();
         let shortcuts: BTreeMap<Command, Shortcut> = w.cropmark_shortcuts.clone();
@@ -881,6 +902,11 @@ pub(crate) fn apply_settings(s: &FileSettings, tools: &mut Tools) {
             && let Err(e) = tools.clipmark.set_win_v(w.win_v)
         {
             eprintln!("couldn't change Win+V: {e}");
+        }
+        if let Some(on) = w.win_s.filter(|on| *on != tools.settings.win_s)
+            && let Err(e) = tools.set_win_s(on)
+        {
+            eprintln!("couldn't change Win+S: {e}");
         }
         tools.shortcuts_changed();
     }
@@ -1174,11 +1200,19 @@ mod tests {
         s.mac = Some(serde_json::json!({"tilemarkCycles": true}));
         s.appearance = Some("from the future".into());
         s.accent = Some("teal".into());
+        s.web_search = Some("duckduckgo".into());
+        (s.panel_files, s.panel_snippets, s.panel_clips) = (Some(false), Some(true), None);
         s.default_tool = Some("crop".into());
         let mac = TransferFile { platform: "mac".into(), settings: Some(s), ..TransferFile::new(0) };
         let theme = here.settings.theme;
         apply(&mac, Parts::ALL, &mut here).unwrap();
         assert_eq!((here.settings.theme, here.settings.accent), (theme, AccentChoice::Teal), "unknown values are left out");
+        assert_eq!(here.settings.web_search, crate::panel::web::WebSearch::DuckDuckGo);
+        assert_eq!((here.settings.panel_files, here.settings.panel_snippets, here.settings.panel_clips), (false, true, false), "what a file doesn't say stays");
+        // Win+S travels between PCs. (Nothing is registered or written here.)
+        here.set_win_s(true).unwrap();
+        let mine = serde_json::to_value(settings(&here)).unwrap();
+        assert!(mine["windows"]["winS"] == true && mine["panelSnippets"] == true, "{mine}");
         assert_eq!(here.cropmark.settings().default_tool, cropmark::annotations::model::Tool::Step, "a tool that can't start the editor is left out");
         assert_eq!(here.clipmark.settings().ignored_apps, ["Secret.exe"], "a Mac's file leaves the app lists");
         assert!(left_out(&mac, Parts::default(), &Preview::default()).is_empty(), "nothing picked, nothing to say");

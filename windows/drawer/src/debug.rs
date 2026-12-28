@@ -17,9 +17,11 @@
 //!   tools made, and a new number after a loss means it recovered.
 //!   With `6 --actions`, the Shortcuts page lists every text action and its shortcut. `--scroll
 //!   400` starts that far down the page.
-//! - `--debug-launcher [--query rec] [--tool cropmark] [--recording running|paused]`: the panel that
-//!   opens Drawer, over the same sample tools, with `--debug-settings`' other flags. Choosing
-//!   something only prints `CHOSE capture-area`.
+//! - `--debug-launcher [--query rec] [--tool cropmark] [--recording running|paused] [--used] [--real] [--preview] [--texts]`:
+//!   the panel that opens Drawer, over the same sample tools, a few sample apps and files, with
+//!   `--debug-settings`' other flags. `--used`: as if some were used before. `--real`: this PC's
+//!   apps and files. `--preview`: with the first file beside the list (`--query invoice`).
+//!   `--texts`: finding snippets and clips too, which are samples. Choosing something only prints `CHOSE capture-area`.
 //! - `--debug-welcome welcome|import|tools|permissions|ready`: a step of the welcome window a new
 //!   install starts with, over the same sample tools, with `--debug-settings`' other flags.
 //!   `import` needs `--file f.drawer`. `welcome --sync waiting|found|on|syncing`: after Continue with
@@ -66,6 +68,7 @@ fn settings(args: &[String]) -> i32 {
     let panel = args.iter().any(|a| a == "--debug-launcher").then(|| {
         let tool = value(args, "--tool").and_then(|t| Page::ALL.into_iter().find(|p| p.title().eq_ignore_ascii_case(&t)));
         let mut panel = crate::launcher::Launcher::showing(&value(args, "--query").unwrap_or_default(), tool);
+        panel.preview_first_file = args.iter().any(|a| a == "--preview");
         panel.pretend_recording = value(args, "--recording").map(|state| state == "paused");
         panel
     });
@@ -117,6 +120,28 @@ fn settings(args: &[String]) -> i32 {
     drawer.show_actions_at_start = args.iter().any(|a| a == "--actions");
     drawer.scroll_at_start = value(args, "--scroll").and_then(|s| s.parse::<f32>().ok());
     drawer.launcher_at_start = panel.map(|panel| (panel, at));
+    if drawer.launcher_at_start.is_some() {
+        use crate::panel::apps::{AppList, samples};
+        use crate::panel::files::{self, FileList};
+        use crate::panel::preview::Previews;
+        let proxy = drawer_shell::Proxy::mapped(event_loop.create_proxy(), DrawerEvent::Shell);
+        let texts = args.iter().any(|a| a == "--texts");
+        (drawer.tools.settings.panel_snippets, drawer.tools.settings.panel_clips) = (texts, texts);
+        let panel = &mut drawer.tools.panel;
+        panel.previews = Previews::new(proxy.clone());
+        if args.iter().any(|a| a == "--real") {
+            (panel.apps, panel.files) = (AppList::new(proxy.clone()), FileList::new(proxy));
+        } else {
+            let files = files::samples();
+            let opened = files.iter().take(1).cloned().collect();
+            (panel.apps, panel.files) = (AppList::only(samples(), Some(proxy.clone())), FileList::only(files, opened, Some(proxy)));
+        }
+    }
+    if args.iter().any(|a| a == "--used") {
+        for (i, key) in ["record-area", "app:MSEdge", "history", "app:Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"].iter().enumerate() {
+            drawer.tools.panel.used.note(key, crate::panel::usage::now() + i as f64 / 1000.0);
+        }
+    }
     drawer.report_window = true;
     let version = value(args, "--update");
     let state = value(args, "--update-state");

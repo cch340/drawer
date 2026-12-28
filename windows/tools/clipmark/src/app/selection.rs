@@ -233,16 +233,16 @@ impl App {
                     self.say(title, detail, true);
                 }
             }
-            Doing::Search(text) => self.search_clips(el, target, &text),
+            Doing::Search(text) => self.search_clips(el, Some(target), &text),
             Doing::Say(why) => self.say(action.title(), why, false),
         }
     }
 
     /// Opens the history over `target` with a search for `text`.
-    fn search_clips(&mut self, el: &ActiveEventLoop, target: HWND, text: &str) {
+    pub(super) fn search_clips(&mut self, el: &ActiveEventLoop, target: Option<HWND>, text: &str) {
         self.show_popup(el, None);
         // The app the text was selected in, whatever has the focus just now.
-        self.target = Some(target);
+        self.target = target;
         if let Some(id) = self.popup {
             if let Some(popup) = self.host.content_mut::<Popup>(id).filter(|_| !text.is_empty()) {
                 popup.search_for(text);
@@ -319,7 +319,7 @@ impl App {
             Answer::Copy(text) => {
                 self.copy_result(&text);
             }
-            Answer::Search(text) => self.search_clips(el, target, &text),
+            Answer::Search(text) => self.search_clips(el, Some(target), &text),
             Answer::Nothing => {}
         }
     }

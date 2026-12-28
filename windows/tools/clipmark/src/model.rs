@@ -88,7 +88,7 @@ impl Clip {
 
 /// The first non-blank line of `text`, trimmed and cut to `max` characters (with "…"); tabs
 /// (between a row's columns) read as " · ".
-fn one_line(text: &str, max: usize) -> String {
+pub fn one_line(text: &str, max: usize) -> String {
     let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
     let line = line.split('\t').map(str::trim).filter(|c| !c.is_empty()).collect::<Vec<_>>().join(" · ");
     if line.chars().count() > max {

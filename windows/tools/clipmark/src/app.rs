@@ -336,6 +336,11 @@ impl App {
         self.requests.push(ToolRequest::MenuChanged);
     }
 
+    /// The history as it lists it: pinned clips, then the newest, then the collections' rows.
+    pub fn clips(&self) -> &[crate::model::Clip] {
+        &self.shared.clips
+    }
+
     /// Unpinned clips in the history (not counting collections, which Clear leaves alone).
     pub fn unpinned_clips(&self) -> usize {
         self.shared.clips.iter().filter(|c| !c.pinned && c.collection.is_none()).count()
@@ -469,7 +474,17 @@ impl App {
                 None => {}
             },
             ClipEvent::HidePopup { refocus } => self.hide_popup(refocus),
-            ClipEvent::Paste { id, plain } => self.paste(id, plain),
+            ClipEvent::Paste { id, plain } => {
+                self.paste(id, plain);
+            }
+            ClipEvent::PasteInto { id, target } if self.enabled => {
+                self.target = target.map(|t| HWND(t as *mut _));
+                if self.paste(id, false) && target.is_none() {
+                    self.messages.push(Message { title: "Copied".into(), detail: "Paste it where you want it".into(), copied: true });
+                }
+            }
+            ClipEvent::SearchFor { text, target } if self.enabled => self.search_clips(el, target.map(|t| HWND(t as *mut _)), &text),
+            ClipEvent::PasteInto { .. } | ClipEvent::SearchFor { .. } => {}
             ClipEvent::SendPaste => {
                 // Only into the app the popup opened over; otherwise the clip just stays on the clipboard.
                 if let Some(target) = self.target
@@ -856,12 +871,14 @@ impl App {
         }
     }
 
-    fn paste(&mut self, id: i64, plain: bool) {
-        let Some(clip) = self.shared.store.get(id) else { return };
+    /// Puts a clip on the clipboard, and then into the app the history opened over. Whether it's
+    /// on the clipboard.
+    fn paste(&mut self, id: i64, plain: bool) -> bool {
+        let Some(clip) = self.shared.store.get(id) else { return false };
         self.hide_popup(false);
         if let Err(e) = crate::paste::put_on_clipboard(&self.shared.store, &clip, plain, self.shared.settings.rows_as) {
             eprintln!("couldn't paste: {e}");
-            return;
+            return false;
         }
         self.shared.store.touch(id);
         self.reload();
@@ -870,6 +887,7 @@ impl App {
         {
             self.scheduler.add(Instant::now() + PASTE_DELAY, ClipEvent::SendPaste);
         }
+        true
     }
 
     /// Saves changed settings and applies the ones that take effect at once.

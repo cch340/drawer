@@ -523,7 +523,7 @@ impl Popup {
     }
 }
 
-fn glyph_for(clip: &Clip) -> char {
+pub fn glyph_for(clip: &Clip) -> char {
     match clip.kind {
         Kind::Image => glyph::IMAGE,
         Kind::Files => glyph::FILES,

@@ -2,11 +2,12 @@
 //! with the tools themselves (`Tools`), so Settings can change any tool's settings.
 
 use crate::events::ShellEvent;
-use crate::settings::DrawerSettings;
+use crate::settings::{DrawerSettings, WIN_S};
 use drawer_shell::Proxy;
 use drawer_shell::host::{GpuPool, HostApp, HostOptions};
 use drawer_win::hotkeys::HotKeys;
 use drawer_win::shortcut::Shortcut;
+use drawer_win::winkeys;
 use winit::window::WindowId;
 
 pub use drawer_shell::host::{UiWindow, WindowKind, WindowSpec};
@@ -46,25 +47,37 @@ impl LoginStore {
     }
 }
 
-/// Drawer's own global shortcut, which opens its panel. Without `keys` (the harness, or before
-/// Drawer has started) nothing is registered.
+/// The keys that open Drawer's panel.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum OpenWith {
+    Shortcut,
+    WinS,
+}
+
+/// Drawer's own global shortcut, which opens its panel, and Win+S. Without `keys` (the harness, or
+/// before Drawer has started) nothing is registered.
 #[derive(Default)]
 pub struct OpenKey {
-    pub keys: Option<HotKeys<()>>,
-    taken: bool,
+    pub keys: Option<HotKeys<OpenWith>>,
+    taken: Vec<OpenWith>,
     paused: bool,
 }
 
 impl OpenKey {
     /// Whether another app, a tool or Windows already has the shortcut.
     pub fn is_taken(&self) -> bool {
-        self.taken
+        self.taken.contains(&OpenWith::Shortcut)
     }
 
-    pub fn register(&mut self, shortcut: Option<Shortcut>) {
+    /// Whether Windows still has Win+S.
+    pub fn win_s_is_taken(&self) -> bool {
+        self.taken.contains(&OpenWith::WinS)
+    }
+
+    pub fn register(&mut self, settings: &DrawerSettings) {
         if let Some(keys) = &mut self.keys {
-            let wanted = shortcut.filter(|_| !self.paused).map(|s| s.key());
-            self.taken = !keys.register_all([((), wanted)]).is_empty();
+            let wanted = |shortcut: Option<Shortcut>| shortcut.filter(|_| !self.paused).map(|s| s.key());
+            self.taken = keys.register_all([(OpenWith::Shortcut, wanted(settings.open_shortcut)), (OpenWith::WinS, wanted(settings.win_s.then_some(WIN_S)))]);
         }
     }
 }
@@ -80,6 +93,7 @@ pub struct Tools {
     pub updates: crate::updates::Updates,
     pub open_key: OpenKey,
     pub sync: crate::sync::runner::Sync,
+    pub panel: crate::panel::Panel,
 }
 
 impl Tools {
@@ -111,6 +125,11 @@ impl Tools {
         self.set_typemark_enabled(self.settings.typemark);
     }
 
+    /// Whether the panel lists clips that Clipmark keeps out of captures: then it stays out too.
+    pub fn panel_hides_clips(&self) -> bool {
+        self.settings.clipmark && self.settings.panel_clips && self.clipmark.settings().hide_from_capture
+    }
+
     /// Pauses every tool's global shortcuts while Settings records one, or brings them back.
     pub fn pause_shortcuts(&mut self, paused: bool) {
         self.cropmark.pause_shortcuts(paused);
@@ -118,7 +137,29 @@ impl Tools {
         self.typemark.pause_shortcuts(paused);
         self.screenmark.pause_shortcuts(paused);
         self.open_key.paused = paused;
-        self.open_key.register(self.settings.open_shortcut);
+        self.open_key.register(&self.settings);
+    }
+
+    /// Has Win+S open the panel, or not: tells Explorer to leave it alone (or to take it back, from
+    /// its next start), as for Clipmark's Win+V.
+    pub fn set_win_s(&mut self, on: bool) -> std::io::Result<()> {
+        // Not from the harness or a test.
+        if self.open_key.keys.is_some() {
+            winkeys::set_released_in(winkeys::EXPLORER_ADVANCED, 'S', on)?;
+        }
+        self.settings.win_s = on;
+        self.open_key.register(&self.settings);
+        Ok(())
+    }
+
+    /// Explorer may have let go of Win+V or Win+S: tries again to have the one that's wanted.
+    pub fn retry_win_keys(&mut self) {
+        if self.clipmark.settings().win_v && self.clipmark.is_taken(clipmark::app::ClipKey::WinV) {
+            self.clipmark.shortcuts_changed();
+        }
+        if self.settings.win_s && self.open_key.win_s_is_taken() {
+            self.open_key.register(&self.settings);
+        }
     }
 
     /// A shortcut changed in some tool: each registers its own again.
@@ -128,7 +169,7 @@ impl Tools {
         self.typemark.shortcuts_changed();
         self.screenmark.shortcuts_changed();
         // Last: a tool that was given the same keys keeps them.
-        self.open_key.register(self.settings.open_shortcut);
+        self.open_key.register(&self.settings);
     }
 }
 
