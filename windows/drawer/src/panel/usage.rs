@@ -66,6 +66,11 @@ impl Used {
         self.entries.get(key).map_or(0.0, |e| e.count * 0.5f64.powf((now - e.last).max(0.0) / HALF))
     }
 
+    /// How much each thing is used whose name starts with `kind`.
+    pub fn weights(&self, kind: &str, now: f64) -> HashMap<String, f64> {
+        self.entries.keys().filter(|key| key.starts_with(kind)).map(|key| (key.clone(), self.weight(key, now))).collect()
+    }
+
     pub fn note(&mut self, key: &str, now: f64) {
         let count = self.weight(key, now) + 1.0;
         self.entries.insert(key.into(), Entry { count, last: now });

@@ -53,6 +53,8 @@ impl AppList {
 
     /// Reads them again in the background: one may have been installed.
     pub fn refresh(&self) {
+        // Files' icons add up, and may change.
+        lock(&self.state).icons.retain(|(id, _), _| !id.starts_with(super::files::KEY));
         let Some(proxy) = self.proxy.clone().filter(|_| !self.fixed) else { return };
         if std::mem::replace(&mut lock(&self.state).reading, true) {
             return;
@@ -71,7 +73,7 @@ impl AppList {
         });
     }
 
-    /// An app's icon, if it has been read; otherwise it's read now, in the background.
+    /// The icon of an app, or of a file by its key among what was used (`file:C:\\…`), if it has been read; otherwise it's read now, in the background.
     pub fn icon(&mut self, id: &str, size: u32) -> Option<Arc<ColorImage>> {
         let key = (id.to_string(), size);
         if let Some(icon) = lock(&self.state).icons.get(&key) {
@@ -84,7 +86,11 @@ impl AppList {
             // It ends with the list, whose sender it waits on.
             std::thread::spawn(move || {
                 for (id, size) in wanted {
-                    let Some(icon) = drawer_win::apps::icon(&id, size) else { continue };
+                    let icon = match id.strip_prefix(super::files::KEY) {
+                        Some(path) => drawer_win::search::icon(path.as_ref(), size),
+                        None => drawer_win::apps::icon(&id, size),
+                    };
+                    let Some(icon) = icon else { continue };
                     let image = ColorImage::from_rgba_premultiplied([icon.width() as usize, icon.height() as usize], icon.as_raw());
                     lock(&state).icons.insert((id, size), Some(Arc::new(image)));
                     let _ = proxy.send_event(ShellEvent::PanelChanged);

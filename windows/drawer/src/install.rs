@@ -310,8 +310,8 @@ fn remove_installed(args: &[String]) -> Result<(), String> {
     powershell_command(&delete_files_script(dir, &waits)).ok_or("Windows didn't say where its system folder is")?.spawn().map(|_| ()).map_err(|e| format!("couldn't run PowerShell: {e}"))
 }
 
-/// Takes back what Drawer changed for this person: "Open at login", `cropmark://` links and
-/// Win+V. With `data`, its settings, snippets and clipboard history are deleted too.
+/// Takes back what Drawer changed for this person: "Open at login", `cropmark://` links,
+/// Win+V and Win+S. With `data`, its settings, snippets and clipboard history are deleted too.
 fn forget(data: bool) {
     let software = sandbox::software();
     let Ok(exe) = std::env::current_exe() else { return };
@@ -327,6 +327,9 @@ fn forget(data: bool) {
     if sandbox::dir().is_none() && clipmark::settings::Settings::load(&clipmark::settings::Settings::path(false)).win_v {
         // Windows' own history opens with it again from the next sign-in.
         let _ = drawer_win::winkeys::set_released_in(drawer_win::winkeys::EXPLORER_ADVANCED, 'V', false);
+    }
+    if sandbox::dir().is_none() && crate::settings::DrawerSettings::load(&crate::settings::DrawerSettings::path(false)).win_s {
+        let _ = drawer_win::winkeys::set_released_in(drawer_win::winkeys::EXPLORER_ADVANCED, 'S', false);
     }
     if let Some(waiting) = crate::updates::waiting_dir() {
         clear_download(&waiting);

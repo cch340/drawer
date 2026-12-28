@@ -117,6 +117,8 @@ pub struct App {
     phrases: HashMap<String, u32>,
     /// The search popup, while it's open, and the window that was in front (an HWND).
     search: Option<(WindowId, isize)>,
+    /// Drawer's panel, while it's open.
+    panel: Option<isize>,
     started: bool,
     /// False for the harness: no keyboard watching, shortcut or saving.
     live: bool,
@@ -173,6 +175,7 @@ impl App {
             fill: None,
             phrases: HashMap::new(),
             search: None,
+            panel: None,
             started: false,
             live,
             enabled: true,
@@ -275,6 +278,16 @@ impl App {
     pub fn shortcuts_changed(&mut self) {
         self.save_if_changed();
         self.register_hotkeys();
+    }
+
+    /// Drawer's panel, while it's open (an HWND as a number): what's typed there is a search.
+    pub fn set_panel(&mut self, window: Option<isize>) {
+        self.panel = window;
+    }
+
+    /// Whether snippet `id` asks for something before it's put in.
+    pub fn has_blanks(&self, id: u64) -> bool {
+        self.shared.library.snippet(id).is_some_and(|s| !fields(&self.shared.library.full_text(s)).is_empty())
     }
 
     pub fn enabled(&self) -> bool {
@@ -425,6 +438,11 @@ impl App {
             TypeEvent::FormDone { values, refocus } => self.form_done(values, refocus),
             TypeEvent::FinishFill => self.finish_fill(),
             TypeEvent::Copy(id) => self.copy_snippet(el, id),
+            TypeEvent::PutIn { id, target } => {
+                if let Some(snippet) = self.shared.library.snippet(id).cloned().filter(|_| self.enabled && self.fill.is_none()) {
+                    self.put_in(el, &snippet, target);
+                }
+            }
             TypeEvent::TypingIn { app, chars, resets } => {
                 let here = if app == own_app() {
                     "every snippet applies (Drawer's own window)".to_string()
@@ -452,8 +470,10 @@ impl App {
             self.log(format_args!("found {name:?}, not expanded: another window has the focus now"));
             return;
         }
-        // Typed into the search popup's box: that's searching, not a place to put text.
-        if self.search.and_then(|(id, _)| self.host.hwnd(id)).is_some_and(|h| h.0 as isize == pending.window) {
+        // Typed into the search popup's box or Drawer's panel: that's searching, not a place to
+        // put text.
+        let searching = self.search.and_then(|(id, _)| self.host.hwnd(id)).map(|h| h.0 as isize);
+        if [searching, self.panel].contains(&Some(pending.window)) {
             give_back(&pending);
             return;
         }
@@ -686,12 +706,18 @@ impl App {
             }
             return;
         };
+        self.put_in(el, &snippet, target);
+    }
+
+    /// Puts a snippet that was chosen, not typed, into `target`, through the fill-in form when it
+    /// has blanks.
+    fn put_in(&mut self, el: &ActiveEventLoop, snippet: &Snippet, target: isize) {
         if target == 0 {
             self.log(format_args!("{:?} not put in: no window to put it in", snippet.abbreviation));
             return;
         }
-        let fill = self.fill_for(&snippet, chosen(snippet.id, target), false);
-        self.log(format_args!("chose {:?} in the search popup", fill.name));
+        let fill = self.fill_for(snippet, chosen(snippet.id, target), false);
+        self.log(format_args!("chose {:?} from a list", fill.name));
         if fields(&fill.text).is_empty() {
             self.refocus_then_finish(Fill { values: Some(HashMap::new()), ..fill });
         } else {

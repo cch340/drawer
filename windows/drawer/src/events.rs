@@ -39,7 +39,9 @@ pub enum ShellEvent {
     /// The panel was answered: what to start or open, or `None` (closed). `refocus`: go back to
     /// the app it opened over (false when another window was clicked).
     LauncherDone { answer: Option<Box<Answer>>, refocus: bool },
-    /// More apps or icons were read for the panel.
+    /// The panel shows a file beside its list now, or no longer: it needs more or less room.
+    PanelPreview(bool),
+    /// More apps, files, texts or icons were read for the panel.
     PanelChanged,
     /// Something chosen in the panel couldn't be opened: its name, and why.
     OpenFailed { name: String, why: String },

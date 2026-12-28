@@ -19,7 +19,7 @@ The same snippets and settings on all of a person's devices, through a hidden fo
 
 - **On every device:** snippets and groups, appearance, the tools' options.
 - **Between PCs, or between Macs:** shortcuts and app lists.
-- **Never:** clipboard history, pinned clips and collections, permissions, Open at login, which tools are on, folders, microphone and camera, pausing, Win+V.
+- **Never:** clipboard history, pinned clips and collections, permissions, Open at login, which tools are on, folders, microphone and camera, pausing, Win+V, Win+S.
 
 There's no password on the copy in Drive, and the Sync page has to say so.
 

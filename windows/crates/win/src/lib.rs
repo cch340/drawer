@@ -24,6 +24,7 @@ pub mod png;
 pub mod protect;
 pub mod registry;
 pub mod scheduler;
+pub mod search;
 pub mod shortcut;
 pub mod text;
 pub mod typing;

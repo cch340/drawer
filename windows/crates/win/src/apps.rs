@@ -18,7 +18,7 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Shell::{
     BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, ILCreateFromPathW, ILFree, IShellBrowser, IShellDispatch2, IShellFolderViewDual, IShellItem, IShellItem2, IShellItemImageFactory,
     IShellWindows, KF_FLAG_DEFAULT, SHCreateItemFromParsingName, SHGetKnownFolderItem, SHOpenFolderAndSelectItems, SID_STopLevelBrowser, SIGDN, SIGDN_NORMALDISPLAY,
-    SIGDN_PARENTRELATIVEPARSING, SIIGBF_ICONONLY, SVGIO_BACKGROUND, SWC_DESKTOP, SWFO_NEEDDISPATCH, ShellWindows,
+    SIGDN_PARENTRELATIVEPARSING, SIIGBF, SIIGBF_ICONONLY, SVGIO_BACKGROUND, SWC_DESKTOP, SWFO_NEEDDISPATCH, ShellWindows,
 };
 use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow, SHOW_WINDOW_CMD, SW_SHOWNORMAL};
 use windows::core::{BSTR, GUID, HSTRING, Interface, PWSTR};
@@ -49,10 +49,10 @@ struct Entry {
 }
 
 /// COM on this thread, for as long as it's held.
-struct Com(bool);
+pub(crate) struct Com(bool);
 
 impl Com {
-    fn start() -> Com {
+    pub(crate) fn start() -> Com {
         // Fails when the thread has it in another way already, which works too.
         Com(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }.is_ok())
     }
@@ -156,9 +156,14 @@ fn parsing_name(id: &str) -> String {
 /// a while: not for the thread that draws.
 pub fn icon(id: &str, size: u32) -> Option<RgbaImage> {
     let _com = Com::start();
+    image_of(&HSTRING::from(parsing_name(id)), size, SIIGBF_ICONONLY)
+}
+
+/// The image Windows has of something, by its name for Windows (a file's path).
+pub(crate) fn image_of(name: &HSTRING, size: u32, kind: SIIGBF) -> Option<RgbaImage> {
     unsafe {
-        let factory: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(parsing_name(id)), None::<&IBindCtx>).ok()?;
-        let bitmap = factory.GetImage(SIZE { cx: size as i32, cy: size as i32 }, SIIGBF_ICONONLY).ok()?;
+        let factory: IShellItemImageFactory = SHCreateItemFromParsingName(name, None::<&IBindCtx>).ok()?;
+        let bitmap = factory.GetImage(SIZE { cx: size as i32, cy: size as i32 }, kind).ok()?;
         let image = pixels(bitmap);
         let _ = DeleteObject(bitmap.into());
         image
@@ -227,7 +232,7 @@ pub fn open_address(url: &str) -> Result<(), String> {
     open_as_explorer(url)
 }
 
-fn open_as_explorer(what: &str) -> Result<(), String> {
+pub(crate) fn open_as_explorer(what: &str) -> Result<(), String> {
     let _com = Com::start();
     // Without Explorer's desktop (another shell, or it's restarting), Drawer does it itself.
     through_explorer(what, "", SW_SHOWNORMAL).or_else(|_| crate::access::start(Path::new(what), ""))

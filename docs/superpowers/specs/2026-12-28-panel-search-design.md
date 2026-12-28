@@ -1,7 +1,7 @@
 # Drawer's panel finds everything: design
 
 Date: 2026-12-28
-Status: approved, and built on the Mac. On Windows, step 1 of the [order of work](#order-of-work) is built.
+Status: approved, and built on the Mac and on Windows.
 
 ## Intent
 
@@ -184,8 +184,8 @@ The same list, order, ranking and shared cases.
 
 **Apps** come from the Start menu's list (`shell:AppsFolder`), Store apps included. On the owner's PC it had 231 entries; 197 are left without links, help pages and uninstallers, read in 0.3 s. Icons take about 30 ms each. Explorer opens what's chosen, so that nothing gets `uiAccess` from Drawer.
 
-Not looked into yet:
+**Files** come from Windows' own search index, asked in SQL for names in which a word starts with what's typed. On the owner's PC three letters took 30 to 150 ms, and found up to 920 files. There's no permission to ask for. It looks wherever the person has Windows index (their own folder at first), not only in the home folder. Those opened before are the shortcuts in File Explorer's `Recent` folder. The preview is drawn by Drawer: File Explorer's picture of a file, the start of a text, or the names in a folder. Windows has preview handlers, as Quick Look has generators, but they're windows of other programs that don't fit in a panel drawn with egui.
 
-- **Files** from Windows' own search index.
-- **Win+S** in place of ⌘Space, freed as Win+V is now (`DisabledHotkeys`, `winkeys.rs`).
-- **Hiding** with `set_excluded`, as Clipmark's history does.
+**Snippets and clips** follow the Mac's rules. The panel is hidden with `set_excluded`, as Clipmark's history is.
+
+**Win+S** is a switch beside Clipmark's **Win+V**, and freed the same way (`DisabledHotkeys`, `winkeys.rs`): File Explorer has to restart, or the person has to sign in again.

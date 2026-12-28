@@ -11,8 +11,8 @@ use crate::migrate::{self, MUTEX, WINDOW_CLASS};
 use crate::settings::{DrawerSettings, Step};
 use crate::settings_window::{HEIGHT as SETTINGS_HEIGHT, MIN_SIZE as SETTINGS_MIN, Page, SettingsWindow, WIDTH as SETTINGS_WIDTH};
 use crate::tray::{Tray, TrayAction};
-use crate::launcher::{Answer, Feature, Item, Launcher, SIZE as LAUNCHER_SIZE};
-use crate::panel::{Panel, apps::AppList, usage::{self, Used}};
+use crate::launcher::{Answer, Feature, Item, Launcher, PREVIEW_W, SIZE as LAUNCHER_SIZE};
+use crate::panel::{Panel, apps::AppList, files::FileList, preview::Previews, texts::Sources, usage::{self, Used}};
 use crate::welcome::{SIZE as WELCOME_SIZE, WelcomeWindow};
 use clipmark::store::Store;
 use drawer_shell::Proxy;
@@ -116,7 +116,9 @@ fn live_tools(proxy: &EventLoopProxy<DrawerEvent>, pool: &GpuPool) -> (Tools, Op
     let typemark = typemark::app::App::open(Proxy::mapped(proxy.clone(), DrawerEvent::Typemark), pool.clone());
     let screenmark = screenmark::app::App::open(Proxy::mapped(proxy.clone(), DrawerEvent::Screenmark), pool.clone());
     let settings = DrawerSettings::load(&DrawerSettings::path(false));
-    let panel = Panel { apps: AppList::new(Proxy::mapped(proxy.clone(), DrawerEvent::Shell)), used: Used::load(&Used::path(), &settings.recent) };
+    let shell = || Proxy::mapped(proxy.clone(), DrawerEvent::Shell);
+    let used = Used::load(&Used::path(), &settings.recent);
+    let panel = Panel { apps: AppList::new(shell()), files: FileList::new(shell()), previews: Previews::new(shell()), used, ..Default::default() };
     (Tools { cropmark, clipmark, typemark, screenmark, panel, settings, login: LoginStore::Registry, updates: crate::updates::Updates::new(), open_key: Default::default(), sync }, problem)
 }
 
@@ -162,6 +164,8 @@ pub struct Drawer {
     settings_window: Option<WindowId>,
     /// The panel, while it's open, and the window it opened over.
     launcher: Option<(WindowId, Option<HWND>)>,
+    /// Where the panel was before a preview made it wider.
+    panel_x: Option<i32>,
     /// The window a new install starts with, while it's open.
     welcome_window: Option<WindowId>,
     /// Harness: open it at start, at this position.
@@ -247,6 +251,7 @@ impl Drawer {
             scheduler: Scheduler::new(),
             settings_window: None,
             launcher: None,
+            panel_x: None,
             welcome_window: None,
             welcome_at_start: None,
             open_panel_at_start: false,
@@ -287,6 +292,9 @@ impl Drawer {
         self.tools.screenmark.start();
         if self.live {
             self.tools.panel.apps.refresh();
+            if self.tools.settings.panel_files {
+                self.tools.panel.files.refresh();
+            }
             match Tray::new(&mut self.tools, registry::taskbar_is_light()) {
                 Ok(tray) => self.tray = Some(tray),
                 Err(e) => eprintln!("{e}"),
@@ -294,7 +302,7 @@ impl Drawer {
             install_menu_handler(self.shell_proxy.clone());
             // After the tools have theirs.
             self.tools.open_key.keys = self._message_window.as_ref().map(|w| HotKeys::new(w.hwnd()));
-            self.tools.open_key.register(self.tools.settings.open_shortcut);
+            self.tools.open_key.register(&self.tools.settings);
             // The menu shows it.
             self.menu_dirty = true;
             let asked = self.start_updates();
@@ -446,6 +454,7 @@ impl Drawer {
             ShellEvent::HotKey if self.launcher.is_some() => self.launcher_done(None, true, el),
             ShellEvent::HotKey => self.open_launcher(Launcher::default(), input::foreground_window(), None, el),
             ShellEvent::LauncherDone { answer, refocus } => self.launcher_done(answer.map(|a| *a), refocus, el),
+            ShellEvent::PanelPreview(on) => self.widen_panel(on),
             ShellEvent::PanelChanged => {
                 if let Some((id, _)) = self.launcher {
                     self.host.request_repaint(id);
@@ -570,17 +579,12 @@ impl Drawer {
             },
             ShellEvent::RestartExplorer => {
                 winkeys::restart_explorer();
-                // Explorer lets go of Win+V as it quits; try again while it comes back.
+                // Explorer lets go of Win+V and Win+S as it quits; try again while it comes back.
                 for seconds in [2, 4, 7, 12] {
                     self.scheduler.add(Instant::now() + Duration::from_secs(seconds), ShellEvent::RegisterAgain);
                 }
             }
-            ShellEvent::RegisterAgain => {
-                let clipmark = &mut self.tools.clipmark;
-                if clipmark.settings().win_v && clipmark.is_taken(clipmark::app::ClipKey::WinV) {
-                    clipmark.shortcuts_changed();
-                }
-            }
+            ShellEvent::RegisterAgain => self.tools.retry_win_keys(),
         }
     }
 
@@ -675,6 +679,37 @@ impl Drawer {
         }
     }
 
+    /// Makes room beside the panel's list for a preview, or takes it away. The list stays where it
+    /// is, unless the preview would go off the screen.
+    fn widen_panel(&mut self, on: bool) {
+        let Some((id, _)) = self.launcher else { return };
+        let (Some(window), Some(now)) = (self.host.winit(id), self.host.outer_rect(id)) else { return };
+        let (area, scale) = input::work_area_at(now.x + now.w as i32 / 2, now.y);
+        let x = if on { now.x } else { self.panel_x.take().unwrap_or(now.x) };
+        if on {
+            self.panel_x = Some(now.x);
+        }
+        let wide = ((LAUNCHER_SIZE.0 + if on { PREVIEW_W } else { 0.0 }) * scale).round() as i32;
+        let wide = wide.min(area.right - area.left);
+        let x = if on { x.min(area.right - wide).max(area.left) } else { x };
+        window.set_outer_position(winit::dpi::PhysicalPosition::new(x, now.y));
+        let _ = window.request_inner_size(winit::dpi::PhysicalSize::new(wide as u32, now.h));
+        self.host.request_repaint(id);
+    }
+
+    /// Reads what the panel finds: apps and files for this time and the next, and the texts that are
+    /// on in Settings for this time only.
+    fn read_for_panel(&mut self) {
+        let Tools { settings, clipmark, typemark, panel, .. } = &mut self.tools;
+        panel.apps.refresh();
+        if settings.panel_files {
+            panel.files.refresh();
+        }
+        let snippets = (settings.typemark && settings.panel_snippets).then(|| typemark.library());
+        let clips = (settings.clipmark && settings.panel_clips).then(|| clipmark.clips());
+        panel.texts.prepare(Sources::new(snippets, clips), self.shell_proxy.clone());
+    }
+
     /// Opens the panel on the monitor under the pointer (or at `at`), above the middle. `target`
     /// is the window that gets the focus back.
     fn open_launcher(&mut self, content: Launcher, target: Option<HWND>, at: Option<(i32, i32)>, el: &ActiveEventLoop) {
@@ -697,13 +732,14 @@ impl Drawer {
             kind: WindowKind::Panel,
             focus: self.live,
         };
-        // For the next time: an app may have been installed.
-        self.tools.panel.apps.refresh();
-        // A recording that's running mustn't show it.
-        let recording = self.tools.screenmark.recording().is_some();
-        match self.host.open_with(el, spec, Box::new(content), &mut self.tools, &mut self.events, |hwnd| drawer_win::exclude::set_excluded(hwnd, recording)) {
+        self.read_for_panel();
+        // A recording that's running mustn't show it, nor captures the clips in it.
+        let hidden = self.tools.screenmark.recording().is_some() || self.tools.panel_hides_clips();
+        match self.host.open_with(el, spec, Box::new(content), &mut self.tools, &mut self.events, |hwnd| drawer_win::exclude::set_excluded(hwnd, hidden)) {
             Ok(id) => {
                 self.launcher = Some((id, target));
+                self.panel_x = None;
+                self.tools.typemark.set_panel(self.host.hwnd(id).map(|h| h.0 as isize));
                 if self.live
                     && let Some(hwnd) = self.host.hwnd(id)
                 {
@@ -721,12 +757,15 @@ impl Drawer {
     /// opens what was chosen.
     fn launcher_done(&mut self, answer: Option<Answer>, refocus: bool, el: &ActiveEventLoop) {
         let Some((id, target)) = self.launcher.take() else { return };
+        self.tools.typemark.set_panel(None);
+        self.tools.panel.texts.clear();
+        self.tools.panel.previews.clear();
         if !self.live {
             println!(
                 "CHOSE {}",
                 match answer {
                     None => "nothing".into(),
-                    Some(Answer::Show(app)) => format!("to show {}", app.name),
+                    Some(Answer::Show { name, .. }) => format!("to show {name}"),
                     Some(Answer::Choose(Item::Feature(entry))) => entry.feature.key(),
                     Some(Answer::Choose(item)) => item.name(),
                 }
@@ -745,6 +784,11 @@ impl Drawer {
             Some(Answer::Choose(Item::Answer { copied, .. })) => {
                 copy = Some(copied);
                 None
+            }
+            Some(Answer::Choose(item @ (Item::Snippet(_) | Item::Clip(_) | Item::SearchClips(_)))) => {
+                self.host.close(id);
+                self.put_in(item, target.filter(|t| input::is_window(*t)));
+                return;
             }
             Some(answer) => {
                 self.open_chosen(answer);
@@ -786,7 +830,30 @@ impl Drawer {
         }
     }
 
-    /// Opens an app or a web page chosen in the panel. Call it while the panel still has the
+    /// Has Typemark or Clipmark put what was chosen into `target`, which each gives the focus back
+    /// to itself. Without one (the panel was opened from the tray), it's copied.
+    fn put_in(&mut self, item: Item, target: Option<HWND>) {
+        let target = target.map(|t| t.0 as isize);
+        let Tools { clipmark, typemark, cropmark, .. } = &mut self.tools;
+        match item {
+            Item::Clip(clip) => clipmark.push(ClipEvent::PasteInto { id: clip.id, target }),
+            Item::SearchClips(text) => clipmark.push(ClipEvent::SearchFor { text, target }),
+            Item::Snippet(snippet) => match target {
+                Some(target) => typemark.push(TypeEvent::PutIn { id: snippet.id, target }),
+                None => {
+                    typemark.push(TypeEvent::Copy(snippet.id));
+                    // Its form says so itself.
+                    if !typemark.has_blanks(snippet.id) {
+                        use cropmark::ui::toast::{ToastContent, glyphs};
+                        cropmark.toast(ToastContent::new("Copied the snippet", glyphs::COPY).detail("Paste it where you want it"));
+                    }
+                }
+            },
+            _ => {}
+        }
+    }
+
+    /// Opens an app, a file or a web page chosen in the panel. Call it while the panel still has the
     /// focus, so that what opens may take it.
     fn open_chosen(&mut self, answer: Answer) {
         use drawer_win::apps;
@@ -795,11 +862,12 @@ impl Drawer {
         // On a thread of its own: Explorer may take a moment, and Typemark's keyboard hook can't wait.
         std::thread::spawn(move || {
             let (name, result) = match answer {
-                Answer::Show(app) => (app.name, app.path.map_or(Ok(()), |p| apps::show_in_folder(&p))),
+                Answer::Show { name, path } => (name, apps::show_in_folder(&path)),
+                Answer::Choose(Item::File(file)) => (file.name().into(), drawer_win::search::open(file.path.as_ref())),
                 Answer::Choose(Item::App(app)) => (app.name, apps::open(&app.id)),
                 Answer::Choose(Item::Open { url, typed }) => (typed, apps::open_address(&url)),
                 Answer::Choose(Item::Search(text, web)) => (web.title().into(), apps::open_address(&web.url(&text))),
-                Answer::Choose(Item::Feature(_) | Item::Answer { .. }) => return,
+                Answer::Choose(_) => return,
             };
             if let Err(why) = result {
                 let _ = proxy.send_event(ShellEvent::OpenFailed { name, why });

@@ -5,7 +5,7 @@
 
 use crate::panel::web::WebSearch;
 use drawer_shell::theme::{Appearance, ThemeChoice};
-use drawer_win::shortcut::{MOD_CONTROL, MOD_SHIFT, Shortcut};
+use drawer_win::shortcut::{MOD_CONTROL, MOD_SHIFT, MOD_WIN, Shortcut};
 use egui::Color32;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -50,6 +50,13 @@ pub struct DrawerSettings {
     pub recent: Vec<String>,
     /// Where the panel searches the web.
     pub web_search: WebSearch,
+    /// The panel finds files and folders.
+    pub panel_files: bool,
+    /// It finds snippets, and clips. Off at first: what's in them shows on the screen.
+    pub panel_snippets: bool,
+    pub panel_clips: bool,
+    /// Win+S opens the panel too, in place of Windows' own search.
+    pub win_s: bool,
     /// Where a new install is in the welcome window; `None` once it's done, and for everyone
     /// who had Drawer before it. Until then nothing watches the clipboard or the keyboard.
     pub welcome: Option<Step>,
@@ -57,6 +64,8 @@ pub struct DrawerSettings {
 
 /// Ctrl+Shift+D.
 pub const DEFAULT_OPEN_SHORTCUT: Shortcut = Shortcut::new(0x44, MOD_CONTROL | MOD_SHIFT);
+/// Win+S, Windows' own search.
+pub const WIN_S: Shortcut = Shortcut::new(0x53, MOD_WIN);
 
 impl Default for DrawerSettings {
     fn default() -> Self {
@@ -73,6 +82,10 @@ impl Default for DrawerSettings {
             open_shortcut: Some(DEFAULT_OPEN_SHORTCUT),
             recent: Vec::new(),
             web_search: WebSearch::Google,
+            panel_files: true,
+            panel_snippets: false,
+            panel_clips: false,
+            win_s: false,
             welcome: None,
         }
     }
@@ -212,6 +225,7 @@ mod tests {
         assert_eq!((old.theme, old.accent), (ThemeChoice::System, AccentChoice::Magenta), "files from before Appearance");
         assert_eq!((old.recent.as_slice(), old.web_search), (["history".to_string()].as_slice(), WebSearch::Google));
         assert!(!serde_json::to_string(&old).unwrap().contains("recent"), "it's in panel.json from now on");
+        assert!(old.panel_files && !old.panel_snippets && !old.panel_clips && !old.win_s, "what's in snippets and clips isn't shown until asked for");
         assert_eq!(old.welcome, None, "people updating don't see the welcome window");
         assert_eq!(old.daily_updates, None, "nobody has been asked yet");
         assert_eq!(old.open_shortcut.unwrap().display(), "Ctrl+Shift+D");

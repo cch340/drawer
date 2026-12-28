@@ -40,6 +40,9 @@ pub enum TypeEvent {
     Picked { id: Option<u64>, refocus: bool },
     /// Snippets window: copy this snippet's text, after asking for its blanks.
     Copy(u64),
+    /// A snippet was chosen in Drawer's panel: put it into this window (an HWND as a number),
+    /// after asking for its blanks.
+    PutIn { id: u64, target: isize },
     /// The app the abbreviation was typed in has the focus again: finish what the form began.
     FinishFill,
     /// Put back what was on the clipboard before a snippet was pasted.

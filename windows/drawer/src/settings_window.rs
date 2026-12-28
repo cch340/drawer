@@ -208,6 +208,8 @@ pub struct SettingsWindow {
     confirm_delete: Option<i64>,
     /// Win+V was just turned off: say when Windows takes it back.
     win_v_turned_off: bool,
+    /// And Win+S.
+    win_s_turned_off: bool,
     /// The Shortcuts page lists each text action, to give it a shortcut.
     pub(crate) show_actions: bool,
     /// Harness: start scrolled down this far.
@@ -238,6 +240,7 @@ impl SettingsWindow {
             confirm_clear: false,
             confirm_delete: None,
             win_v_turned_off: false,
+            win_s_turned_off: false,
             show_actions: false,
             scroll_to: None,
             problem: None,
@@ -425,6 +428,26 @@ impl SettingsWindow {
                 });
             });
             divider(ui);
+            let tools = &mut *app.tools;
+            let about = if tools.settings.panel_files && tools.panel.files.is_off() {
+                "Windows' search index is off, so only files you opened lately are found. Turn on the Windows Search service for the rest."
+            } else {
+                "By name, where Windows' own search looks. Not what programs keep for themselves."
+            };
+            setting_row(ui, Some(glyph::FOLDER), "Find files and folders", Some(about), |ui| switch(ui, &mut tools.settings.panel_files, accent()));
+            divider(ui);
+            let on = tools.settings.typemark;
+            let about = if on { "Enter puts one in the app you're in, as Find a snippet does." } else { "Typemark is off. Turn it on above first." };
+            tool_switch(ui, glyph::FONT, "Find snippets", about, on, &mut tools.settings.panel_snippets);
+            divider(ui);
+            let on = tools.settings.clipmark;
+            let about = match (on, tools.clipmark.settings().hide_from_capture) {
+                (false, _) => "Clipmark is off. Turn it on above first.",
+                (_, true) => "Enter pastes one from the clipboard history. The panel then stays out of screenshots and screen sharing, as Clipmark's history does.",
+                (_, false) => "Enter pastes one from the clipboard history. People watching your screen can see them: Clipmark isn't set to hide its history.",
+            };
+            tool_switch(ui, glyph::HISTORY, "Find clips", about, on, &mut tools.settings.panel_clips);
+            divider(ui);
             let used = &mut app.tools.panel.used;
             let about = "What you open most from the panel comes first in it. That's kept on this PC only, and never what you typed.";
             if setting_row(ui, Some(glyph::HISTORY), "Forget what I've used", Some(about), |ui| ui.add_enabled_ui(!used.is_empty(), |ui| button(ui, None, "Forget")).inner.clicked()) {
@@ -432,7 +455,7 @@ impl SettingsWindow {
             }
         });
         let keys = app.tools.settings.open_shortcut.map_or("Choose Open Drawer in the tray menu".into(), |s| format!("Press {}", s.display()));
-        note(ui, &format!("{keys} to open apps, work out sums, search the web, and start everything Drawer does. Nothing you type there is sent anywhere until you choose the web."));
+        note(ui, &format!("{keys} to open apps and files, work out sums, search the web, and start everything Drawer does. Nothing you type there is sent anywhere until you choose the web."));
     }
 
     fn appearance(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
@@ -775,11 +798,34 @@ impl SettingsWindow {
         let mut clicked: Option<Row> = None;
         let mut show_print_screen_button = false;
         let (crop_on, clip_on) = (app.tools.settings.cropmark, app.tools.settings.clipmark);
+        let mut restart_explorer = false;
         section(ui, "Drawer");
         card(ui, |ui| {
             let warning = app.tools.open_key.is_taken().then_some("Another app or Windows already uses this shortcut.");
-            if self.shortcut_row(ui, Row::Open, "Open Drawer, to find any feature", app.tools.settings.open_shortcut, warning) {
+            if self.shortcut_row(ui, Row::Open, "Open Drawer, to find anything", app.tools.settings.open_shortcut, warning) {
                 clicked = Some(Row::Open);
+            }
+            divider(ui);
+            let mut win_s = app.tools.settings.win_s;
+            let taken = win_s && app.tools.open_key.win_s_is_taken();
+            let description = if taken {
+                "Windows still has Win+S. It lets go when File Explorer restarts, or after you sign in again."
+            } else if win_s {
+                "Windows' own search no longer opens with Win+S"
+            } else if self.win_s_turned_off {
+                "Windows gets Win+S back when File Explorer restarts, or after you sign in again"
+            } else {
+                "Instead of Windows' own search"
+            };
+            if setting_row(ui, None, "Win+S opens it too", Some(description), |ui| switch(ui, &mut win_s, accent())) {
+                match app.tools.set_win_s(win_s) {
+                    Ok(()) => self.win_s_turned_off = !win_s,
+                    Err(e) => self.problem = Some(format!("Couldn't change Win+S: {e}")),
+                }
+            }
+            if taken {
+                divider(ui);
+                restart_explorer |= restart_row(ui, "Win+S");
             }
         });
         if crop_on {
@@ -799,7 +845,6 @@ impl SettingsWindow {
                 }
             });
         }
-        let mut restart_explorer = false;
         if clip_on {
             section(ui, "Clipmark");
             card(ui, |ui| {
@@ -829,9 +874,7 @@ impl SettingsWindow {
                 }
                 if taken {
                     divider(ui);
-                    setting_row(ui, Some(glyph::WARNING), "Restart File Explorer", Some("So Windows lets go of Win+V now. Its open windows close."), |ui| {
-                        restart_explorer = button(ui, None, "Restart").clicked();
-                    });
+                    restart_explorer |= restart_row(ui, "Win+V");
                 }
                 let clipmark = &app.tools.clipmark;
                 if clipmark.settings().text_actions {
@@ -1070,10 +1113,7 @@ impl UiWindow<DrawerUi> for SettingsWindow {
             }
             WindowEvent::Focused(true) => {
                 self.print_screen_setting = cropmark::app::registry::print_screen_setting();
-                // Explorer may have let go of Win+V since: try it again.
-                if app.tools.clipmark.settings().win_v && app.tools.clipmark.is_taken(ClipKey::WinV) {
-                    app.tools.clipmark.shortcuts_changed();
-                }
+                app.tools.retry_win_keys();
                 return false;
             }
             _ => {}
@@ -1192,6 +1232,25 @@ fn theme_card(ui: &mut Ui, choice: ThemeChoice, title: &str, selected: bool, wid
     }
     response.clicked()
 }
+/// A switch for something a tool has to be on for.
+fn tool_switch(ui: &mut Ui, glyph: char, title: &str, about: &str, tool_is_on: bool, on: &mut bool) {
+    setting_row(ui, Some(glyph), title, Some(about), |ui| {
+        ui.add_enabled_ui(tool_is_on, |ui| {
+            // Shown off with its tool, but kept for when that's on again.
+            let mut shown = *on && tool_is_on;
+            if switch(ui, &mut shown, accent()) {
+                *on = shown;
+            }
+        });
+    });
+}
+
+/// Offers to restart File Explorer, which then lets go of `keys`. Whether it was clicked.
+fn restart_row(ui: &mut Ui, keys: &str) -> bool {
+    let about = format!("So Windows lets go of {keys} now. Its open windows close.");
+    setting_row(ui, Some(glyph::WARNING), "Restart File Explorer", Some(&about), |ui| button(ui, None, "Restart").clicked())
+}
+
 fn open_keyboard_settings() {
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;

@@ -26,6 +26,11 @@ pub enum ClipEvent {
     HidePopup { refocus: bool },
     /// Paste clip `id` into the app the history opened over. `plain`: text only.
     Paste { id: i64, plain: bool },
+    /// A clip was chosen in Drawer's panel: paste it into this window (an HWND as a number), or
+    /// only copy it when there's none.
+    PasteInto { id: i64, target: Option<isize> },
+    /// Drawer's panel: open the history over this window, with a search for `text`.
+    SearchFor { text: String, target: Option<isize> },
     /// Type Ctrl+V, once the target app has the focus again.
     SendPaste,
     SetPinned(i64, bool),

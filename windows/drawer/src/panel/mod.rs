@@ -2,8 +2,11 @@
 //! `macos/Sources/Drawer/Panel`. Both apps' tests run `shared/panel-cases.json`.
 
 pub mod apps;
+pub mod files;
+pub mod preview;
 pub mod ranking;
 pub mod sum;
+pub mod texts;
 pub mod units;
 pub mod usage;
 pub mod web;
@@ -15,5 +18,8 @@ mod cases;
 #[derive(Default)]
 pub struct Panel {
     pub apps: apps::AppList,
+    pub files: files::FileList,
+    pub texts: texts::TextList,
+    pub previews: preview::Previews,
     pub used: usage::Used,
 }

@@ -12,9 +12,9 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 
 ## Still to do
 
-- **Windows:** Drawer's panel finds files and folders (with a preview), and snippets and clips (each a switch, off at first; with clips in it the panel is hidden from captures as the history is, and Typemark holds off while it's open). Perhaps Win+S for it too, as ⌘Space on the Mac. The rules are in `shared/panel-cases.json` ([design](superpowers/specs/2026-12-28-panel-search-design.md)).
+- Nothing for now.
 
-Not checked yet: the Logi Options+ plugin on Windows. The welcome window on a real first install, on either system. Compress a Video and the editor on the Mac with a video from a real iPhone (made-up ones, filmed upright and in HDR, are right).
+Not checked yet: the Logi Options+ plugin on Windows. Drawer's panel on Windows putting snippets and clips into apps, and opening with Win+S. The welcome window on a real first install, on either system. Compress a Video and the editor on the Mac with a video from a real iPhone (made-up ones, filmed upright and in HDR, are right).
 
 Ideas for new tools are in [backlog.md](backlog.md).
 
@@ -30,9 +30,9 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | Menu with a submenu and icon for each tool | Yes | Yes | Same (the tray menu on Windows) |
 | A panel to search and start every feature, from one shortcut or by opening Drawer again | Yes | Yes | Same, with Tilemark's layouts in it on the Mac. ⌃⇧D, Ctrl+Shift+D on Windows. On the Mac it doesn't show when Drawer starts by hand, only once it runs |
 | The panel opens apps, works out sums and conversions, and searches the web | Yes | Yes | Same. What's used most comes first. The web search engine is in Settings › General. ⌘↩ or Ctrl+Enter shows an app in its folder |
-| The panel finds files and folders, and previews them | Yes | No | Its switch is in Settings › General |
-| The panel finds snippets and clips, each when switched on | Yes | No | Off at first. At most 3 of each. With clips it's hidden from captures as the history is; with clips off, a row opens the history with that search |
-| A guide to open the panel with ⌘Space, in place of Spotlight | Yes | No | Settings › Shortcuts. ⌃⇧D stays the default. Win+S would be its match on Windows |
+| The panel finds files and folders, and previews them | Yes | Yes | Its switch is in Settings › General. ⌘Y on the Mac, with Quick Look, in the home folder. Ctrl+Y on Windows, with File Explorer's picture, a text's start or a folder's names, wherever Windows' own search looks |
+| The panel finds snippets and clips, each when switched on | Yes | Yes | Off at first. At most 3 of each. With clips it's hidden from captures as the history is; with clips off, a row opens the history with that search |
+| Open the panel with the system's own search keys | Yes | Yes | Settings › Shortcuts: a guide for ⌘Space, in place of Spotlight, on the Mac; a switch for Win+S on Windows, which takes a restart of File Explorer, as Win+V does. ⌃⇧D and Ctrl+Shift+D stay the default |
 | A welcome window the first time Drawer opens: set up as new, sync with your other devices or import a file, choose the tools, permissions, Open at login and updates | Yes | Yes | Same. Only for a new install, not after an update. Every tool is on in it, also the Mac's Typemark and Tilemark, which stay off for people who had Drawer already. Clipmark and Typemark start once it's done or closed. The Mac's permissions page has Screen Recording and Accessibility, only those the chosen tools need |
 | Appearance: light, dark, accent color | Yes | Yes | Same |
 | Open at login | Yes | Yes | Same |
@@ -112,10 +112,13 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
+| 2026-12-28 | Windows | Settings › Shortcuts › **Win+S opens it too** has Win+S open Drawer's panel, in place of Windows' own search. Windows lets go of it when File Explorer restarts (there's a button) or at the next sign-in | The Mac has ⌘Space |
+| 2026-12-28 | Windows | Drawer's panel finds snippets and clips, once switched on in Settings › General: Enter puts the snippet in, or pastes the clip. With clips in it the panel is hidden from screenshots and screen sharing, as the history is. With clips off, **Search clips for "…"** opens the history with that search. An abbreviation typed in the panel no longer expands there | The Mac had it first |
+| 2026-12-28 | Windows | Drawer's panel finds files and folders by name, and previews them (Ctrl+Y, or Space after an arrow key). Those opened before come at once, the rest from Windows' own search index | The Mac had it first |
 | 2026-12-28 | Windows | Drawer's panel opens apps (`calc`, `vsc`, Store apps too), works out sums and conversions, and searches the web or opens an address. What's used most comes first; what's typed is never kept. Settings › General has the search engine and **Forget what I've used** | The Mac had it first |
-| 2026-12-28 | Mac | Settings › Shortcuts › **Use ⌘Space…** puts Drawer's panel on ⌘Space, in place of Spotlight: it shows what to turn off in macOS, has the keys tried, and only then changes the shortcut. It names Raycast, Alfred or LaunchBar when one is running, since macOS lets two apps have the same shortcut. A shortcut on ⌘Space says so when macOS uses it | Win+S is to be looked into |
-| 2026-12-28 | Mac | Drawer's panel finds snippets and clips, once switched on in Settings › General: Return puts the snippet in, or pastes the clip. With clips in it the panel is hidden from screenshots and screen sharing, as the history is. With clips off, **Search clips for "…"** opens the history with that search. An abbreviation typed in the panel doesn't expand there | Still to do. An abbreviation does expand in its panel today (only Typemark's own search is left alone, `expand` in `typemark/src/app.rs`), which has to stop when snippets are found there |
-| 2026-12-28 | Mac | Drawer's panel finds files and folders in the home folder by name, and previews them (⌘Y). Those opened before come at once. macOS has to allow Desktop, Documents, Downloads and iCloud Drive first: the panel and Settings › General offer it | Still to do |
+| 2026-12-28 | Mac | Settings › Shortcuts › **Use ⌘Space…** puts Drawer's panel on ⌘Space, in place of Spotlight: it shows what to turn off in macOS, has the keys tried, and only then changes the shortcut. It names Raycast, Alfred or LaunchBar when one is running, since macOS lets two apps have the same shortcut. A shortcut on ⌘Space says so when macOS uses it | Done on Windows, with Win+S (above) |
+| 2026-12-28 | Mac | Drawer's panel finds snippets and clips, once switched on in Settings › General: Return puts the snippet in, or pastes the clip. With clips in it the panel is hidden from screenshots and screen sharing, as the history is. With clips off, **Search clips for "…"** opens the history with that search. An abbreviation typed in the panel doesn't expand there | Done on Windows (above) |
+| 2026-12-28 | Mac | Drawer's panel finds files and folders in the home folder by name, and previews them (⌘Y). Those opened before come at once. macOS has to allow Desktop, Documents, Downloads and iCloud Drive first: the panel and Settings › General offer it | Done on Windows (above) |
 | 2026-12-28 | Mac | Drawer's panel opens apps (`saf`, `vsc`), works out sums and conversions (`15% of 85`, `10 kg in lb`), and searches the web or opens an address. What's used most comes first; what's typed is never kept | Still to do |
 | 2026-12-28 | Mac | Fixed: Settings, Edit Snippets and other windows often opened behind the app in front when chosen with Return in Drawer's panel, so it looked as if nothing had happened | Windows brings its windows forward in its own way, and nobody has seen it there |
 | 2026-12-28 | Mac | Screenmark: Compress a Video makes a smaller copy of any MP4 or MOV: best quality, balanced, smaller, or at most 10 to 100 MB. For a limit, the picture is made smaller when fewer bits alone don't do it | Windows had it first. There, a limit that very detailed videos can't meet by fewer bits still says to try a bigger one |
