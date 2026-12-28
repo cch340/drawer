@@ -306,6 +306,13 @@ One tag releases both apps. GitHub Actions (`.github/workflows/release.yml`) bui
 4. To release Windows alone, leave the version in `Info.plist` as it is. When the Mac is ready, set its version to the one that's out (raise `CFBundleVersion` too), commit, and push a tag with `-mac` at the end, `vX.Y.Z-mac`: its files are added to that release. If a newer Windows version came out meanwhile, use that one's version. To release the Mac alone, leave the version in `windows/Cargo.toml` and `drawer.rc` as it is: the release has the Mac's files, and Windows copies go on finding the version they have. Windows' next release then takes a version above it.
 5. The Logi plugin can't be built on GitHub's machines. Build it on a Mac with `macos/scripts/release.sh` and attach the `.lplug4` to the release by hand.
 
+**Building the Mac's part on your own Mac**, when GitHub has none free. It needs the release keys in `~/.drawer-release` and Google's file in `~/.drawer-google/client.json` (without that one, the app can't sync).
+
+1. Push the tag as above. If Windows is in the release too, wait until its files are out. Then cancel the workflow run, or it would replace your files when it finds a Mac.
+2. With the tag's code checked out, run `macos/scripts/release.sh`, then `macos/scripts/check-updater.sh`.
+3. Check the app in `dist/Drawer-macOS-<version>.dmg`: the version, `google-client.json` in its Resources, and `sdk 26.5` or later from `otool -l` on its program (an older one gives it the older look).
+4. Run `GH_REPO=cch340/drawer .github/scripts/publish.sh mac vX.Y.Z dist`.
+
 The Mac app, and the updates of both, are signed with keys that are kept outside the repository: see [docs/modules/updates.md](docs/modules/updates.md) for where they are, how to back them up, and the three secrets the workflow needs in GitHub's `release` environment.
 
 To try the builds without releasing, run the workflow from the **Actions** tab (**Release → Run workflow**). The builds are kept as downloadable files, and no release is made.
