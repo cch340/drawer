@@ -87,7 +87,13 @@ fn text_of(value: &VARIANT) -> String {
 pub fn indexed(typed: &str) -> Result<Vec<PathBuf>, String> {
     let Some(query) = query(typed) else { return Ok(Vec::new()) };
     let _com = Com::start();
-    ask(&query).map_err(|e| e.message())
+    ask(&query).map_err(|e| reason(&e))
+}
+
+/// Why it failed. Windows has no words for some of its errors, as when Windows Search is off.
+fn reason(error: &windows::core::Error) -> String {
+    let words = error.message();
+    if words.trim().is_empty() { format!("error {:08X}", error.code().0) } else { words }
 }
 
 fn ask(query: &str) -> windows::core::Result<Vec<PathBuf>> {
@@ -227,6 +233,13 @@ mod tests {
         assert_eq!(local_path("file:///D:/a.txt"), Some(r"D:\a.txt".into()));
         assert_eq!((local_path("file://server/share/a.txt"), local_path("mapi://x/y")), (None, None));
         assert!(!is_here(Path::new(r"\\server\share\a.txt")) && is_here(&std::env::temp_dir()));
+    }
+
+    #[test]
+    fn an_error_always_has_a_reason() {
+        use windows::core::{Error, HRESULT};
+        assert_eq!(reason(&Error::from_hresult(HRESULT(0xA123_4567_u32 as i32))), "error A1234567", "one Windows has no words for");
+        assert!(!reason(&Error::from_hresult(HRESULT(0x8007_0005_u32 as i32))).starts_with("error "));
     }
 
     #[test]
