@@ -1,3 +1,4 @@
+import AppKit
 import Carbon.HIToolbox
 import Foundation
 
@@ -28,6 +29,7 @@ enum LauncherChecks {
         use()
         installed()
         files()
+        texts()
         arrows()
         keys()
         print("RESULT: \(failures == 0 ? "all \(count) checks pass" : "\(failures) of \(count) checks fail")")
@@ -279,6 +281,119 @@ enum LauncherChecks {
         eq(widths, [true, false, true, false])
         _ = m.key(kVK_DownArrow, down: true)
         check(!m.key(kVK_Space, down: true), "no preview of what isn't a file")
+    }
+
+    // MARK: - Snippets and clips
+
+    private static func texts() {
+        // Snippets.
+        var library = SnippetLibrary()
+        let work = library.addGroup("Work")
+        func add(_ abbreviation: String, _ text: String, to group: Int, _ change: (inout Snippet) -> Void = { _ in }) {
+            let id = library.addSnippet(to: group)
+            library.updateSnippet(id) { $0.abbreviation = abbreviation; $0.text = text; change(&$0) }
+        }
+        add(";sig", "Best regards,\nThe reply team", to: work)
+        add(";reply", "Hi {ask:Name},\nthanks for writing.", to: work)
+        add("", "Kept without an abbreviation", to: work)
+        add(#"rep(\d+)"#, "a pattern", to: work) { $0.pattern = true }
+        add(";report", "", to: work)
+        let off = library.addGroup("Off")
+        library.updateGroup(off) { $0.enabled = false }
+        add(";replace", "of a group that's off", to: off)
+
+        func snippets(_ typed: String) -> [String] { PanelTexts(snippets: library).found(typed).map(\.name) }
+        let sig = ";sig  Best regards, The reply team", reply = ";reply  Hi {ask:Name}, thanks for writing."
+        eq(snippets("re"), [reply, sig], "the abbreviation before the text; no pattern, none that's empty or off")
+        eq(snippets(";re"), [reply])
+        eq(snippets("THANKS hi"), [reply], "every word, in any order")
+        eq(snippets("eply"), [reply, sig], "a part of a word, from three letters")
+        eq(snippets("ep"), [])
+        eq(snippets("kept"), ["Kept without an abbreviation"])
+        eq(snippets("work").count, PanelTexts.most, "its group finds it, three at most")
+        eq(snippets("  "), [])
+
+        // Clips, in the history's order.
+        func clip(_ id: Int64, _ text: String, _ kind: ClipKind = .text, source: String = "Safari") -> Clip { Clip(id: id, kind: kind, text: text, source: source) }
+        let long = String(repeating: "word ", count: 30)
+        let history = [
+            clip(1, "ssh deploy@build-07.example.net"), clip(2, "Zürich, 3 March"), clip(3, "/Users/me/Documents/Q4 report.pdf\n/Users/me/Documents/Q4 data.numbers", .files),
+            clip(4, "", .image), clip(5, "Acme Ltd\t1,200", .image), clip(6, "First line\n  the invoice is on this one\nlast"), clip(7, "会议在微信里"),
+            clip(8, long + "needle after it"), clip(9, "reinvoiced"), clip(10, "Invoice 2"), clip(11, "invoice 3"), clip(12, "invoice 4"),
+        ]
+        let texts = PanelTexts(clips: history)
+        func clips(_ typed: String) -> [Int64] { texts.found(typed).compactMap { if case .clip(let clip) = $0 { clip.id } else { nil } } }
+        func line(_ typed: String) -> String? { texts.found(typed).first?.name }
+        eq(clips("deploy"), [1])
+        eq(clips("zurich"), [2], "without its accent")
+        eq(clips("report"), [3], "a file by its name")
+        eq(clips("documents"), [], "not by its folder")
+        eq(clips("safari"), [], "nor a clip by the app it's from")
+        eq(clips("acme"), [5], "a table row's picture by its text")
+        eq(clips("微信"), [7])
+        eq(clips("invoice"), [6, 10, 11], "newest first, three at most, a word's start before its middle")
+        eq(clips("reinv"), [9])
+        eq(clips("voice"), [6, 9, 10], "a part of a word, from three letters")
+        eq(clips("ce"), [])
+        eq(line("invoice"), "the invoice is on this one", "shows the line that has it")
+        eq(line("needle"), "…word word word word needle after it", "from near it in a long line")
+        eq(line("acme"), "Acme Ltd · 1,200")
+        eq(line("data"), "Q4 data.numbers")
+
+        // Among the rest.
+        func model(_ texts: PanelTexts = PanelTexts(), canSearchClips: Bool = false, use: PanelUse = PanelUse(), files: LauncherModel.Files? = nil) -> LauncherModel {
+            let model = LauncherModel(entries: entries(), apps: AppList.samples, files: files, canSearchClips: canSearchClips, use: use)
+            model.setTexts(texts)
+            return model
+        }
+        func ids(_ model: LauncherModel) -> [String] { model.shown.map(\.id) }
+        let both = PanelTexts(snippets: library, clips: [clip(1, "Reply by Friday"), clip(2, "github.com/cch340")])
+        var m = model(both, canSearchClips: false)
+        eq(m.shown.count, Launcher.recentCount, "none before anything is typed")
+        m.query = "r"
+        check(!ids(m).contains { $0.hasPrefix("=snippet") || $0.hasPrefix("=clip") }, "nor from one letter")
+        m.query = "reply"
+        eq(ids(m), ["=snippet:3", "=snippet:2", "=clip:1", "=search"], "snippets, clips, then the web")
+        m.query = "te"
+        let lastApp = m.shown.lastIndex { $0.entry != nil || $0.path != nil } ?? 0, firstText = m.shown.firstIndex(where: \.isText) ?? 0
+        check(firstText > lastApp, "below the apps and features")
+        m.query = "github.com"
+        eq(ids(m), ["=open", "=clip:2"], "and below an address")
+        m.query = "2+3"
+        eq(ids(m), ["=answer", "=search"], "none for a sum")
+
+        let page = PanelFile(path: "/Users/me/Documents/Reply.pdf")
+        m = model(both, files: .init(find: { _ in [page] }, pause: .milliseconds(20)))
+        m.query = "reply"
+        wait { m.shown.count > 4 }
+        eq(ids(m), ["=snippet:3", "=snippet:2", "=clip:1", page.path, "=search"], "files found later go below them")
+
+        // Their texts may come after the first letters.
+        m = LauncherModel(entries: entries())
+        m.query = "reply"
+        eq(ids(m), ["=search"])
+        m.setTexts(both)
+        eq(ids(m).first, "=snippet:3", "looked for again")
+        m.setTexts(PanelTexts())
+        _ = m.key(kVK_DownArrow, down: true)
+        m.query = "repl"
+        _ = m.key(kVK_Return, down: true)
+        m.setTexts(both)
+        check(!m.shown.contains(where: \.isText), "but nothing moves while Return is down")
+        _ = m.key(kVK_Return, down: false)
+
+        // While clips aren't listed, the history is a row away.
+        m = model(canSearchClips: true)
+        m.query = "reply"
+        eq(m.shown.map(\.name), ["Search Google for “reply”", "Search clips for “reply”"], "after the web, so that Return still means that")
+        m.query = "r"
+        check(!ids(m).contains("=searchClips"), "from two letters")
+        m.query = "2+3"
+        check(!ids(m).contains("=searchClips"), "not for a sum")
+
+        // Kept out of captures with clips in it, as the history is.
+        eq([LauncherController.sharing(isRecording: false, clips: nil), LauncherController.sharing(isRecording: false, clips: .readOnly)], [.readOnly, .readOnly])
+        eq([LauncherController.sharing(isRecording: false, clips: NSWindow.SharingType.none), LauncherController.sharing(isRecording: true, clips: .readOnly)], [NSWindow.SharingType.none, .none])
     }
 
     // MARK: - The shared cases

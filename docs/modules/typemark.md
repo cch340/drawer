@@ -47,7 +47,7 @@ The snippets are in `~/Library/Application Support/Drawer/Typemark/snippets.json
 ## Expanding
 
 1. Check that the same app is in front and the field isn't protected; otherwise give the held key back.
-2. Ask for the blanks, if any. The form and the search are non-activating panels ([`FloatingPanel`](shared-ui.md)), so the app stays in front and only needs a moment (`refocus`) to take the keys back.
+2. Ask for the blanks, if any. A snippet chosen in the search, or in Drawer's panel (`putIn`), gets here too. The form and the search are non-activating panels ([`FloatingPanel`](shared-ui.md)), so the app stays in front and only needs a moment (`refocus`) to take the keys back.
 3. Delete the abbreviation with Backspace, then type the text (Unicode events, no keyboard layout involved), or **paste** it when it has line breaks or tabs, is over 200 characters, or is formatted.
 4. Send the held key, and move back to `{cursor}`. After a paste this waits 150 ms: web-based apps take ⌘V from the menu, so a Return right behind it could be read first.
 

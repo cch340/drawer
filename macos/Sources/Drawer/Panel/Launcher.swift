@@ -211,6 +211,9 @@ final class LauncherModel: ObservableObject {
     /// nil: files aren't found.
     private let files: Files?
     private var opened: [(file: PanelFile, name: PanelRanking.Name)] = []
+    private var texts = PanelTexts()
+    /// Clips aren't listed, so the history is offered with what's typed as its search.
+    private let canSearchClips: Bool
     /// Looking for files in the index.
     private(set) var search: Task<Void, Never>?
     /// The person moved to the row that's marked, which then stays marked when files come in.
@@ -228,12 +231,13 @@ final class LauncherModel: ObservableObject {
     private var typing = false
     private var pointer = NSEvent.mouseLocation
 
-    init(entries: [Launcher.Entry], apps: [PanelApp] = [], files: Files? = nil, use: PanelUse = PanelUse(), web: WebSearch = .google) {
+    init(entries: [Launcher.Entry], apps: [PanelApp] = [], files: Files? = nil, canSearchClips: Bool = false, use: PanelUse = PanelUse(), web: WebSearch = .google) {
         self.entries = entries
         self.use = use
         self.web = web
         tools = DrawerTool.allCases.filter { tool in entries.contains { $0.tool == tool } }
         self.files = files
+        self.canSearchClips = canSearchClips
         let recent = use.recent
         first = Launcher.starting(entries, apps: apps, recent: recent)
         hasRecent = first.contains { recent.contains($0.id) }
@@ -246,6 +250,13 @@ final class LauncherModel: ObservableObject {
         opened = files.map { ($0, .init([$0.name])) }
     }
 
+    /// The snippets and clips to search, a moment after the panel opened. What was typed by then is
+    /// looked for again, unless the person is choosing already.
+    func setTexts(_ texts: PanelTexts) {
+        self.texts = texts
+        if isSearching, !moved, !returnDown { update() }
+    }
+
     private func update() {
         search?.cancel()
         search = nil
@@ -254,7 +265,7 @@ final class LauncherModel: ObservableObject {
         if let tool {
             shown = entries.filter { $0.tool == tool }.map(PanelItem.feature)
         } else if isSearching {
-            shown = PanelRanking.rows(query, things, files: opened, canAllow: files?.canAllow ?? false, web: web) { use.weight($0.id) }
+            shown = PanelRanking.rows(query, things, texts: texts, files: opened, canAllow: files?.canAllow ?? false, canSearchClips: canSearchClips, web: web) { use.weight($0.id) }
             findFiles()
         } else {
             shown = first
@@ -440,7 +451,7 @@ struct LauncherView: View {
                 choice(i, item, RoundedRectangle(cornerRadius: 9, style: .continuous)) {
                     HStack(spacing: 12) {
                         icon(item, size: 16).frame(width: 24)
-                        title(item).font(.system(size: 14)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+                        title(item).font(.system(size: 14)).lineLimit(1).truncationMode(item.isText ? .tail : .middle).layoutPriority(1)
                         Spacer(minLength: 0)
                         Text(item.detail).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head).frame(minWidth: 60, alignment: .trailing)
                     }
@@ -453,10 +464,15 @@ struct LauncherView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Its name; for an answer, what was typed too.
+    /// Its name; for an answer, what was typed too; for a snippet, its abbreviation first.
     private func title(_ item: PanelItem) -> Text {
-        guard case .answer(let typed, let shown, _) = item else { return Text(item.name) }
-        return Text("\(Text(typed + " =").foregroundStyle(.secondary)) \(Text(shown).fontWeight(.semibold))")
+        switch item {
+        case .answer(let typed, let shown, _):
+            Text("\(Text(typed + " =").foregroundStyle(.secondary)) \(Text(shown).fontWeight(.semibold))")
+        case .snippet(let snippet) where !snippet.abbreviation.isEmpty:
+            Text("\(Text(snippet.abbreviation).font(.system(size: 13, design: .monospaced)))  \(Text(snippet.text).foregroundStyle(.secondary))")
+        default: Text(item.name)
+        }
     }
 
     private func tiles(_ shown: [PanelItem]) -> some View {
@@ -502,6 +518,9 @@ struct LauncherView: View {
         case .app(let app): FileIcon(path: app.path)
         case .file(let file): FileIcon(path: file.path)
         case .answer: Image(systemName: "equal.circle").font(.system(size: size))
+        case .snippet: Image(systemName: DrawerTool.typemark.symbol).font(.system(size: size))
+        case .clip(let clip): Image(systemName: clip.symbol).font(.system(size: size))
+        case .searchClips: Image(systemName: DrawerTool.clipmark.symbol).font(.system(size: size))
         case .search: Image(systemName: "magnifyingglass").font(.system(size: size))
         case .open: Image(systemName: "globe").font(.system(size: size))
         case .allowFiles: Image(systemName: "folder.badge.questionmark").font(.system(size: size))
@@ -555,6 +574,11 @@ final class LauncherController {
     var apps: AppList?
     /// Finds no files without it (the harness).
     var files: FileList?
+    /// Clipmark and Typemark, while they're on: their clips and snippets are listed when Settings says so.
+    var clipmark: () -> ClipmarkController? = { nil }
+    var typemark: () -> TypemarkController? = { nil }
+    /// The panel has the keys, or gave them back.
+    var onOpen: (Bool) -> Void = { _ in }
     /// A recording that's running mustn't show the panel.
     var isRecording: () -> Bool = { false }
     private var panel: FloatingPanel?
@@ -589,9 +613,12 @@ final class LauncherController {
                 return await Task.detached(priority: .userInitiated) { FileSearch.find(typed, used: used) }.value
             }
         }
-        let model = LauncherModel(entries: entries(), apps: apps?.now() ?? [], files: finder, use: use, web: prefs.webSearch)
+        let clips = prefs.panelClips ? clipmark() : nil, snippets = prefs.panelSnippets ? typemark() : nil
+        let model = LauncherModel(entries: entries(), apps: apps?.now() ?? [], files: finder, canSearchClips: !prefs.panelClips && clipmark() != nil,
+                                  use: use, web: prefs.webSearch)
         model.onAnswer = { [weak self] in self?.answer($0) }
-        show(model)
+        show(model, clips: clips)
+        Self.addTexts(to: model, clips: clips, snippets: snippets)
         if let files {
             model.setOpened(files.recent)
             files.refresh { [weak model] in model?.setOpened($0) }
@@ -599,8 +626,24 @@ final class LauncherController {
         apps?.refresh() // for the next time: an app may have been installed
     }
 
+    /// Has `model` find these tools' clips and snippets, once their texts are ready.
+    private static func addTexts(to model: LauncherModel, clips: ClipmarkController?, snippets: TypemarkController?) {
+        guard clips != nil || snippets != nil else { return }
+        Task { [weak model] in
+            let library = snippets?.model.library ?? SnippetLibrary(), history = clips?.clips ?? []
+            let texts = await Task.detached(priority: .userInitiated) { PanelTexts(snippets: library, clips: history) }.value
+            model?.setTexts(texts)
+        }
+    }
+
+    /// Captures and screen sharing don't show the panel while a recording runs, nor when it lists clips
+    /// and Clipmark hides its history from them. `clips`: how Clipmark shows it, when clips are listed.
+    static func sharing(isRecording: Bool, clips: NSWindow.SharingType?) -> NSWindow.SharingType {
+        isRecording ? .none : clips ?? .readOnly
+    }
+
     /// For the harness: choosing only prints.
-    func showForTesting(_ model: LauncherModel) {
+    func showForTesting(_ model: LauncherModel, clips: ClipmarkController? = nil, snippets: TypemarkController? = nil) {
         model.onAnswer = { [weak self] in
             switch $0 {
             case .choose(let item): print("CHOSE \(item.id) \(item.name)")
@@ -609,16 +652,19 @@ final class LauncherController {
             }
             self?.close(refocus: false)
         }
-        show(model)
+        show(model, clips: clips)
+        Self.addTexts(to: model, clips: clips, snippets: snippets)
     }
 
-    private func show(_ model: LauncherModel) {
+    private func show(_ model: LauncherModel, clips: ClipmarkController?) {
         model.onPreview = { [weak self] on in
             self?.panel?.setWidth(LauncherView.width + (on ? LauncherView.previewWidth + 1 : 0))
         }
-        panel = FloatingPanel(LauncherView(model: model), sharing: isRecording() ? .none : .readOnly, events: [.keyDown, .keyUp], keys: { model.key($0) }) { [weak self] in
+        let sharing = Self.sharing(isRecording: isRecording(), clips: clips?.sharingType)
+        panel = FloatingPanel(LauncherView(model: model), sharing: sharing, events: [.keyDown, .keyUp], keys: { model.key($0) }) { [weak self] in
             self?.close(refocus: false)
         }
+        onOpen(true)
     }
 
     private func answer(_ answer: LauncherModel.Answer) {
@@ -653,6 +699,10 @@ final class LauncherController {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(copied, forType: .string)
                 Toast.show("Copied \(copied)")
+            // Not noted in `use`: only which apps, files and features are used is kept.
+            case .snippet(let snippet): giveBack { [weak self] in self?.typemark()?.putIn(snippet.id) }
+            case .clip(let clip): giveBack { [weak self] in self?.clipmark()?.paste(clip.id) }
+            case .searchClips(let text): giveBack { [weak self] in self?.clipmark()?.showPopup(search: text) }
             case .search(let text, let engine):
                 close(refocus: false)
                 NSWorkspace.shared.open(engine.url(for: text))
@@ -682,19 +732,25 @@ final class LauncherController {
     }
 
     private func choose(_ feature: Feature) {
-        close(refocus: feature.isOverApp)
         if feature.isRemembered { use.note(feature.key) }
-        guard feature.isOverApp else { return start(feature) }
-        // The app behind has the keys again by then.
+        if feature.isOverApp { return giveBack { [weak self] in self?.start(feature) } }
+        close(refocus: false)
+        start(feature)
+    }
+
+    /// Closes the panel, then runs `then` once the app behind has the keys again.
+    private func giveBack(_ then: @escaping @MainActor () -> Void) {
+        close(refocus: true)
         Task {
             try? await Task.sleep(for: .milliseconds(100))
-            start(feature)
+            then()
         }
     }
 
     private func close(refocus: Bool) {
         panel?.close()
         panel = nil
+        onOpen(false)
         // The panel leaves the app in front where it is, unless Drawer itself was put in front.
         guard refocus, NSApp.isActive, !Self.hasWindows, let lastApp, !lastApp.isTerminated else { return }
         NSApp.yieldActivation(to: lastApp)

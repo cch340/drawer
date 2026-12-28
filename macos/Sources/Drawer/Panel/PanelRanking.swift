@@ -106,20 +106,26 @@ enum PanelRanking {
     }
 
     /// `rows` with the `found` files that aren't there yet below those that are, as many as fit. What's
-    /// there stays in its order: the person may be reading it. The first files go before the web search,
-    /// but after an address: Return on that mustn't turn into a file that happens to have its name.
+    /// there stays in its order: the person may be reading it. The first files go below the snippets and
+    /// clips and before the web search, but after an address: Return on that mustn't turn into a file that
+    /// happens to have its name.
     static func adding(_ found: [PanelFile], to rows: [PanelItem]) -> [PanelItem] {
         func isFile(_ item: PanelItem) -> Bool { if case .file = item { true } else { false } }
         let new = found.map(PanelItem.file).filter { !rows.contains($0) }.prefix(max(0, mostFiles - rows.count(where: isFile)))
-        let at = rows.lastIndex(where: isFile).map { $0 + 1 }
-            ?? rows.firstIndex { $0.id == "=open" }.map { $0 + 1 }
-            ?? rows.firstIndex { $0.id == "=search" } ?? rows.endIndex
+        let last = rows.lastIndex {
+            switch $0 {
+            case .file, .clip, .snippet, .open: true
+            default: false
+            }
+        }
+        let at = last.map { $0 + 1 } ?? rows.firstIndex { $0.id == "=search" } ?? rows.endIndex
         return Array(rows[..<at]) + new + Array(rows[at...])
     }
 
-    /// Everything the panel lists for `typed`, but for the files still being looked for.
-    static func rows(_ typed: String, _ things: [(item: PanelItem, name: Name)], files: [(file: PanelFile, name: Name)] = [], canAllow: Bool = false,
-                     web: WebSearch, use: (PanelItem) -> Double) -> [PanelItem] {
+    /// Everything the panel lists for `typed`, but for the files still being looked for. `canSearchClips`:
+    /// the history is there to be searched, and its clips aren't in `texts`.
+    static func rows(_ typed: String, _ things: [(item: PanelItem, name: Name)], texts: PanelTexts = PanelTexts(), files: [(file: PanelFile, name: Name)] = [],
+                     canAllow: Bool = false, canSearchClips: Bool = false, web: WebSearch, use: (PanelItem) -> Double) -> [PanelItem] {
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         var rows: [PanelItem] = []
         if let sum = Sum(text) {
@@ -131,9 +137,11 @@ enum PanelRanking {
         rows += best(text, things, use: use)
         let address = WebSearch.address(text)
         if let address { rows.append(.open(address, typed: text)) }
-        if text.count > 1, !isAnswer { rows += opened(text, files) { use(.file(PanelFile(path: $0))) }.map(PanelItem.file) }
+        let isText = text.count > 1 && !isAnswer
+        if isText { rows += texts.found(text) + opened(text, files) { use(.file(PanelFile(path: $0))) }.map(PanelItem.file) }
         if address == nil { rows.append(.search(text, web)) }
-        // Last, so that Return never means it by itself.
+        // Last, so that Return never means these by itself.
+        if canSearchClips, isText { rows.append(.searchClips(text)) }
         if canAllow, !isAnswer, FileSearch.isEnough(text) { rows.append(.allowFiles) }
         return rows
     }

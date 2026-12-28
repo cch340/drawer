@@ -4,7 +4,7 @@ Tools and features to consider for Drawer. Nothing here is started or promised; 
 
 ## Drawer's panel finds everything (Mac first)
 
-Open apps, find files, work out sums and search the web from ⌃⇧D, enough to replace Spotlight ([design](superpowers/specs/2026-12-28-panel-search-design.md)). Apps, files, sums and the web are built on the Mac; snippets and clips, and the ⌘Space guide come next.
+Open apps, find files, work out sums and search the web from ⌃⇧D, enough to replace Spotlight ([design](superpowers/specs/2026-12-28-panel-search-design.md)). Apps, files, sums, the web, snippets and clips are built on the Mac; the ⌘Space guide comes next.
 
 ## Window management (Mac only)
 

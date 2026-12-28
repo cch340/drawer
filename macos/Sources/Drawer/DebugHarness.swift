@@ -37,7 +37,7 @@ import ImageIO
 ///   Drawer --debug-action-checks           (text actions: each action, what one comes to, late copies)
 ///   Drawer --debug-actions [--text "…"] [--from-clipboard|--read-only] [--query json] [--quit-after 6]   (the text actions panel; choosing only prints it)
 ///   Drawer --debug-launcher-checks [--cases panel-cases.json]   (Drawer's panel: what it offers and finds, sums, its keys)
-///   Drawer --debug-launcher [--query rec] [--tool cropmark] [--recording running|paused] [--used] [--allow] [--preview] [--real] [--quit-after 6]   (the panel, every tool on, over a few apps every Mac has and made-up files; --used: some were used before; --allow: macOS hasn't asked about folders yet; --preview: the first file's; --real: this Mac's apps and files; choosing only prints it)
+///   Drawer --debug-launcher [--query rec] [--tool cropmark] [--recording running|paused] [--used] [--snippets] [--clips [--show-in-captures]] [--allow] [--preview] [--real] [--quit-after 6]   (the panel, every tool on, over a few apps every Mac has and made-up files; --used: some were used before; --snippets, --clips: lists samples of those too, --clips hiding it from captures as by default; --allow: macOS hasn't asked about folders yet; --preview: the first file's; --real: this Mac's apps and files; choosing only prints it)
 ///   Drawer --debug-file-search rea         (how many files the panel finds, where and how fast; prints no names)
 ///   Drawer --debug-front-check             (only through scripts/check-front.sh. Return on Settings in Drawer's panel, three times: Settings must open in front of the app you're in, with
 ///                                           the keyboard. Takes the keyboard for 5 s; don't click meanwhile, a click lets any app come forward)
@@ -218,12 +218,13 @@ enum DebugHarness {
                 let typed = PanelRanking.fold(typed)
                 return samples.filter { PanelRanking.Name([$0.name]).match(typed) != nil }
             }
-            let model = LauncherModel(entries: entries, apps: apps, files: files, use: use)
+            let clipmark = args.contains("--clips") ? sampleClipmark() : nil, typemark = args.contains("--snippets") ? sampleTypemark() : nil
+            let model = LauncherModel(entries: entries, apps: apps, files: files, canSearchClips: clipmark == nil, use: use)
             model.setOpened(samples.isEmpty ? FileSearch.openedBefore() : Array(samples.prefix(1)))
             if let tool = argument("--tool").flatMap(DrawerTool.init(rawValue:)) { model.show(tool) }
             if let query = argument("--query") { model.query = query }
             let launcher = LauncherController()
-            launcher.showForTesting(model)
+            launcher.showForTesting(model, clips: clipmark, snippets: typemark)
             if args.contains("--preview") {
                 Task {
                     try? await Task.sleep(for: .milliseconds(500))
@@ -903,7 +904,7 @@ enum DebugHarness {
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         for window in NSApp.windows where window.isVisible {
             let f = window.frame
-            print("WINDOW \(Int(f.minX)),\(Int(primaryHeight - f.maxY)),\(Int(f.width)),\(Int(f.height)) \(type(of: window)) \"\(window.title)\" ID \(window.windowNumber)")
+            print("WINDOW \(Int(f.minX)),\(Int(primaryHeight - f.maxY)),\(Int(f.width)),\(Int(f.height)) \(type(of: window)) \"\(window.title)\"\(window.sharingType == .none ? " hidden from captures" : "") ID \(window.windowNumber)")
             // A text field being typed in shows as its field editor (an NSTextView).
             print("FOCUS \(window.isKeyWindow ? "key" : "not key") \(window.firstResponder.map { String(describing: type(of: $0)) } ?? "none")")
         }

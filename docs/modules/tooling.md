@@ -103,7 +103,7 @@ swift build
 | `--debug-launcher-checks [--cases panel-cases.json]` | Drawer's panel: what it offers and finds, sums and conversions (`shared/panel-cases.json`), the arrows and the keys; no UI |
 | `--debug-welcome-checks` | The welcome window: who gets it, its steps, the permissions it asks for; no UI |
 | `--debug-welcome welcome\|import\|tools\|permissions\|ready [--missing-permissions]` | A step of the window a new install starts with, every tool on. `import` opens its sheet over a sample file. Saves no step |
-| `--debug-launcher [--query rec] [--tool cropmark] [--recording running\|paused] [--used] [--allow] [--preview] [--real]` | Drawer's panel with every tool on, over sample apps and files (`--used`: some used before; `--allow`: folders not asked about; `--preview`: the first file's; `--real`: this Mac's). Choosing only prints `CHOSE …`. Takes the keyboard while it's open |
+| `--debug-launcher [--query rec] [--tool cropmark] [--recording running\|paused] [--used] [--snippets] [--clips] [--allow] [--preview] [--real]` | Drawer's panel with every tool on, over sample apps and files (`--used`: some used before; `--snippets`, `--clips`: lists samples of those too, and with clips it's hidden from captures unless `--show-in-captures`; `--allow`: folders not asked about; `--preview`: the first file's; `--real`: this Mac's). Choosing only prints `CHOSE …`. Takes the keyboard while it's open |
 | `--debug-action-checks` | Text actions: each action, what a single one comes to, late copies; no UI |
 | `--debug-file-search rea` | How many files the panel finds, where and how fast; prints no names, opens nothing |
 | `--debug-actions [--text "…"] [--from-clipboard\|--read-only] [--query json]` | The Text actions panel over a sample text. Choosing only prints `PICKED …`. Takes the keyboard while it's open |
@@ -124,7 +124,7 @@ swift build
 | `--debug-capture area\|fullscreen\|text\|scrolling\|fullpage` | The real capture flow on the real screens. `scrolling` skips the overlay and uses a 600 × 400 pt area around the pointer. `fullpage` scrolls other apps for real, so don't use it in an unattended session. `area --with-settings [--out f.png]` opens Settings first, to see that it's in the picture. |
 | `--theme light\|dark`, `--accent teal` | With any window flag: the appearance and accent to show it in |
 
-Window-opening flags print `WINDOW x,y,w,h <class> "<title>" ID <n>` (global top-left points, and the window number), `POLICY` (Dock or menu-bar only) and `MOUSE x,y`. Add `--quit-after N` so it closes by itself, and capture just that window. `screencapture -l<ID>` grabs it even when it's behind other windows, which it usually is, because macOS doesn't let the harness come to the front:
+Window-opening flags print `WINDOW x,y,w,h <class> "<title>" ID <n>` (global top-left points, and the window number; `hidden from captures` before the ID when it is), `POLICY` (Dock or menu-bar only) and `MOUSE x,y`. Add `--quit-after N` so it closes by itself, and capture just that window. `screencapture -l<ID>` grabs it even when it's behind other windows, which it usually is, because macOS doesn't let the harness come to the front:
 
 ```sh
 .build/debug/Drawer --debug-editor sample.png --scale 1 --quit-after 5 > log.txt &

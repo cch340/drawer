@@ -56,6 +56,9 @@ struct TransferFile: Codable, Sendable {
         var fuzzySearch: Bool?
         /// Whether Drawer's panel finds files.
         var panelFiles: Bool?
+        /// Whether it lists snippets and clips.
+        var panelSnippets: Bool?
+        var panelClips: Bool?
         /// Where Drawer's panel searches the web.
         var webSearch: String?
         var expand: String?

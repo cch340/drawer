@@ -147,6 +147,8 @@ enum TransferChecks {
         var s = Transfer.settings()
         s.playSound = false
         s.accent = "teal"
+        s.panelClips = !prefs.panelClips
+        s.panelSnippets = !prefs.panelSnippets
         s.appearance = "from the future"
         s.mac?.saveFolder = "/no/such/folder"
         s.mac?.ignoredApps = ["Secret App"]
@@ -155,6 +157,7 @@ enum TransferChecks {
         let folder = prefs.saveFolderPath, appearance = prefs.appearance
         let result = try Transfer.apply(TransferFile(exported: 0, settings: s), .settings, typemark: nil, clipmark: nil)
         check(result.settings && !prefs.playSound && prefs.accent == .teal, "settings are applied")
+        check(prefs.panelClips == s.panelClips && prefs.panelSnippets == s.panelSnippets, "what Drawer's panel lists")
         check(prefs.appearance == appearance && prefs.saveFolderPath == folder, "unknown values and missing folders are left out")
         check(ClipmarkSettings.shared.ignoredApps == ["Secret App"], "app lists")
         s.mac = nil

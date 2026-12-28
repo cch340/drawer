@@ -6,7 +6,7 @@ All Swift code is one target, `macos/Sources/Drawer`. The shell and shared code 
 
 | Module | Files | Read it before changing… |
 |---|---|---|
-| [App shell](app-shell.md) | `App.swift`, `AppDelegate.swift`, `Panel/`, `HotKeys.swift`, `DockPresence.swift` | the menu bar menu, the panel that opens apps and files, works out sums and starts everything, turning tools on and off, single instance, global shortcuts, `cropmark://` links, Dock and ⌘Tab behaviour |
+| [App shell](app-shell.md) | `App.swift`, `AppDelegate.swift`, `Panel/`, `HotKeys.swift`, `DockPresence.swift` | the menu bar menu, the panel that opens apps and files, works out sums, finds snippets and clips and starts everything, turning tools on and off, single instance, global shortcuts, `cropmark://` links, Dock and ⌘Tab behaviour |
 | [Capture](capture.md) | `CaptureController.swift`, `ScreenCapturer.swift`, `CaptureVisibility.swift`, `TextRecognizer.swift` | how screens are grabbed, permissions, what happens after a capture, OCR |
 | [Selection overlay](selection-overlay.md) | `SelectionOverlay.swift`, `PixelBuffer.swift` | the frozen-screen selection, window picking, the magnifier |
 | [Editor](editor.md) | `EditorWindowController.swift`, `EditorToolbar.swift`, `EditorCanvasView.swift`, `RowSplitter.swift`, `SplitRows.swift`, `RowReread.swift` | the editor window, toolbar, palette, mouse handling, zoom, undo, Split Rows |
