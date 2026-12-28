@@ -292,7 +292,8 @@ enum LauncherChecks {
         let work = library.addGroup("Work")
         func add(_ abbreviation: String, _ text: String, to group: Int, _ change: (inout Snippet) -> Void = { _ in }) {
             let id = library.addSnippet(to: group)
-            library.updateSnippet(id) { $0.abbreviation = abbreviation; $0.text = text; change(&$0) }
+            library.updateSnippet(id) { $0.abbreviation = abbreviation; $0.text = text }
+            library.updateSnippet(id, change)
         }
         add(";sig", "Best regards,\nThe reply team", to: work)
         add(";reply", "Hi {ask:Name},\nthanks for writing.", to: work)
