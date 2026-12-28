@@ -23,6 +23,7 @@ import ImageIO
 ///   Drawer --debug-update                  (installs an update with no windows; only in the app scripts/check-updater.sh makes)
 ///   Drawer --debug-transfer-checks         (Export and Import: the file, its password, merging; no UI)
 ///   Drawer --debug-sync-checks [cases.json]   (sync: shared/sync-cases.json, random changes, two Macs against a pretend Google; no UI)
+///   Any window flag also takes --scroll-down: to the end of a page that scrolls.
 ///   Any window flag also takes --grab-to out.png: the window (or its sheet) drawn to a file, even with the screen locked.
 ///   Any window flag also takes --theme system|light|dark and --accent magenta|teal|… (see AccentChoice).
 ///   Drawer --debug-toast [--quit-after 4]
@@ -36,7 +37,8 @@ import ImageIO
 ///   Drawer --debug-action-checks           (text actions: each action, what one comes to, late copies)
 ///   Drawer --debug-actions [--text "…"] [--from-clipboard|--read-only] [--query json] [--quit-after 6]   (the text actions panel; choosing only prints it)
 ///   Drawer --debug-launcher-checks [--cases panel-cases.json]   (Drawer's panel: what it offers and finds, sums, its keys)
-///   Drawer --debug-launcher [--query rec] [--tool cropmark] [--recording running|paused] [--used] [--real] [--quit-after 6]   (the panel, every tool on, over a few apps every Mac has; --used: some were used before; --real: this Mac's apps; choosing only prints it)
+///   Drawer --debug-launcher [--query rec] [--tool cropmark] [--recording running|paused] [--used] [--allow] [--preview] [--real] [--quit-after 6]   (the panel, every tool on, over a few apps every Mac has and made-up files; --used: some were used before; --allow: macOS hasn't asked about folders yet; --preview: the first file's; --real: this Mac's apps and files; choosing only prints it)
+///   Drawer --debug-file-search rea         (how many files the panel finds, where and how fast; prints no names)
 ///   Drawer --debug-front-check             (only through scripts/check-front.sh. Return on Settings in Drawer's panel, three times: Settings must open in front of the app you're in, with
 ///                                           the keyboard. Takes the keyboard for 5 s; don't click meanwhile, a click lets any app come forward)
 ///   Drawer --debug-split-checks            (Split Rows: finding rows, row text, the real OCR on a drawn table)
@@ -193,6 +195,15 @@ enum DebugHarness {
             return true
         }
         if flag == "--debug-launcher-checks" { exit(LauncherChecks.run(cases: argument("--cases")) ? 0 : 1) }
+        if flag == "--debug-file-search" {
+            let typed = argument(flag) ?? ""
+            for (what, look) in [("opened before", { FileSearch.openedBefore() }), ("“\(typed)”", { FileSearch.find(typed) })] {
+                let start = Date(), found = look(), took = Int(-start.timeIntervalSinceNow * 1000)
+                let places = FileAccess.folders.map { folder in "\(folder.name) \(found.count { $0.path.hasPrefix(folder.path + "/") })" }
+                print("\(what): \(found.count) in \(took) ms; \(places.joined(separator: ", ")), elsewhere \(found.count { file in !FileAccess.folders.contains { file.path.hasPrefix($0.path + "/") } })")
+            }
+            exit(0)
+        }
         if flag == "--debug-launcher" {
             let app = NSApplication.shared
             app.setActivationPolicy(.accessory)
@@ -201,11 +212,25 @@ enum DebugHarness {
                                            recording: argument("--recording").map { $0 == "paused" })
             let apps = args.contains("--real") ? AppList.read() : AppList.samples
             let use = PanelUse(before: args.contains("--used") ? [AppList.samples[3].path, "clipboardHistory", AppList.samples[1].path] : [])
-            let model = LauncherModel(entries: entries, apps: apps, use: use)
+            let samples = args.contains("--real") ? [] : FileAccess.samples()
+            let files = LauncherModel.Files(canAllow: args.contains("--allow")) { typed in
+                guard !samples.isEmpty else { return await Task.detached { FileSearch.find(typed) }.value }
+                let typed = PanelRanking.fold(typed)
+                return samples.filter { PanelRanking.Name([$0.name]).match(typed) != nil }
+            }
+            let model = LauncherModel(entries: entries, apps: apps, files: files, use: use)
+            model.setOpened(samples.isEmpty ? FileSearch.openedBefore() : Array(samples.prefix(1)))
             if let tool = argument("--tool").flatMap(DrawerTool.init(rawValue:)) { model.show(tool) }
             if let query = argument("--query") { model.query = query }
             let launcher = LauncherController()
             launcher.showForTesting(model)
+            if args.contains("--preview") {
+                Task {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    while model.previewed == nil, model.at + 1 < model.shown.count { _ = model.key(kVK_DownArrow, down: true) }
+                    model.setPreviewing(true)
+                }
+            }
             withExtendedLifetime(launcher) {
                 scheduleQuit()
                 app.run()
@@ -669,6 +694,7 @@ enum DebugHarness {
     private static func scheduleQuit() {
         Task {
             try? await Task.sleep(for: .seconds(1.5))
+            if CommandLine.arguments.contains("--scroll-down") { NSApp.windows.first(where: \.isVisible)?.contentView.map(scrollDown) }
             printWindowFrames()
             for toolbar in NSApp.windows.filter(\.isVisible).compactMap(\.toolbar) {
                 print("TABS \(toolbar.visibleItems?.count ?? 0) of \(toolbar.items.count) fit")
@@ -678,6 +704,15 @@ enum DebugHarness {
                 try? await Task.sleep(for: .seconds(max(seconds - 1.5, 0)))
                 exit(0)
             }
+        }
+    }
+
+    /// The end of the tallest thing that scrolls in `view`.
+    private static func scrollDown(_ view: NSView) {
+        if let scroll = view as? NSScrollView, let content = scroll.documentView, content.frame.height > scroll.contentSize.height {
+            content.scroll(NSPoint(x: 0, y: content.isFlipped ? content.frame.height : 0))
+        } else {
+            view.subviews.forEach(scrollDown)
         }
     }
 

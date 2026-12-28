@@ -1,7 +1,7 @@
 # Drawer's panel finds everything: design
 
 Date: 2026-12-28
-Status: approved. Step 1 of the [order of work](#order-of-work) is built on the Mac.
+Status: approved. Steps 1 and 2 of the [order of work](#order-of-work) are built on the Mac.
 
 ## Intent
 
@@ -43,7 +43,7 @@ One list, best first, with what each thing is on the right ("App", "Documents").
 | 4 | Clips (when on) | 2 letters | 3 | Pastes it, as the history does |
 | 5 | Files and folders | 2 letters | 6 | Opens it |
 | 6 | Search clips for "…" (Clipmark on, clips in the panel off) | 2 letters | 1 | Opens the history with that search |
-| 7 | Search the web for "…", or Open github.com for an address | 1 letter | 1 | Opens the browser |
+| 7 | Search the web for "…". For an address, Open github.com instead, before the files | 1 letter | 1 | Opens the browser |
 
 - **Before anything is typed:** the features and apps used last. No files or clips, since someone may be watching the screen.
 - **A tool's tiles** (Tab) stay as they are.
@@ -82,7 +82,7 @@ Read `/Applications`, `/System/Applications`, `/System/Library/CoreServices/Appl
 Two steps, because asking the index for every name with two letters in it took 4.7 seconds.
 
 1. **Files opened before.** Read once when the panel opens (194 files, 42 ms), then matched in memory from 2 letters.
-2. **The index**, from 3 letters, 150 ms after the last key, off the main thread: names in the home folder with a word that starts with what was typed (`MDQuery`, `'…*'cdw`), at most 5,000. 170 to 340 ms with their paths. A lower limit is no faster and drops files.
+2. **The index**, from 3 letters, 150 ms after the last key, off the main thread: names in the home folder with a word that starts with what was typed (`MDQuery`, `'…*'cdw`), at most 5,000. 30 to 560 ms, when the dates are asked for with the question. A lower limit is no faster and drops files.
 
 - **Folders meant for programs are left out**, up to half of what's found here: anything hidden, `node_modules`, `build`, `target`, `Pods`, `DerivedData`, and `~/Library` **except** `Mobile Documents` (iCloud Drive) and `CloudStorage` (Dropbox, Google Drive, OneDrive).
 - An answer to an earlier search is dropped.
@@ -174,8 +174,8 @@ By hand, with the real app: `saf` and Return typed fast; a preview over a full s
 
 ## To find out first
 
-1. **Does Drawer find files in Desktop, Documents and Downloads without a permission?** The measurements ran with the terminal's permissions, not Drawer's. If macOS asks, or leaves them out without a word, Settings has to say so. Try it with the signed app before building step 2.
-2. **Can Quick Look open over a panel that never activates Drawer?** If not, a preview pane beside the list.
+1. **Does Drawer find files in Desktop, Documents and Downloads without a permission?** No, and macOS doesn't say so. A signed test app found 0 of 2,721 files in Documents, and 3 of 194 opened before. Allowed each folder in macOS's own question, it found them all at once. So the panel offers that until it's been asked, and Settings shows the answer. Full Disk Access isn't needed.
+2. **Can Quick Look open over a panel that never activates Drawer?** Its own panel belongs to the app in front, so the preview is a pane beside the list (`QLPreviewView`). That works.
 3. **What Spotlight's switch is called** in System Settings on macOS 14 to 27, and whether Drawer sees it change while it runs.
 
 ## Windows

@@ -27,6 +27,7 @@ enum LauncherChecks {
         finding()
         use()
         installed()
+        files()
         arrows()
         keys()
         print("RESULT: \(failures == 0 ? "all \(count) checks pass" : "\(failures) of \(count) checks fail")")
@@ -153,6 +154,131 @@ enum LauncherChecks {
         check(!apps.contains { $0.name.hasSuffix(".app") || $0.name.isEmpty }, "names without .app")
         check(!apps.contains { $0.path.dropLast(4).contains(".app/") }, "no helpers inside other apps")
         eq(Set(apps.map(\.path)).count, apps.count, "each once")
+    }
+
+    // MARK: - Files
+
+    /// Lets what waits on the main actor run, until `done` or for two seconds.
+    private static func wait(until done: () -> Bool) {
+        let end = Date().addingTimeInterval(2)
+        while !done(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+    }
+
+    private static func files() {
+        // Which are left out.
+        let home = "/Users/me"
+        for path in ["Documents/Budget.xlsx", "Desktop", "Library/Mobile Documents/com~apple~CloudDocs/Notes.txt", "Library/CloudStorage/Dropbox/Notes.txt", "Buildings/plan.pdf", "Documents/Applications/form.pdf", "Documents/Tool.app"] {
+            check(!FileSearch.isForPrograms(home + "/" + path, home: home), "\(path) is the person's")
+        }
+        for path in ["Library/Caches/x.txt", "Library", "Library/Mobile Documents/com~apple~CloudDocs/.Trash/x", ".zshrc", ".Trash/old.txt", "code/.git/config", "code/node_modules/a/readme.md", "code/build/out.txt",
+                     "Applications/Chrome Apps/x.app", "Documents/Tool.app/Contents/Info.plist", "Pictures/Photos.photoslibrary/originals/1.jpg"] {
+            check(FileSearch.isForPrograms(home + "/" + path, home: home), "\(path) is a program's")
+        }
+        check(FileSearch.isForPrograms("/Users/other/Documents/a.txt", home: home), "only the home folder")
+
+        check(FileSearch.query(for: "  ") == nil, "nothing to look for")
+        eq(FileSearch.query(for: "a b")?.components(separatedBy: " && ").count, 2, "every word")
+        eq(FileSearch.query(for: #"x'*"\y"#), #"(kMDItemFSName == 'x\'\*\"\\y*'cdw || kMDItemFSName == 'x\'\*\"\\y*'cd)"#, "what's typed is only words")
+        eq(["re", "rea", "发票", "发"].map(FileSearch.isEnough), [false, true, true, false])
+
+        // What's found joins the list below what's there.
+        func file(_ name: String) -> PanelFile { PanelFile(path: "/Users/me/Documents/" + name) }
+        let invoices = (1...9).map { file("Invoice \($0).pdf") }, web = PanelItem.search("inv", .google)
+        eq(PanelRanking.adding([invoices[0]], to: [web]).map(\.name), ["Invoice 1.pdf", web.name], "before the web")
+        let listed: [PanelItem] = [.app(sample("Notes")), .file(invoices[4]), web, .allowFiles]
+        eq(PanelRanking.adding(invoices, to: listed).map(\.id), [sample("Notes").path] + [4, 0, 1, 2, 3, 5].map { invoices[$0].path } + [web.id, "=allowFiles"], "once each, six at most, those there first")
+        eq(PanelRanking.adding([], to: listed), listed, "nothing found")
+
+        // Those opened before are there at once; the index's come later.
+        var asked: [String] = []
+        func model(canAllow: Bool = false, used: [String] = []) -> LauncherModel {
+            asked = []
+            let model = LauncherModel(entries: entries(), apps: AppList.samples, files: .init(canAllow: canAllow, find: { typed in asked.append(typed); return invoices }, pause: .milliseconds(20)), use: PanelUse(before: used))
+            model.setOpened([file("Budget.xlsx"), file("Old invoice.pdf"), file("Invoice 7.pdf")])
+            return model
+        }
+        func names(_ model: LauncherModel) -> [String] { model.shown.map(\.name) }
+        var m = model()
+        m.query = "in"
+        eq(Array(names(m).suffix(3)), ["Invoice 7.pdf", "Old invoice.pdf", "Search Google for “in”"], "opened before, from two letters")
+        check(m.search == nil, "the index isn't asked about two letters")
+        m.query = "invo"
+        m.query = "invoice"
+        eq(m.at, 0)
+        wait { m.shown.count > 4 }
+        eq(asked, ["invoice"], "asked once typing pauses")
+        eq(names(m), ["Invoice 7.pdf", "Old invoice.pdf", "Invoice 1.pdf", "Invoice 2.pdf", "Invoice 3.pdf", "Invoice 4.pdf", "Search Google for “invoice”"])
+        eq(m.at, 0, "the first row stays marked while the person didn't move")
+
+        m = model()
+        m.query = "invoice"
+        _ = m.key(kVK_DownArrow, down: true)
+        _ = m.key(kVK_DownArrow, down: true)
+        eq(m.marked?.id, "=search")
+        wait { m.shown.count > 4 }
+        eq(m.marked?.id, "=search", "the row the person moved to stays marked")
+
+        m = model()
+        m.query = "invoice"
+        _ = m.key(kVK_Return, down: true)
+        let before = m.shown
+        wait { !asked.isEmpty }
+        wait { m.shown != before || asked.isEmpty }
+        eq(m.shown, before, "nothing moves while Return is down")
+        var chosen: LauncherModel.Answer?
+        m.onAnswer = { chosen = $0 }
+        _ = m.key(kVK_Return, down: false)
+        eq(chosen, .choose(.file(file("Invoice 7.pdf"))))
+
+        m = model()
+        m.query = "2+3"
+        check(m.search == nil && !names(m).contains { $0.hasSuffix(".pdf") }, "a sum isn't looked for")
+        m = model(used: [file("Old invoice.pdf").path])
+        eq(m.hasRecent, false, "files aren't in the first list")
+        check(!m.shown.contains { $0.path?.contains("invoice") == true }, "though it was used")
+        eq(FileSearch.isEnough("abc") && model(canAllow: true).shown.contains(.allowFiles), false, "nor is the offer to find more")
+        m = model(canAllow: true)
+        m.query = "in"
+        check(!m.shown.contains(.allowFiles), "not while they aren't")
+        m.query = "inv"
+        eq(m.shown.last, .allowFiles, "offered last, when files are looked for")
+        eq(LauncherModel(entries: entries(), apps: []).shown.count, Launcher.recentCount)
+
+        // An address stays what Return opens, whatever files have its name.
+        let page = file("github.com.html"), page2 = file("github.com copy.html")
+        m = LauncherModel(entries: entries(), apps: AppList.samples, files: .init(find: { _ in [page2] }, pause: .milliseconds(20)))
+        m.query = "github.com"
+        eq(names(m), ["Open github.com"])
+        wait { m.shown.count > 1 }
+        eq(names(m), ["Open github.com", page2.name], "files come in below an address")
+        eq(m.marked?.id, "=open")
+        m = LauncherModel(entries: entries(), apps: AppList.samples, files: .init(find: { _ in [page2] }, pause: .milliseconds(20)))
+        m.setOpened([page])
+        m.query = "github.com"
+        eq(names(m), ["Open github.com", page.name], "so do those opened before")
+        wait { m.shown.count > 2 }
+        eq(names(m), ["Open github.com", page.name, page2.name])
+
+        // The preview.
+        m = model()
+        var widths: [Bool] = []
+        m.onPreview = { widths.append($0) }
+        m.query = "invoice"
+        check(!m.key(kVK_Space, down: true), "Space is typed after typing")
+        let y = KeyboardLayout.keyCode(forCommand: "y") ?? kVK_ANSI_Y
+        check(!m.key(y, down: true), "and so is y")
+        check(m.key(y, down: true, flags: .command) && m.isPreviewing, "⌘Y previews")
+        _ = m.key(kVK_Escape, down: true)
+        check(!m.isPreviewing && m.query == "invoice", "Esc closes the preview first")
+        _ = m.key(kVK_DownArrow, down: true)
+        check(m.key(kVK_Space, down: true) && m.isPreviewing, "Space does after an arrow")
+        _ = m.key(kVK_UpArrow, down: true)
+        eq(m.previewed, file("Invoice 7.pdf"), "the arrows go on")
+        m.query = "safari"
+        check(!m.isPreviewing, "typing that leaves no file marked ends it")
+        eq(widths, [true, false, true, false])
+        _ = m.key(kVK_DownArrow, down: true)
+        check(!m.key(kVK_Space, down: true), "no preview of what isn't a file")
     }
 
     // MARK: - The shared cases

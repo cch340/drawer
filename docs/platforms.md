@@ -12,7 +12,7 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 
 ## Still to do
 
-- **Windows:** Drawer's panel opens apps, works out sums and conversions, and searches the web. The rules are in `shared/panel-cases.json`. Files, snippets and clips come to the Mac's first ([design](superpowers/specs/2026-12-28-panel-search-design.md)).
+- **Windows:** Drawer's panel opens apps and files, works out sums and conversions, and searches the web. The rules are in `shared/panel-cases.json`. Snippets and clips come to the Mac's first ([design](superpowers/specs/2026-12-28-panel-search-design.md)).
 
 Not checked yet: the Logi Options+ plugin on Windows. The welcome window on a real first install, on either system. Compress a Video and the editor on the Mac with a video from a real iPhone (made-up ones, filmed upright and in HDR, are right).
 
@@ -29,7 +29,7 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | One app, one icon, one Settings window, tools switched on and off | Yes | Yes | Same |
 | Menu with a submenu and icon for each tool | Yes | Yes | Same (the tray menu on Windows) |
 | A panel to search and start every feature, from one shortcut or by opening Drawer again | Yes | Yes | Same, with Tilemark's layouts in it on the Mac. ⌃⇧D, Ctrl+Shift+D on Windows. On the Mac it doesn't show when Drawer starts by hand, only once it runs |
-| The panel opens apps, works out sums and conversions, and searches the web | Yes | No | What's used most comes first. The web search engine is in Settings › General |
+| The panel opens apps and files, works out sums and conversions, and searches the web | Yes | No | What's used most comes first. Whether it finds files and the web search engine are in Settings › General |
 | A welcome window the first time Drawer opens: set up as new, sync with your other devices or import a file, choose the tools, permissions, Open at login and updates | Yes | Yes | Same. Only for a new install, not after an update. Every tool is on in it, also the Mac's Typemark and Tilemark, which stay off for people who had Drawer already. Clipmark and Typemark start once it's done or closed. The Mac's permissions page has Screen Recording and Accessibility, only those the chosen tools need |
 | Appearance: light, dark, accent color | Yes | Yes | Same |
 | Open at login | Yes | Yes | Same |
@@ -109,6 +109,7 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
+| 2026-12-28 | Mac | Drawer's panel finds files and folders in the home folder by name, and previews them (⌘Y). Those opened before come at once. macOS has to allow Desktop, Documents, Downloads and iCloud Drive first: the panel and Settings › General offer it | Still to do |
 | 2026-12-28 | Mac | Drawer's panel opens apps (`saf`, `vsc`), works out sums and conversions (`15% of 85`, `10 kg in lb`), and searches the web or opens an address. What's used most comes first; what's typed is never kept | Still to do |
 | 2026-12-28 | Mac | Fixed: Settings, Edit Snippets and other windows often opened behind the app in front when chosen with Return in Drawer's panel, so it looked as if nothing had happened | Windows brings its windows forward in its own way, and nobody has seen it there |
 | 2026-12-28 | Mac | Screenmark: Compress a Video makes a smaller copy of any MP4 or MOV: best quality, balanced, smaller, or at most 10 to 100 MB. For a limit, the picture is made smaller when fewer bits alone don't do it | Windows had it first. There, a limit that very detailed videos can't meet by fewer bits still says to try a bigger one |
