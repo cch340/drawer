@@ -50,7 +50,8 @@ struct PanelTexts: Sendable {
         // By its abbreviation, then by its text or its group's name.
         let named = snippets.map { $0.name.match(typed) }
         let inText = zip(snippets, named).map { $1 == nil ? $0.text.match(bytes) : nil }
-        let snippets = [named, inText].flatMap { matches in
+        // Not called `snippets`: the compiler on GitHub's Macs would take the one in the closure for this one.
+        let foundSnippets = [named, inText].flatMap { matches in
             zip(matches, snippets).enumerated().compactMap { i, one in one.0.map { (match: $0, at: i, snippet: one.1.snippet) } }
                 .sorted { ($0.match, $0.at) < ($1.match, $1.at) }
         }.prefix(Self.most).map { PanelItem.snippet($0.snippet) }
@@ -61,7 +62,7 @@ struct PanelTexts: Sendable {
             if match == .words { starting.append(i) } else if inside.count < Self.most { inside.append(i) }
             if starting.count == Self.most { break }
         }
-        return snippets + (starting + inside).prefix(Self.most).map { i in
+        return foundSnippets + (starting + inside).prefix(Self.most).map { i in
             let clip = clips[i].clip
             return .clip(PanelClip(id: clip.id, symbol: symbol(for: clip), line: Self.line(of: clips[i].text, with: first)))
         }
