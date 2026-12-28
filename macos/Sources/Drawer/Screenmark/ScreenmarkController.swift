@@ -49,6 +49,10 @@ final class ScreenmarkController {
     /// Finished recordings waiting for a panel: one shows at a time.
     private var finished: [FinishedRecording] = []
     private var editors: [RecordingEditorController] = []
+    private var compressors: [CompressController] = []
+    /// Those still making a video, whose window may be closed already.
+    private var compressing: [CompressModel] { compressors.map(\.model).filter { $0.part != nil } + closing }
+    private var closing: [CompressModel] = []
     /// The app in front before Screenmark's own windows.
     private var before: NSRunningApplication?
     private var saving: Task<Void, Never>?
@@ -79,7 +83,7 @@ final class ScreenmarkController {
     var isRecording: Bool { model.stage == .recording }
     var isPaused: Bool { model.isPaused }
     /// Whether quitting has to wait for a file.
-    var isBusy: Bool { isRecording || model.stage == .saving || model.stage == .starting }
+    var isBusy: Bool { isRecording || model.stage == .saving || model.stage == .starting || !compressing.isEmpty }
 
     // MARK: - What Drawer uses
 
@@ -137,10 +141,11 @@ final class ScreenmarkController {
         onChange()
     }
 
-    /// Saves what's being recorded, for quitting.
+    /// Saves what's being recorded, for quitting. A video that's being compressed is given up.
     func finish() async {
         if model.stage == .starting { cancel() }
         if isRecording { stop() }
+        for model in compressing { await model.finish() }
         await saving?.value
     }
 
@@ -155,13 +160,52 @@ final class ScreenmarkController {
 
     /// Asks for a video to edit.
     func chooseFile() {
+        if let url = ask("Edit a Recording", "Edit", [.mpeg4Movie, .quickTimeMovie]) { edit(url) }
+    }
+
+    /// Asks for a video to make smaller.
+    func chooseToCompress() {
+        if let url = ask("Compress a Video", "Choose", [.mpeg4Movie, .quickTimeMovie, UTType("com.apple.m4v-video")].compactMap { $0 }) { compress(url) }
+    }
+
+    private func ask(_ title: String, _ prompt: String, _ types: [UTType]) -> URL? {
         NSApp.activate()
         let open = NSOpenPanel()
-        open.title = "Edit a Recording"
-        open.prompt = "Edit"
-        open.allowedContentTypes = [.mpeg4Movie, .quickTimeMovie]
+        open.title = title
+        open.message = title
+        open.prompt = prompt
+        open.allowedContentTypes = types
         open.directoryURL = settings.saveFolder
-        if open.runModal() == .OK, let url = open.url { edit(url) }
+        return open.runModal() == .OK ? open.url : nil
+    }
+
+    /// Opens the window that makes a video smaller.
+    func compress(_ url: URL, then: (@MainActor (CompressController) -> Void)? = nil) {
+        Task {
+            do {
+                let window = try await CompressController.open(url)
+                window.onClose = { closed in
+                    self.compressors.removeAll { $0 === closed }
+                    // It takes a moment to end, which quitting waits for.
+                    guard closed.model.part != nil else { return }
+                    self.closing.append(closed.model)
+                    Task {
+                        await closed.model.finish()
+                        self.closing.removeAll { $0 === closed.model }
+                    }
+                }
+                window.model.onMade = { [weak window] made in
+                    if !self.takesKeys { print("COMPRESSED \(made.bytes) of \(made.was ?? 0) bytes, \(made.size) \(made.url.path)") }
+                    window?.close()
+                    self.show(made)
+                }
+                compressors.append(window)
+                window.present(quietly: !takesKeys)
+                then?(window)
+            } catch {
+                tell("Couldn't open the video", error.localizedDescription)
+            }
+        }
     }
 
     func edit(_ url: URL, then: (@MainActor (RecordingEditorController) -> Void)? = nil) {
@@ -522,5 +566,5 @@ final class ScreenmarkController {
 
     var hasPanelForTesting: Bool { panel != nil }
     var editorForTesting: RecordingEditorController? { editors.first }
-    var windowForTesting: NSWindow? { session?.bar ?? panel ?? editors.first?.window }
+    var windowForTesting: NSWindow? { session?.bar ?? panel ?? editors.first?.window ?? compressors.first?.window }
 }

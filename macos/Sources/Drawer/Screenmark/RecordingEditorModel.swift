@@ -30,7 +30,7 @@ final class RecordingEditorModel: ObservableObject {
     let track: RecordingTrack?
     let player: AVPlayer
     private let asset: AVURLAsset
-    private let frame: CMTime
+    private let picture: RecordingExport.Picture
 
     @Published var look: RecordingLook { didSet { if look != oldValue { lookChanged() } } }
     @Published private(set) var start = 0.0
@@ -60,10 +60,10 @@ final class RecordingEditorModel: ObservableObject {
         self.url = url
         asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         guard let video = try await asset.loadTracks(withMediaType: .video).first else { throw RecordingError("There's no picture in it.") }
-        let size = try await video.load(.naturalSize)
+        let picture = try await RecordingExport.Picture(asset, video), size = picture.size
+        self.picture = picture
         self.size = size
-        length = try await asset.load(.duration).seconds * 1000
-        frame = try await RecordingExport.frameDuration(video)
+        length = picture.length.seconds * 1000
         guard length >= Self.shortest else { throw RecordingError("It's too short.") }
         // One that belongs to another video would put the pointer in the wrong places.
         let found = RecordingTrack.load(beside: url)
@@ -149,7 +149,7 @@ final class RecordingEditorModel: ObservableObject {
 
     private func showLook() {
         let scene = RecordingScene(look, track: track, recording: size, length: length, side: Self.previewSide, accent: Brand.accentColor.cgColor)
-        player.currentItem?.videoComposition = scene.composition(for: asset, frame: frame)
+        player.currentItem?.videoComposition = scene.composition(for: asset, picture)
         if !playing { seek(position) } // a paused player draws again only when it's asked
     }
 
@@ -240,11 +240,12 @@ final class RecordingEditorModel: ObservableObject {
                 guessLater()
             }
             do {
-                let to = RecordingFiles.edited(job.from, kind == .gif ? "gif" : "mp4")
-                if kind == .gif {
-                    try await RecordingExport.gif(job, size, to: to, progress: progress)
-                } else {
-                    try await RecordingExport.video(job, to: to, progress: progress)
+                let to = try await RecordingFiles.make(beside: job.from, "edited", kind == .gif ? "gif" : "mp4") { to in
+                    if kind == .gif {
+                        try await RecordingExport.gif(job, size, to: to, progress: progress)
+                    } else {
+                        try await RecordingExport.video(job, to: to, progress: progress)
+                    }
                 }
                 onExported(try await RecordingFiles.describe(to, edited: true))
             } catch {

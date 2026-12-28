@@ -162,7 +162,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
                 mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
             CMAudioFormatDescriptionCreate(allocator: nil, asbd: &layout, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil,
                                            extensions: nil, formatDescriptionOut: &soundFormat)
-            let sound = AVAssetWriterInput(mediaType: .audio, outputSettings: RecordingExport.soundSettings)
+            let sound = AVAssetWriterInput(mediaType: .audio, outputSettings: RecordingExport.soundSettings())
             sound.expectsMediaDataInRealTime = true
             writer.add(sound)
             self.sound = sound

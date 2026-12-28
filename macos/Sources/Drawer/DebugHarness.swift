@@ -60,6 +60,8 @@ import ImageIO
 ///   Drawer --debug-screenmark ready|counting|recording|paused|saving|done [--quit-after 6]   (its windows; records nothing, takes no keys)
 ///   Drawer --debug-screenmark editor --file f.mp4 [--gif] [--play] [--quit-after 6]
 ///   Drawer --debug-screenmark flow|polish --out folder   (the real thing over the test window, from choosing an area to the panel or the editor)
+///   Drawer --debug-screenmark compress --file f.mp4 [--goal …] [--play] [--quit-after 6]   (its window; --play makes the smaller file, next to it)
+///   Drawer --debug-compress f.mp4 --out out.mp4 [--goal best|balanced|small|25] [--cancel-after 1]   (what Compress a Video makes, next to what it said it would; a number: at most that many MB)
 ///   Drawer --debug-export f.mp4 --out out.mp4|out.gif [--background 0-7] [--shape wide|square|tall] [--from S] [--to S] [--side 800] [--fps 15]
 ///   Drawer --debug-rescue folder           (finishes the recordings in it that were cut off, as at launch)
 ///
@@ -126,7 +128,7 @@ enum DebugHarness {
             print(AppDelegate().menuOutline(tools))
             exit(0)
         }
-        if ["--debug-screenmark-checks", "--debug-record-check", "--debug-record-pattern", "--debug-record-read", "--debug-own-windows", "--debug-screenmark", "--debug-export", "--debug-rescue"].contains(flag) {
+        if ["--debug-screenmark-checks", "--debug-record-check", "--debug-record-pattern", "--debug-record-read", "--debug-own-windows", "--debug-screenmark", "--debug-export", "--debug-compress", "--debug-rescue"].contains(flag) {
             runScreenmark(flag)
             return true
         }
@@ -538,6 +540,24 @@ enum DebugHarness {
                     exit(0)
                 } catch { print("FAIL \(error)"); exit(1) }
             }
+        case "--debug-compress":
+            guard let from = argument(flag).map({ URL(fileURLWithPath: $0) }), let out, !FileManager.default.fileExists(atPath: out.path) else {
+                print("usage: --debug-compress f.mp4 --out new.mp4"); exit(1)
+            }
+            Task {
+                do {
+                    let began = Date(), source = try await VideoCompressor.open(from), progress = RecordingExport.Progress()
+                    let plan = try VideoCompressor.plan(source, goal(argument("--goal"))).get()
+                    print("PLAN \(plan): about \(plan.bytes(source.seconds)) of \(source.bytes) bytes")
+                    if let after = number("--cancel-after") {
+                        Task { try? await Task.sleep(for: .seconds(after)); progress.cancel() }
+                    }
+                    try await VideoCompressor.make(source, plan, to: out, progress: progress)
+                    let made = try await RecordingFiles.describe(out)
+                    print("COMPRESSED \(made.size) \(made.seconds) s, \(made.bytes) bytes, in \(Date().timeIntervalSince(began)) s")
+                    exit(0)
+                } catch { print("FAIL \(error)"); exit(1) }
+            }
         #if DEBUG
         case "--debug-screenmark" where ["flow", "polish"].contains(argument(flag)):
             guard let out else { print("--out folder is needed"); exit(1) }
@@ -561,6 +581,11 @@ enum DebugHarness {
                         if CommandLine.arguments.contains("--gif") { editor.model.kind = .gif }
                         if CommandLine.arguments.contains("--play") { editor.model.togglePlay() }
                     }
+                } else if stage == "compress", let file {
+                    screenmark.compress(file) { window in
+                        window.model.choose(goal(argument("--goal")))
+                        if CommandLine.arguments.contains("--play") { window.model.start() }
+                    }
                 } else {
                     let stages: [String: RecordingStage] = ["counting": .counting(3), "recording": .recording, "paused": .recording, "saving": .saving]
                     ScreenmarkSettings.shared.camera = CommandLine.arguments.contains("--camera")
@@ -571,6 +596,12 @@ enum DebugHarness {
             scheduleQuit()
         }
         app.run()
+    }
+
+    /// "best", "balanced", "small", or a number of MB.
+    private static func goal(_ name: String?) -> VideoCompressor.Goal {
+        if let limit = name.flatMap({ Int($0) }) { return .limit(limit * VideoCompressor.megabyte) }
+        return ["best": .best, "small": .small][name ?? ""] ?? .balanced
     }
 
     private static func scheduleQuit() {

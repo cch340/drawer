@@ -249,6 +249,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // It may have ended by itself while the panel was open: don't start another.
         case .stopRecording: if screenmark.isRecording { screenmark.startOrStop(fullScreen: false) }
         case .editRecording: screenmark.chooseFile()
+        case .compressVideo: screenmark.chooseToCompress()
         case .recordingsFolder: screenmark.openFolder()
         case .settings: openSettings()
         }
@@ -426,6 +427,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             }
             menu.addItem(.separator())
             menu.addItem(item("Edit a Recording…", #selector(editRecording)))
+            menu.addItem(item("Compress a Video…", #selector(compressVideo)))
             menu.addItem(item("Open Recordings Folder", #selector(openRecordings)))
         case .tilemark:
             for group in TileAction.groups {
@@ -511,11 +513,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         screenmark.chooseFile()
     }
 
+    @objc private func compressVideo() {
+        screenmark.chooseToCompress()
+    }
+
     @objc private func openRecordings() {
         screenmark.openFolder()
     }
 
-    /// A recording that's running is saved first.
+    /// A recording that's running is saved first, and half a compressed video is removed.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard screenmark.isBusy else { return .terminateNow }
         Task {

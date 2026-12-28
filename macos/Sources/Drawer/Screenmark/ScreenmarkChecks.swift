@@ -1,4 +1,5 @@
 import AppKit
+@preconcurrency import AVFoundation
 import CoreImage
 import ImageIO
 
@@ -29,7 +30,10 @@ enum ScreenmarkChecks {
         tracks()
         motion()
         scene()
+        hdr()
+        compressing()
         await files()
+        do { try await phone() } catch { check(false, "a phone's video: \(error)") }
         do { try gif() } catch { check(false, "gif: \(error)") }
         print("RESULT: \(failures == 0 ? "all \(count) checks pass" : "\(failures) of \(count) checks fail")")
         return failures == 0
@@ -266,13 +270,133 @@ enum ScreenmarkChecks {
         check(RecordingLook().isPlain(polished: false) && !RecordingLook().isPlain(polished: true) && !look.isPlain(polished: false), "plain")
     }
 
+    // MARK: - Compressing
+
+    private static func hdr() {
+        func gray(_ v: Double) -> SIMD3<Double> { HDRPicture.color(.hlg, SIMD3(repeating: v)) * 255 }
+        eq(gray(0), .zero)
+        let white = gray(0.75)
+        check(white.x > 220 && white.x < 245 && abs(white.x - white.z) < 3, "filmed white is white: \(white)")
+        check(gray(1).y >= 253, "the brightest highlight: \(gray(1))")
+        let steps = (0...20).map { gray(Double($0) / 20).y }
+        check(zip(steps, steps.dropFirst()).allSatisfy { $0 < $1 }, "highlights stay apart: \(steps)")
+        near(HDRPicture.color(.pq, SIMD3(repeating: 0.5806)).x, gray(0.75).x / 255, 0.01, "white in the other kind of HDR")
+    }
+
+    /// The Windows app's cases (`compress.rs`): the choices come out alike.
+    private static func compressing() {
+        typealias Goal = VideoCompressor.Goal
+        let mb = VideoCompressor.megabyte
+        func source(_ w: Double, _ h: Double, _ fps: Double, _ seconds: Double, _ bytes: Int) -> VideoCompressor.Source {
+            .init(url: URL(fileURLWithPath: "/tmp/a.mp4"), size: CGSize(width: w, height: h), fps: fps, seconds: seconds, bytes: bytes, sound: true)
+        }
+        func plan(_ s: VideoCompressor.Source, _ goal: Goal) -> VideoCompressor.Plan? { try? VideoCompressor.plan(s, goal).get() }
+        func why(_ s: VideoCompressor.Source, _ goal: Goal) -> String {
+            if case .failure(let e) = VideoCompressor.plan(s, goal) { e.localizedDescription } else { "" }
+        }
+        // A phone's minute, a 4K one, a sideways one, and an ordinary 720p one.
+        for s in [source(1920, 1080, 30, 60, 125 * mb), source(3840, 2160, 60, 60, 400 * mb), source(1080, 1920, 30, 60, 125 * mb), source(1280, 720, 30, 60, 30 * mb)] {
+            let sizes = [Goal.best, .balanced, .small].map { plan(s, $0)?.bytes(60) ?? 0 }
+            check(s.bytes > sizes[0] && sizes[0] > sizes[1] && sizes[1] > sizes[2] && sizes[2] > 0, "each choice is smaller than the one before: \(s.size) \(sizes)")
+        }
+        let tall = plan(source(1080, 1920, 60, 60, 125 * mb), .small)
+        eq(tall?.size, CGSize(width: 720, height: 1280))
+        eq(tall?.fps, 30)
+        eq(tall?.asFilmed, false, "every other frame")
+        eq(plan(source(1920, 1080, 30, 60, 125 * mb), .small)?.asFilmed, true, "all of them")
+        let long = source(1920, 1080, 30, 600, 1200 * mb)
+        var last = Double.infinity
+        for limit in [100, 50, 25] {
+            let p = plan(long, .limit(limit * mb))
+            check(p.map { $0.bytes(600) < limit * mb && $0.size.height <= last } ?? false, "\(limit) MB: \(String(describing: p))")
+            last = p.map { Double($0.size.height) } ?? 0
+        }
+        check(last < 720, "the picture gets smaller to stay clear")
+        check(why(source(1920, 1080, 30, 7200, 9000 * mb), .limit(10 * mb)).contains("too long"), "too long")
+        check(why(source(1920, 1080, 30, 10, 9 * mb), .limit(10 * mb)).contains("already under"), "already under")
+        eq(plan(source(1920, 1080, 30, 10, 60 * mb), .limit(50 * mb))?.size, CGSize(width: 1920, height: 1080), "room for all of it")
+        let small = source(1920, 1080, 30, 60, 5 * mb)
+        check(plan(small, .best) == nil && plan(small, .balanced) == nil, "one that's small already is left alone")
+        eq(plan(source(5120, 1440, 60, 60, 400 * mb), .best)?.size, CGSize(width: 4096, height: 1152), "wide ones fit the encoder")
+        eq(RecordingFiles.shrunk(25_900_000, 5_600_000), "78% smaller")
+    }
+
+    /// A video like a phone's: stored on its side, its picture starting half a second late, and
+    /// its frames far apart. Each of these once squashed, crashed or slowed what was made of it.
+    private static func phone() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("screenmark-phone-\(ProcessInfo.processInfo.processIdentifier)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent("Phone.mov"), w = 320, h = 240
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: RecordingExport.videoSettings(CGSize(width: w, height: h), fps: 30))
+        input.transform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: Double(h), ty: 0)
+        let frames = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h,
+        ])
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? RecordingError("It can't be written.") }
+        writer.startSession(atSourceTime: .zero)
+        let context = CIContext(), length = CMTime(value: 60, timescale: 30)
+        // Dark, but its right third is light: the bottom one once it's upright.
+        let light = CIImage(color: CIColor(red: 0.9, green: 0.9, blue: 0.9)).cropped(to: CGRect(x: 220, y: 0, width: 100, height: 240))
+        let picture = light.composited(over: CIImage(color: CIColor(red: 0.1, green: 0.1, blue: 0.1)).cropped(to: CGRect(x: 0, y: 0, width: w, height: h)))
+        // Two close together, so that it's a video of 30 frames a second, then four a second.
+        for at in [15, 16] + Array(stride(from: 22, to: 60, by: 8)) {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)) }
+            var buffer: CVPixelBuffer?
+            guard let pool = frames.pixelBufferPool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == 0, let buffer else { throw RecordingError("No buffer.") }
+            context.render(picture, to: buffer)
+            frames.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(at), timescale: 30))
+        }
+        input.markAsFinished()
+        writer.endSession(atSourceTime: length)
+        await writer.finishWriting()
+        guard writer.status == .completed else { throw writer.error ?? RecordingError("It couldn't be written.") }
+
+        eq(try await RecordingFiles.describe(url).size, CGSize(width: h, height: w), "upright")
+        let model = try await RecordingEditorModel(url: url)
+        eq(model.size, CGSize(width: h, height: w), "upright in the editor")
+        model.close()
+
+        /// The times of a video's frames, and how light the first is a sixth from its top and its bottom.
+        func read(_ url: URL) async throws -> (times: [Double], top: Int, bottom: Int) {
+            let asset = AVURLAsset(url: url), reader = try AVAssetReader(asset: asset)
+            let output = AVAssetReaderTrackOutput(track: try await asset.loadTracks(withMediaType: .video)[0], outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+            reader.add(output)
+            reader.startReading()
+            var times: [Double] = [], top = 0, bottom = 0
+            while let sample = output.copyNextSampleBuffer() {
+                guard let image = CMSampleBufferGetImageBuffer(sample) else { continue }
+                if times.isEmpty {
+                    CVPixelBufferLockBaseAddress(image, .readOnly)
+                    let row = CVPixelBufferGetBytesPerRow(image), middle = CVPixelBufferGetWidth(image) / 2 * 4, high = CVPixelBufferGetHeight(image)
+                    if let p = CVPixelBufferGetBaseAddress(image)?.assumingMemoryBound(to: UInt8.self) { (top, bottom) = (Int(p[high / 6 * row + middle]), Int(p[high * 5 / 6 * row + middle])) }
+                    CVPixelBufferUnlockBaseAddress(image, .readOnly)
+                }
+                times.append(CMSampleBufferGetPresentationTimeStamp(sample).seconds)
+            }
+            return (times, top, bottom)
+        }
+        let job = RecordingExport.Job(from: url, start: 0, end: 2000, look: RecordingLook(), track: nil, accent: CGColor(gray: 0, alpha: 1))
+        for asFilmed in [false, true] {
+            let out = folder.appendingPathComponent("\(asFilmed).mp4")
+            try await RecordingExport.encode(job, .init(asFilmed: asFilmed), to: out, progress: .init())
+            let made = try await read(out)
+            check(made.top < 60 && made.bottom > 200, "turned the right way up, and its first frame shows from the start: \(made.top), \(made.bottom)")
+            eq(made.times.first, 0)
+            // Every 30th from half a second on, or only those there are.
+            if asFilmed { check(made.times.count < 15, "each at its own time: \(made.times)") } else { check((44...46).contains(made.times.count), "all the time: \(made.times.count)") }
+        }
+    }
+
     // MARK: - Files
 
     private static func files() async {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("screenmark-checks-\(ProcessInfo.processInfo.processIdentifier)")
         defer { try? FileManager.default.removeItem(at: folder) }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        func touch(_ url: URL) { FileManager.default.createFile(atPath: url.path, contents: Data([1])) }
+        @Sendable func touch(_ url: URL) { FileManager.default.createFile(atPath: url.path, contents: Data([1])) }
         let date = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 14, minute: 5, second: 33))!
         let first = RecordingFiles.new(in: folder, at: date)
         eq(first.lastPathComponent, "Recording 2026-12-22 at 14.05.33.mp4")
@@ -280,10 +404,20 @@ enum ScreenmarkChecks {
         eq(RecordingFiles.new(in: folder, at: date).lastPathComponent, "Recording 2026-12-22 at 14.05.33 2.mp4", "one that was cut off keeps its name")
         eq(RecordingFiles.cutOff(in: folder).map(\.url.lastPathComponent), [first.lastPathComponent])
         eq(RecordingTrack.file(beside: first).lastPathComponent, "Recording 2026-12-22 at 14.05.33.track.json")
-        let edited = RecordingFiles.edited(first, "gif")
+        let edited = RecordingFiles.beside(first, "edited", "gif")
         eq(edited.lastPathComponent, "Recording 2026-12-22 at 14.05.33 edited.gif")
         touch(edited)
-        eq(RecordingFiles.edited(edited, "gif").lastPathComponent, "Recording 2026-12-22 at 14.05.33 edited 2.gif")
+        eq(RecordingFiles.beside(edited, "edited", "gif").lastPathComponent, "Recording 2026-12-22 at 14.05.33 edited 2.gif")
+        do {
+            let video = folder.appendingPathComponent("Trip.mov")
+            touch(video)
+            // Two windows at once: neither file is there when the other starts.
+            async let one = RecordingFiles.make(beside: video, "compressed", "mp4") { touch($0); try await Task.sleep(for: .milliseconds(30)) }
+            async let two = RecordingFiles.make(beside: video, "compressed", "mp4") { touch($0); try await Task.sleep(for: .milliseconds(30)) }
+            eq(try await [one, two].map(\.lastPathComponent).sorted(), ["Trip compressed 2.mp4", "Trip compressed.mp4"], "copies at once")
+            _ = try? await RecordingFiles.make(beside: video, "edited", "mp4") { touch($0); throw CancellationError() }
+            eq(try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasPrefix("Trip") }.count, 3, "nothing half made is left")
+        } catch { check(false, "make: \(error)") }
         do {
             _ = try await RecordingFiles.rescue(RecordingFiles.unfinished(first), to: first)
             check(false, "one byte isn't a recording")

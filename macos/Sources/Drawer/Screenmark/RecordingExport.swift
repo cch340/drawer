@@ -39,12 +39,16 @@ enum RecordingExport {
 
     // MARK: - Video settings, the recorder's too
 
-    /// Bits a second: screens are mostly still and sharp, so this is about small text staying
-    /// readable while something scrolls. (As on Windows.)
-    static func bitrate(_ size: CGSize, fps: Double) -> Int {
+    /// Bits a second for `perPixel` bits to each pixel, at 30 frames. (As on Windows.)
+    static func bitrate(_ size: CGSize, fps: Double, perPixel: Double) -> Double {
         // 60 frames need less than twice what 30 do: they differ less from each other.
-        let rate = size.width * size.height * 30 * pow(fps / 30, 0.6) * 0.1
-        return Int(min(max(rate, 1_500_000), 60_000_000))
+        size.width * size.height * 30 * pow(fps / 30, 0.6) * perPixel
+    }
+
+    /// For recordings: screens are mostly still and sharp, so this is about small text staying
+    /// readable while something scrolls.
+    static func bitrate(_ size: CGSize, fps: Double) -> Int {
+        Int(min(max(bitrate(size, fps: fps, perPixel: 0.1), 1_500_000), 60_000_000))
     }
 
     /// macOS 14 can't label a file as sRGB: there it's marked as ordinary video, which is close.
@@ -53,19 +57,27 @@ enum RecordingExport {
         return AVVideoTransferFunction_ITU_R_709_2
     }
 
-    static func videoSettings(_ size: CGSize, fps: Double) -> [String: Any] {
+    /// What pictures are drawn in for a file with that label.
+    static func colors(_ transfer: String) -> CGColorSpace? {
+        guard transfer == AVVideoTransferFunction_ITU_R_709_2 else { return CGColorSpace(name: CGColorSpace.sRGB) }
+        if #available(macOS 15.0, *) { return CGColorSpace(name: CGColorSpace.coreMedia709) }
+        return CGColorSpace(name: CGColorSpace.itur_709)
+    }
+
+    /// `compact`: as good as its bits allow, which takes the encoder longer.
+    static func videoSettings(_ size: CGSize, fps: Double, bits: Int? = nil, transfer: String = transferFunction, compact: Bool = false) -> [String: Any] {
         let compression: [String: Any] = [
-            AVVideoAverageBitRateKey: bitrate(size, fps: fps),
+            AVVideoAverageBitRateKey: bits ?? bitrate(size, fps: fps),
             AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
             AVVideoMaxKeyFrameIntervalDurationKey: 2,
             AVVideoExpectedSourceFrameRateKey: Int(fps.rounded()),
-            AVVideoAllowFrameReorderingKey: false,
+            AVVideoAllowFrameReorderingKey: compact,
         ]
         // The numbers in the file are the screen's own (sRGB) and say so: they look right both in
         // players that go by the label and in those that don't.
         let colors: [String: Any] = [
             AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
-            AVVideoTransferFunctionKey: transferFunction,
+            AVVideoTransferFunctionKey: transfer,
             AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
         ]
         return [
@@ -74,8 +86,8 @@ enum RecordingExport {
         ]
     }
 
-    static var soundSettings: [String: Any] {
-        [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: SoundMixer.rate, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 192_000]
+    static func soundSettings(bits: Int = 192_000) -> [String: Any] {
+        [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: SoundMixer.rate, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: bits]
     }
 
     // MARK: - Video
@@ -112,6 +124,37 @@ enum RecordingExport {
         }
     }
 
+    /// What there is to know about a video's picture before drawing it.
+    struct Picture: Sendable {
+        /// Upright, as it's seen. Phones store what was filmed upright on its side.
+        var size: CGSize
+        var stored: CGSize
+        var transform: CGAffineTransform
+        var track: CMPersistentTrackID
+        /// Nil for ordinary colors.
+        var hdr: HDRPicture.Kind?
+        /// How long each frame lasts.
+        var frame: CMTime
+        /// When there's a picture: the sound may start before it or outlast it.
+        var range: CMTimeRange
+        /// The whole video's.
+        var length: CMTime
+
+        init(_ asset: AVAsset, _ track: AVAssetTrack) async throws {
+            let (stored, transform, formats, segments) = try await track.load(.naturalSize, .preferredTransform, .formatDescriptions, .segments)
+            let turned = CGRect(origin: .zero, size: stored).applying(transform)
+            size = CGSize(width: turned.width.rounded(), height: turned.height.rounded())
+            (self.stored, self.transform) = (stored, transform)
+            // The track's own range counts the wait before the picture too.
+            let shown = segments.filter { !$0.isEmpty }.map(\.timeMapping.target)
+            range = shown.dropFirst().reduce(shown.first ?? .zero) { $0.union($1) }
+            self.track = track.trackID
+            hdr = formats.first.flatMap(HDRPicture.Kind.init)
+            frame = try await frameDuration(track)
+            length = try await asset.load(.duration)
+        }
+    }
+
     /// How long each frame of a video lasts. (`nominalFrameRate` is only an average, and a
     /// recording of a still screen has few frames.)
     static func frameDuration(_ track: AVAssetTrack) async throws -> CMTime {
@@ -120,19 +163,35 @@ enum RecordingExport {
         return shortest.seconds < 1.0 / 61 ? CMTime(value: 1, timescale: 60) : shortest.seconds > 0.1 ? CMTime(value: 1, timescale: 10) : shortest
     }
 
-    private static func reader(_ job: Job, side: Double, frame: CMTime?, format: OSType, sound: Bool, range: CMTimeRange? = nil) async throws
-        -> (reader: AVAssetReader, video: AVAssetReaderVideoCompositionOutput, sound: AVAssetReaderTrackOutput?, scene: RecordingScene, frame: CMTime) {
+    /// How a video is encoded. As it is, for the editor.
+    struct Encoding: Sendable {
+        /// The longer side at most.
+        var side = largest
+        /// How long each frame lasts; nil for the video's own.
+        var frame: CMTime?
+        /// Each frame at its own time, as filmed or recorded, rather than one every `frame`.
+        var asFilmed = false
+        /// Bits a second; nil for a recording's.
+        var video: Int?
+        var sound = 192_000
+        var transfer = transferFunction
+        var compact = false
+    }
+
+    private static func reader(_ job: Job, side: Double, frame: CMTime?, format: OSType, sound: Bool, range: CMTimeRange? = nil,
+                               asFilmed: Bool = false, transfer: String = transferFunction) async throws
+        -> (reader: AVAssetReader, video: AVAssetReaderVideoCompositionOutput, sound: AVAssetReaderTrackOutput?, scene: RecordingScene, picture: Picture) {
         let asset = AVURLAsset(url: job.from)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw RecordingError("There's no picture in it.") }
-        let own = try await frameDuration(track)
-        let frame = frame ?? own
-        let length = try await asset.load(.duration).seconds * 1000
-        let scene = RecordingScene(job.look, track: job.track, recording: try await track.load(.naturalSize), length: length, side: side, accent: job.accent)
+        var picture = try await Picture(asset, track)
+        if let frame { picture.frame = frame }
+        let scene = RecordingScene(job.look, track: job.track, recording: picture.size, length: picture.length.seconds * 1000, side: side, accent: job.accent)
         let reader = try AVAssetReader(asset: asset)
         reader.timeRange = range ?? CMTimeRange(start: time(job.start), end: time(job.end))
         let video = AVAssetReaderVideoCompositionOutput(videoTracks: [track], videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: format])
-        video.videoComposition = scene.composition(for: asset, frame: frame)
+        video.videoComposition = scene.composition(for: asset, picture, asFilmed: asFilmed, transfer: transfer)
         video.alwaysCopiesSampleData = false
+        guard reader.canAdd(video) else { throw RecordingError("Its picture can't be read.") }
         reader.add(video)
         var heard: AVAssetReaderTrackOutput?
         if sound, let track = try await asset.loadTracks(withMediaType: .audio).first {
@@ -140,20 +199,23 @@ enum RecordingExport {
                 AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: SoundMixer.rate, AVNumberOfChannelsKey: 2,
                 AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false,
             ])
+            // Never a silent copy without a word.
+            guard reader.canAdd(output) else { throw RecordingError("Its sound can't be read.") }
             reader.add(output)
             heard = output
         }
         guard reader.startReading() else { throw reader.error ?? RecordingError("It can't be read.") }
-        return (reader, video, heard, scene, frame)
+        return (reader, video, heard, scene, picture)
     }
 
-    private static func encode(_ job: Job, to: URL, progress: Progress) async throws {
-        let (reader, video, sound, scene, frame) = try await reader(job, side: largest, frame: nil, format: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, sound: true)
+    static func encode(_ job: Job, _ how: Encoding = Encoding(), to: URL, progress: Progress) async throws {
+        let (reader, video, sound, scene, picture) = try await reader(job, side: how.side, frame: how.frame, format: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                                                                    sound: true, asFilmed: how.asFilmed, transfer: how.transfer)
         let writer = try AVAssetWriter(outputURL: to, fileType: .mp4)
         writer.shouldOptimizeForNetworkUse = true
         var pairs: [(from: AVAssetReaderOutput, to: AVAssetWriterInput)] = []
-        pairs.append((video, AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings(scene.size, fps: 1 / frame.seconds))))
-        if let sound { pairs.append((sound, AVAssetWriterInput(mediaType: .audio, outputSettings: soundSettings))) }
+        pairs.append((video, AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings(scene.size, fps: 1 / picture.frame.seconds, bits: how.video, transfer: how.transfer, compact: how.compact))))
+        if let sound { pairs.append((sound, AVAssetWriterInput(mediaType: .audio, outputSettings: soundSettings(bits: how.sound)))) }
         for pair in pairs { writer.add(pair.to) }
         guard writer.startWriting() else { throw writer.error ?? RecordingError("The file can't be written.") }
         writer.startSession(atSourceTime: time(job.start))
@@ -162,17 +224,26 @@ enum RecordingExport {
             let (reader, writer, inputs) = used.value
             defer { if writer.status == .writing, progress.isCancelled { writer.cancelWriting() } }
             var open = [Bool](repeating: true, count: inputs.count)
+            var begun = false
             while open.contains(true) {
                 var idle = true
                 for (i, pair) in inputs.enumerated() where open[i] && pair.to.isReadyForMoreMediaData {
                     idle = false
-                    guard let sample = pair.from.copyNextSampleBuffer() else {
+                    guard var sample = pair.from.copyNextSampleBuffer() else {
                         pair.to.markAsFinished()
                         open[i] = false
                         continue
                     }
                     if i == 0 {
-                        let at = CMSampleBufferGetPresentationTimeStamp(sample).seconds * 1000
+                        // The sound may start before the picture or outlast it, and frames there
+                        // are black: the first one shows from the start, and the last one stays.
+                        let time = CMSampleBufferGetPresentationTimeStamp(sample)
+                        if time >= picture.range.end || time < picture.range.start { continue }
+                        if !begun {
+                            begun = true
+                            sample = try moved(sample, to: Self.time(job.start))
+                        }
+                        let at = time.seconds * 1000
                         do { try progress.at(min(max((at - job.start) / max(job.end - job.start, 1), 0), 0.99)) } catch {
                             reader.cancelReading()
                             throw error
@@ -191,6 +262,11 @@ enum RecordingExport {
         writer.endSession(atSourceTime: time(job.end))
         await writer.finishWriting()
         guard writer.status == .completed else { throw writer.error ?? RecordingError("The file can't be finished.") }
+    }
+
+    private static func moved(_ sample: CMSampleBuffer, to: CMTime) throws -> CMSampleBuffer {
+        guard CMSampleBufferGetPresentationTimeStamp(sample) != to else { return sample }
+        return try CMSampleBuffer(copying: sample, withNewTiming: [CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: to, decodeTimeStamp: .invalid)])
     }
 
     /// AVFoundation's readers and writers, handed to the one thread that uses them.
@@ -274,7 +350,8 @@ enum RecordingExport {
         let count = count(job, size)
         let asset = AVURLAsset(url: job.from)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw RecordingError("There's no picture in it.") }
-        let motion = RecordingMotion(track: job.track, size: try await track.load(.naturalSize), length: try await asset.load(.duration).seconds * 1000,
+        let picture = try await Picture(asset, track)
+        let motion = RecordingMotion(track: job.track, size: picture.size, length: picture.length.seconds * 1000,
                                      zooms: job.look.zooms, smooth: job.look.smooth)
         // While a zoom moves everything changes, which takes many times more: those count on their own.
         func view(_ n: Int) -> RecordingMotion.View { motion.view(at: job.start + Double(n) * 1000 / Double(size.fps)) }

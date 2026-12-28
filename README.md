@@ -115,6 +115,8 @@ The bar and the marks around the area are never in the video. The rings, the sho
 
 A recording made with **Zoom and polish afterwards** opens in the editor when it stops. It zooms in on your clicks by itself: move, stretch or delete each zoom under the timeline, or add one with **Zoom here**. The pointer's size, its movement, the rings and the shortcuts can be changed there too. The recording itself has no pointer; what it did is kept next to the video, in `….track.json`.
 
+**Making a video smaller.** **Compress a Video…** in the menu, or "Compress a Video" in Drawer's panel, takes any MP4, MOV or M4V, not only recordings. Choose **Best quality** (the same size of picture, up to 4K), **Balanced** (at most 1080p), **Smaller file** (at most 720p, 30 frames a second) or **Size limit** (at most 10, 16, 25, 50 or 100 MB). It shows about how big the result will be, and saves it next to the original as `… compressed.mp4`. The original never changes. HDR videos become ordinary ones.
+
 ## Install
 
 Needs macOS 14 Sonoma or later. The glass look appears on macOS 26 and later.
