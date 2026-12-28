@@ -38,10 +38,10 @@ enum Feature: Equatable {
     var isRemembered: Bool { self != .stopRecording && self != .command(.pauseRecording) }
 }
 
-/// What Drawer's panel lists, and in which order (the Windows app's `launcher.rs`, plus Tilemark).
-/// Pure.
+/// Drawer's own features in its panel, and what it lists before anything is typed (the Windows app's
+/// `launcher.rs`, plus Tilemark). What it finds is `PanelRanking`'s. Pure.
 enum Launcher {
-    /// How many features the list has before anything is typed.
+    /// How many things the list has before anything is typed.
     static let recentCount = 6
     static let columns = 4
 
@@ -126,51 +126,23 @@ enum Launcher {
         return list
     }
 
-    /// The list before anything is typed: stopping a recording that's running, then the features
-    /// used last, filled up with the ones most people start with.
-    static func starting(_ all: [Entry], recent: [String]) -> [Entry] {
+    /// The list before anything is typed: stopping a recording that's running, then the features and
+    /// apps used last, filled up with the features most people start with. `recent`: `PanelItem.id`s,
+    /// newest first.
+    static func starting(_ all: [Entry], apps: [PanelApp] = [], recent: [String]) -> [PanelItem] {
         let first: [CommandID] = [.area, .clipboardHistory, .recordArea, .text, .textActions, .searchSnippets]
-        var list = all.filter { !$0.feature.isRemembered }
-        let byKey = (recent + first.map(\.rawValue)).compactMap { key in all.first { $0.feature.key == key } }
-        for entry in byKey + all where list.count < recentCount && !list.contains(where: { $0.feature == entry.feature }) {
-            list.append(entry)
+        let features = Dictionary(uniqueKeysWithValues: all.map { ($0.id, PanelItem.feature($0)) })
+        let apps = Dictionary(uniqueKeysWithValues: apps.map { ($0.path, PanelItem.app($0)) })
+        var list = all.filter { !$0.feature.isRemembered }.map(PanelItem.feature)
+        for item in (recent + first.map(\.rawValue) + all.map(\.id)).compactMap({ features[$0] ?? apps[$0] })
+        where list.count < recentCount && !list.contains(item) {
+            list.append(item)
         }
         return list
     }
 
-    /// The features every typed word is about, best first: words of the name, then of the tool and
-    /// the other words, then a part of a word.
-    static func found(_ all: [Entry], _ typed: String) -> [Entry] {
-        let typed = typed.lowercased().split(whereSeparator: \.isWhitespace)
-        func score(_ entry: Entry) -> Int? {
-            let name = entry.name.lowercased()
-            let more = "\(entry.tool?.title ?? "") \(entry.words)".lowercased()
-            var total = 0
-            for word in typed {
-                if name.split(separator: " ").contains(where: { $0.hasPrefix(word) }) {
-                    continue
-                } else if more.split(separator: " ").contains(where: { $0.hasPrefix(word) }) {
-                    total += 1
-                } else if word.count >= 3, name.contains(word) || more.contains(word) {
-                    total += 4
-                } else {
-                    return nil
-                }
-            }
-            return total
-        }
-        // Equally good ones stay in the tools' order.
-        return all.enumerated()
-            .compactMap { i, entry in score(entry).map { (score: $0, at: i, entry: entry) } }
-            .sorted { ($0.score, $0.at) < ($1.score, $1.at) }
-            .map(\.entry)
-    }
-
-    /// `recent` with `feature` first among the features used last.
-    static func remembering(_ feature: Feature, in recent: [String]) -> [String] {
-        guard feature.isRemembered else { return recent }
-        return Array(([feature.key] + recent.filter { $0 != feature.key }).prefix(recentCount))
-    }
+    /// What finds a feature.
+    static func name(_ entry: Entry) -> PanelRanking.Name { .init([entry.name], also: "\(entry.tool?.title ?? "") \(entry.words)") }
 
     enum Arrow { case up, down, left, right }
 
@@ -191,38 +163,68 @@ enum Launcher {
 /// The panel's state: what's typed, or the tool whose features are shown in place of the list.
 @MainActor
 final class LauncherModel: ObservableObject {
+    /// What can be done with a row.
+    enum Answer: Equatable {
+        /// Return: open it, start it or copy it.
+        case choose(PanelItem)
+        /// ⌘Return: show an app in Finder.
+        case reveal(PanelItem)
+        /// Closed without choosing.
+        case none
+    }
+
     let entries: [Launcher.Entry]
-    let recent: [String]
     let tools: [DrawerTool]
+    /// Something was used already, so the first list isn't only suggestions.
+    let hasRecent: Bool
+    private let use: PanelUse
+    private let web: WebSearch
+    private let first: [PanelItem]
+    private let things: [(item: PanelItem, name: PanelRanking.Name)]
+    /// The list, or the tool's tiles.
+    @Published private(set) var shown: [PanelItem] = []
     @Published var query = "" {
         didSet {
             guard query != oldValue else { return }
-            // Typing always searches all of Drawer.
+            // Typing always searches everything.
             tool = nil
-            at = 0
+            update()
         }
     }
     @Published private(set) var tool: DrawerTool?
     @Published var at = 0
-    /// nil: closed without choosing.
-    var onAnswer: (Feature?) -> Void = { _ in }
+    var onAnswer: (Answer) -> Void = { _ in }
 
     /// Return went down in this panel. What's chosen starts when it's let go: held, it would
     /// repeat into the app that gets the keys back.
     private var returnDown = false
+    /// ⌘ was down with it.
+    private var revealing = false
     /// A key was pressed here. Until then, a repeating key is the opening shortcut's, still held.
     private var typing = false
     private var pointer = NSEvent.mouseLocation
 
-    init(entries: [Launcher.Entry], recent: [String]) {
+    init(entries: [Launcher.Entry], apps: [PanelApp] = [], use: PanelUse = PanelUse(), web: WebSearch = .google) {
         self.entries = entries
-        self.recent = recent
+        self.use = use
+        self.web = web
         tools = DrawerTool.allCases.filter { tool in entries.contains { $0.tool == tool } }
+        let recent = use.recent
+        hasRecent = !recent.isEmpty
+        first = Launcher.starting(entries, apps: apps, recent: recent)
+        things = entries.map { (.feature($0), Launcher.name($0)) } + apps.map { (.app($0), .init([$0.name, $0.fileName])) }
+        update()
     }
 
-    var shown: [Launcher.Entry] {
-        if let tool { return entries.filter { $0.tool == tool } }
-        return isSearching ? Launcher.found(entries, query) : Launcher.starting(entries, recent: recent)
+    private func update() {
+        if let tool {
+            shown = entries.filter { $0.tool == tool }.map(PanelItem.feature)
+        } else if isSearching {
+            shown = PanelRanking.rows(query, things, web: web) { use.weight($0.id) }
+        } else {
+            shown = first
+        }
+        at = 0
     }
 
     var isSearching: Bool { !query.allSatisfy(\.isWhitespace) }
@@ -230,7 +232,7 @@ final class LauncherModel: ObservableObject {
     func show(_ tool: DrawerTool?) {
         query = ""
         self.tool = tool.flatMap { tools.contains($0) ? $0 : nil }
-        at = 0
+        update()
     }
 
     /// Tab goes from the list through the tools and back to the list.
@@ -240,12 +242,13 @@ final class LauncherModel: ObservableObject {
         show(stops[(now + (back ? stops.count - 1 : 1)) % stops.count])
     }
 
-    func pick() {
-        let shown = shown
-        if shown.indices.contains(at) { onAnswer(shown[at].feature) }
+    func pick(reveal: Bool = false) {
+        guard shown.indices.contains(at) else { return }
+        let item = shown[at]
+        if reveal, case .app = item { onAnswer(.reveal(item)) } else { onAnswer(.choose(item)) }
     }
 
-    /// The pointer is over a feature. Only when it moved, or a list scrolling under it would undo
+    /// The pointer is over a row. Only when it moved, or a list scrolling under it would undo
     /// the arrow keys.
     func point(at i: Int) {
         let now = NSEvent.mouseLocation
@@ -263,19 +266,19 @@ final class LauncherModel: ObservableObject {
         guard down else {
             guard isReturn, returnDown else { return false }
             returnDown = false
-            pick()
+            pick(reveal: revealing)
             return true
         }
         if repeats, !typing { return true }
         typing = true
         if isReturn {
-            if !repeats { returnDown = true }
+            if !repeats { (returnDown, revealing) = (true, flags.contains(.command)) }
             return true
         }
         switch code {
         case kVK_Escape:
             // Back to how it opened, then closed.
-            if tool != nil || !query.isEmpty { show(nil) } else if !repeats { onAnswer(nil) }
+            if tool != nil || !query.isEmpty { show(nil) } else if !repeats { onAnswer(.none) }
         case kVK_Tab: nextTool(back: flags.contains(.shift))
         case kVK_DownArrow: step(.down)
         case kVK_UpArrow: step(.up)
@@ -292,7 +295,7 @@ final class LauncherModel: ObservableObject {
     }
 }
 
-/// Drawer's panel: a search box, the features (a list, or one tool's as tiles), and the tools.
+/// Drawer's panel: a search box, what it found (a list, or one tool's features as tiles), and the tools.
 struct LauncherView: View {
     @ObservedObject var model: LauncherModel
 
@@ -300,13 +303,13 @@ struct LauncherView: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("What do you want to do?", text: $model.query).textFieldStyle(.plain)
+                TextField("Search apps, sums and Drawer", text: $model.query).textFieldStyle(.plain)
             }
             .font(.system(size: 17))
             .padding(.horizontal, 20)
             .frame(height: 56)
             Divider()
-            features.frame(height: 304)
+            results.frame(height: 304)
             Divider()
             tools.frame(height: 64)
         }
@@ -314,7 +317,7 @@ struct LauncherView: View {
         .tint(Brand.accent)
     }
 
-    private var features: some View {
+    private var results: some View {
         let shown = model.shown
         return ScrollViewReader { scroll in
             ScrollView {
@@ -326,28 +329,22 @@ struct LauncherView: View {
         .id("\(model.tool?.rawValue ?? "")/\(model.query)")
     }
 
-    private func list(_ shown: [Launcher.Entry]) -> some View {
+    private func list(_ shown: [PanelItem]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if !model.isSearching {
-                Text(model.recent.isEmpty ? "Suggested" : "Recent")
+                Text(model.hasRecent ? "Recent" : "Suggested")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .padding(.leading, 12)
                     .frame(height: 24)
             }
-            if shown.isEmpty {
-                Text("Nothing in Drawer has that name")
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 12)
-                    .frame(height: 44)
-            }
-            ForEach(Array(shown.enumerated()), id: \.element.id) { i, entry in
-                choice(i, entry, RoundedRectangle(cornerRadius: 9, style: .continuous)) {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { i, item in
+                choice(i, item, RoundedRectangle(cornerRadius: 9, style: .continuous)) {
                     HStack(spacing: 12) {
-                        icon(entry.icon, size: 16).frame(width: 24)
-                        Text(entry.name).font(.system(size: 14))
+                        icon(item, size: 16).frame(width: 24)
+                        title(item).font(.system(size: 14)).lineLimit(1).truncationMode(.middle)
                         Spacer()
-                        if let keys = entry.keys { Text(keys).font(.system(size: 12)).foregroundStyle(.secondary) }
+                        Text(item.detail).font(.system(size: 12)).foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 12)
                     .frame(height: 41)
@@ -358,15 +355,21 @@ struct LauncherView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func tiles(_ shown: [Launcher.Entry]) -> some View {
+    /// Its name; for an answer, what was typed too.
+    private func title(_ item: PanelItem) -> Text {
+        guard case .answer(let typed, let shown, _) = item else { return Text(item.name) }
+        return Text("\(Text(typed + " =").foregroundStyle(.secondary)) \(Text(shown).fontWeight(.semibold))")
+    }
+
+    private func tiles(_ shown: [PanelItem]) -> some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: Launcher.columns), spacing: 8) {
-            ForEach(Array(shown.enumerated()), id: \.element.id) { i, entry in
+            ForEach(Array(shown.enumerated()), id: \.element.id) { i, item in
                 let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
-                choice(i, entry, shape) {
+                choice(i, item, shape) {
                     VStack(spacing: 6) {
-                        icon(entry.icon, size: 26).frame(height: 40)
-                        Text(entry.short).font(.system(size: 13)).lineLimit(1)
-                        Text(entry.keys ?? " ").font(.system(size: 12)).foregroundStyle(.secondary)
+                        icon(item, size: 26).frame(height: 40)
+                        Text(item.entry?.short ?? "").font(.system(size: 13)).lineLimit(1)
+                        Text(item.entry?.keys ?? " ").font(.system(size: 12)).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 132)
@@ -379,7 +382,7 @@ struct LauncherView: View {
     }
 
     /// A row or a tile: moving onto it marks it, a click starts it.
-    private func choice(_ i: Int, _ entry: Launcher.Entry, _ shape: RoundedRectangle, @ViewBuilder content: () -> some View) -> some View {
+    private func choice(_ i: Int, _ item: PanelItem, _ shape: RoundedRectangle, @ViewBuilder content: () -> some View) -> some View {
         content()
             .background(shape.fill(i == model.at ? Brand.accent.opacity(0.18) : .clear))
             .contentShape(Rectangle())
@@ -387,14 +390,21 @@ struct LauncherView: View {
             .onTapGesture { model.at = i; model.pick() }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
-            .id(entry.id)
+            .id(item.id)
     }
 
     @ViewBuilder
-    private func icon(_ icon: Launcher.Icon, size: CGFloat) -> some View {
-        switch icon {
-        case .symbol(let name): Image(systemName: name).font(.system(size: size))
-        case .tile(let tile): Image(nsImage: TileIcon.image(tile)).renderingMode(.template).resizable().scaledToFit().frame(width: size * 1.25, height: size * 1.25)
+    private func icon(_ item: PanelItem, size: CGFloat) -> some View {
+        switch item {
+        case .feature(let entry):
+            switch entry.icon {
+            case .symbol(let name): Image(systemName: name).font(.system(size: size))
+            case .tile(let tile): Image(nsImage: TileIcon.image(tile)).renderingMode(.template).resizable().scaledToFit().frame(width: size * 1.25, height: size * 1.25)
+            }
+        case .app(let app): AppIcon(path: app.path)
+        case .answer: Image(systemName: "equal.circle").font(.system(size: size))
+        case .search: Image(systemName: "magnifyingglass").font(.system(size: size))
+        case .open: Image(systemName: "globe").font(.system(size: size))
         }
     }
 
@@ -418,12 +428,31 @@ struct LauncherView: View {
     }
 }
 
-/// Opens Drawer's panel and starts what's chosen in it.
+/// An app's icon, which appears a moment after the row the first time.
+private struct AppIcon: View {
+    let path: String
+    @State private var icon: NSImage?
+
+    init(path: String) {
+        self.path = path
+        _icon = State(initialValue: AppList.cachedIcon(path))
+    }
+
+    var body: some View {
+        ZStack { if let icon { Image(nsImage: icon).resizable() } }
+            .frame(width: 24, height: 24)
+            .task(id: path) { icon = await AppList.icon(path) }
+    }
+}
+
+/// Opens Drawer's panel and does what's chosen in it.
 @MainActor
 final class LauncherController {
     /// What can be started now.
     var entries: () -> [Launcher.Entry] = { [] }
     var start: (Feature) -> Void = { _ in }
+    /// Nothing but Drawer's own features without it (the harness).
+    var apps: AppList?
     /// A recording that's running mustn't show the panel.
     var isRecording: () -> Bool = { false }
     private var panel: FloatingPanel?
@@ -432,8 +461,10 @@ final class LauncherController {
     private var lastApp: NSRunningApplication?
     private var observer: NSObjectProtocol?
     private let prefs = Preferences.shared
+    let use: PanelUse
 
-    init() {
+    init(use: PanelUse = PanelUse()) {
+        self.use = use
         observer = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
             MainActor.assumeIsolated {
@@ -449,15 +480,20 @@ final class LauncherController {
 
     func open() {
         guard panel == nil else { return }
-        let model = LauncherModel(entries: entries(), recent: prefs.recentFeatures)
+        let model = LauncherModel(entries: entries(), apps: apps?.now() ?? [], use: use, web: prefs.webSearch)
         model.onAnswer = { [weak self] in self?.answer($0) }
         show(model)
+        apps?.refresh() // for the next time: an app may have been installed
     }
 
     /// For the harness: choosing only prints.
     func showForTesting(_ model: LauncherModel) {
         model.onAnswer = { [weak self] in
-            print("CHOSE \($0?.key ?? "nothing")")
+            switch $0 {
+            case .choose(let item): print("CHOSE \(item.id) \(item.name)")
+            case .reveal(let item): print("REVEAL \(item.id)")
+            case .none: print("CHOSE nothing")
+            }
             self?.close(refocus: false)
         }
         show(model)
@@ -469,10 +505,46 @@ final class LauncherController {
         }
     }
 
-    private func answer(_ feature: Feature?) {
-        close(refocus: feature?.isOverApp ?? true)
-        guard let feature else { return }
-        prefs.recentFeatures = Launcher.remembering(feature, in: prefs.recentFeatures)
+    private func answer(_ answer: LauncherModel.Answer) {
+        switch answer {
+        case .none: close(refocus: true)
+        case .reveal(let item):
+            close(refocus: false)
+            if case .app(let app) = item { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)]) }
+        case .choose(let item):
+            switch item {
+            case .feature(let entry): choose(entry.feature)
+            case .app(let app):
+                close(refocus: false)
+                use.note(item.id)
+                Self.open(app)
+            case .answer(_, _, let copied):
+                close(refocus: true)
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(copied, forType: .string)
+                Toast.show("Copied \(copied)")
+            case .search(let text, let engine):
+                close(refocus: false)
+                NSWorkspace.shared.open(engine.url(for: text))
+            case .open(let url, _):
+                close(refocus: false)
+                NSWorkspace.shared.open(url)
+            }
+        }
+    }
+
+    private static func open(_ app: PanelApp) {
+        let how = NSWorkspace.OpenConfiguration()
+        how.activates = true
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path), configuration: how) { _, error in
+            guard let problem = error?.localizedDescription else { return }
+            Task { @MainActor in Toast.show("Couldn't open \(app.name)", detail: problem, symbol: "exclamationmark.triangle.fill", duration: 4) }
+        }
+    }
+
+    private func choose(_ feature: Feature) {
+        close(refocus: feature.isOverApp)
+        if feature.isRemembered { use.note(feature.key) }
         guard feature.isOverApp else { return start(feature) }
         // The app behind has the keys again by then.
         Task {

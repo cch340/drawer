@@ -10,6 +10,8 @@ final class SettingsWindowController: NSWindowController {
 
     /// For the Clipmark tab's Clear History (nil when the history couldn't be opened).
     static var clipmark: ClipmarkController?
+    /// What Drawer's panel remembers, for Forget.
+    static var panelUse: PanelUse?
     /// For the Typemark tab: its status, and Edit Snippets.
     static var typemark: TypemarkController?
 
@@ -145,6 +147,42 @@ private struct UpdatesSection: View {
     }
 }
 
+/// What Drawer's panel does with what's typed, and remembers.
+private struct PanelSection: View {
+    @ObservedObject private var prefs = Preferences.shared
+    @State private var remembers = SettingsWindowController.panelUse?.entries.isEmpty == false
+
+    var body: some View {
+        Section {
+            Picker("Search the web with", selection: $prefs.webSearch) {
+                ForEach(WebSearch.allCases) { Text($0.title).tag($0) }
+            }
+            LabeledContent {
+                Button("Forget") {
+                    SettingsWindowController.panelUse?.forget()
+                    remembers = false
+                }
+                .disabled(!remembers)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Forget what I've used")
+                    Text("What you open most from the panel comes first in it. That's kept on this Mac only, and never what you typed.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("Drawer's panel")
+        } footer: {
+            Text("\(prefs.shortcuts[.openDrawer].map { "Press \($0.display)" } ?? "Choose Open Drawer in the menu") to open apps, work out sums, search the web, and start everything Drawer does. Nothing you type there is sent anywhere until you choose the web.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            remembers = SettingsWindowController.panelUse?.entries.isEmpty == false
+        }
+    }
+}
+
 private struct GeneralSettings: View {
     @ObservedObject private var prefs = Preferences.shared
 
@@ -181,11 +219,11 @@ private struct GeneralSettings: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
+            PanelSection()
             TransferSection()
         }
         .formStyle(.grouped)
-        .frame(width: formWidth)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: formWidth, height: 680) // taller than some screens, so it scrolls
     }
 }
 

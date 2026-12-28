@@ -49,12 +49,23 @@ A new install starts with a window that sets Drawer up: set up as new, sync with
 
 Below them, always: Settings…, Check for Updates… (only in a release), About Drawer, Quit Drawer. **Update to 1.3.0…** is at the top while a version is waiting (see [Updates](updates.md)). `--debug-menu` prints the menu.
 
-## The panel (`Launcher.swift`)
+## The panel (`Panel/`)
 
-⌃⇧D, **Open Drawer** in the menu, or opening Drawer again (Finder, Spotlight) shows a panel with everything Drawer can do. A port of the Windows app's `drawer/src/launcher.rs`, plus Tilemark's layouts.
+⌃⇧D, **Open Drawer** in the menu, or opening Drawer again (Finder, Spotlight) shows a panel that opens apps, works out sums, searches the web and starts everything Drawer can do. Its features and tiles are a port of the Windows app's `drawer/src/launcher.rs`, plus Tilemark's layouts; the rest is on the Mac only so far. What's still to come (files, snippets, clips, a guide for ⌘Space) is in the [design](../superpowers/specs/2026-12-28-panel-search-design.md).
 
-- `Launcher` is pure: `entries` (the features of the tools that are on, then one for Settings, which its pages' words find too), `starting` (the list before anything is typed: Stop and Pause while recording, the last six used, then suggestions), `found` (the search's ranking), `remembering` and `step` (the arrows).
-- `LauncherModel` has the state and the keys; `LauncherView` draws it; `LauncherController` opens it and starts what's chosen, through `AppDelegate.features()` and `start(_:)`. The last six are `Preferences.recentFeatures`, which isn't exported.
+| Row | When | Return |
+|---|---|---|
+| A sum or a conversion | What's typed reads as one | Copies the number |
+| Apps and features, at most 8 | From the first letter | Opens or starts it. ⌘↩ shows an app in Finder |
+| Search the web for "…", or Open … for an address | Always, last | Opens the browser |
+
+- `Launcher` is pure: `entries` (the features of the tools that are on, then one for Settings, which its pages' words find too), `starting` (the list before anything is typed: Stop and Pause while recording, the last six used, then suggestions) and `step` (the arrows).
+- `PanelRanking` is pure too: how well a name matches, the order, and `rows`, the whole list for what's typed. Among equally good matches, what's used more comes first; those never used take turns, a feature then an app.
+- `Sum` and `Conversion` say nothing rather than something wrong: about a date, a phone number, or text they don't understand to the end. `NSExpression` isn't used, because it ends the app on text it can't read.
+- `shared/panel-cases.json` has the sums, conversions, addresses and matches that both apps must get right. A rule that changes gets a case first.
+- `AppList` reads the usual folders, hidden files included (Safari is one), at launch and each time the panel opens. Not Spotlight's index: that has every helper inside another app, and no Safari.
+- `PanelUse` keeps what was chosen, how much and when, in `~/Library/Application Support/Drawer/panel.json`: never what was typed. It isn't exported or synced, and Settings › General › Forget empties it.
+- `LauncherModel` has the state and the keys; `LauncherView` draws it; `LauncherController` opens it and does what's chosen, features through `AppDelegate.features()` and `start(_:)`.
 - Type to search. ↑ ↓ and ↩, or a click, choose. Tab and ⇧Tab go through the tools, whose features are tiles. Esc goes back, then closes; so does the shortcut, or a click anywhere else.
 
 Things to know before changing it:
@@ -112,8 +123,8 @@ Callers: `EditorWindowController.present()`, `SettingsWindowController.show(_:)`
 
 ## Checking changes
 
-- `--debug-launcher-checks`: what the panel offers, the search, the arrows and the keys.
-- `--debug-launcher [--query rec] [--tool cropmark] [--recording running|paused]`: the panel with every tool on. Choosing only prints `CHOSE …`. It takes the keyboard while it's open.
+- `--debug-launcher-checks [--cases panel-cases.json]`: what the panel offers and finds, the shared cases, the arrows and the keys.
+- `--debug-launcher [--query rec] [--tool cropmark] [--recording running|paused] [--used] [--real]`: the panel with every tool on, over a few apps every Mac has (`--used`: some were used before; `--real`: this Mac's apps). Choosing only prints `CHOSE …`. It takes the keyboard while it's open.
 - `--debug-menu`: the menu as text.
 - `--debug-welcome-checks`: who gets the welcome window, its steps, the permissions it asks for.
 - `--debug-welcome welcome|import|tools|permissions|ready [--missing-permissions]`: a step of it, over samples. `welcome --sync waiting|found|on|syncing` shows what follows "Sync with my other devices". It saves no step.
@@ -123,6 +134,7 @@ To try by hand, with the real app:
 - [ ] ⌃⇧D over TextEdit: Clipboard History then pastes into TextEdit, Text Actions reads its selection, a Tilemark layout moves its window. Esc gives TextEdit the keys back.
 - [ ] A capture or a recording started from the panel doesn't show it.
 - [ ] Return held down in the panel types nothing into the app behind.
+- [ ] `saf` and Return, typed fast right after ⌃⇧D, opens Safari. ⌘↩ shows it in Finder. A sum's Return copies it, and the app behind has the keys again.
 - [ ] Opening Drawer from Finder while it runs shows the panel, and what's chosen works on the app used before. With Settings open it brings Settings forward instead.
 - [ ] In a macOS account that never had Drawer, the welcome window opens. Copying something and typing `;date` do nothing until it's done or closed, then both work. Turn On… for Screen Recording comes back to that page after Quit & Reopen, with Allowed. After Done, Open at login is as chosen, and the second start doesn't ask about updates (in a release).
 - [ ] Updating from an earlier version doesn't show the welcome window, and Typemark and Tilemark stay as they were.

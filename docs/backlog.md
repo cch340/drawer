@@ -2,6 +2,10 @@
 
 Tools and features to consider for Drawer. Nothing here is started or promised; the order is a suggestion.
 
+## Drawer's panel finds everything (Mac first)
+
+Open apps, find files, work out sums and search the web from ⌃⇧D, enough to replace Spotlight ([design](superpowers/specs/2026-12-28-panel-search-design.md)). Apps, sums and the web are built on the Mac; files, snippets and clips, and the ⌘Space guide come next.
+
 ## Window management (Mac only)
 
 Tilemark ([modules/tilemark.md](modules/tilemark.md)) does the layouts. Left out of its first version:
