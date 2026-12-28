@@ -1,7 +1,7 @@
 #!/bin/bash
 # Which apps a tag releases, for release.yml: prints tag=, mac= and windows=. Run from the repo's root.
 # Usage: release-parts.sh <git ref>
-# - v1.2.0: both. Windows alone while the Mac's version is still an older one.
+# - v1.2.0: both. One alone while the other's version is still an older one.
 # - v1.2.0-mac: the Mac's files, added to the release v1.2.0 that's out already.
 # - Anything else (a dry run): both, with no versions checked.
 set -euo pipefail
@@ -24,9 +24,14 @@ if [[ "$NAME" == *-mac ]]; then
   newest="$(curl -sfLo /dev/null -w '%{url_effective}' "$LATEST")"
   [[ "${newest##*/}" == "$TAG" ]] || stop "The newest release is ${newest##*/}, not $TAG: Macs wouldn't be offered this. Give the Mac that version."
 else
-  [[ "$WINDOWS" == "$TAG" ]] || stop "Cargo.toml says $WINDOWS, tag is $TAG"
-  if [[ "$MAC" != "$TAG" ]]; then
-    [[ "$(printf '%s\n' "$MAC" "$TAG" | sort -V | tail -1)" == "$TAG" ]] || stop "Info.plist says $MAC, newer than the tag, $TAG"
+  for one in "Info.plist $MAC" "Cargo.toml $WINDOWS"; do
+    [[ "$(printf '%s\n' "${one#* }" "$TAG" | sort -V | tail -1)" == "$TAG" ]] || stop "${one% *} says ${one#* }, newer than the tag, $TAG"
+  done
+  [[ "$MAC" == "$TAG" || "$WINDOWS" == "$TAG" ]] || stop "The tag is $TAG, but Info.plist says $MAC and Cargo.toml $WINDOWS"
+  if [[ "$WINDOWS" != "$TAG" ]]; then
+    windows=false
+    echo "::warning::The Mac alone: Windows' Cargo.toml still says $WINDOWS. Windows' next release needs a version above $TAG." >&2
+  elif [[ "$MAC" != "$TAG" ]]; then
     mac=false
     echo "::warning::Windows alone: the Mac's Info.plist still says $MAC. To add the Mac later, tag $TAG-mac." >&2
   fi
