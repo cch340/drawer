@@ -104,6 +104,7 @@ A tool that's off gets no hot keys, and neither do Text actions while they're of
 Drawer is menu-bar only, except while an editor, the Settings window, the Snippets window or the welcome window is open:
 
 - `DockPresence.track(window)` switches to `.regular`, which gives a Dock icon, a place in ⌘Tab and the visible menu bar. It watches that window's `willCloseNotification`.
+- `NSApp.comeForward()` then puts Drawer in front. It's `activate(ignoringOtherApps: true)`: the plain `activate()` only asks, and macOS refuses unless the person clicked on Drawer. Return in Drawer's panel isn't a click, so Settings opened behind the app in front (the system log said "Denying the request"). `scripts/check-front.sh` checks this in a real app bundle; started from a terminal, macOS lets either one through.
 - When the last tracked window closes, it waits 150 ms (so the window finishes closing), then switches back to `.accessory`.
 - Pins, toasts, overlays and Clipmark's popup are deliberately not tracked.
 

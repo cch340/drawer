@@ -92,7 +92,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     func present() {
         if let window { DockPresence.track(window) } // in the Dock and ⌘Tab while open
-        NSApp.activate()
+        NSApp.comeForward()
         window?.makeKeyAndOrderFront(nil)
         window?.layoutIfNeeded()
         refit()

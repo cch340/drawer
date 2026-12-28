@@ -38,7 +38,7 @@ final class RecordingEditorController: NSWindowController, NSWindowDelegate {
     func present(quietly: Bool = false) {
         if quietly { window?.orderFrontRegardless(); return }
         if let window { DockPresence.track(window) } // in the Dock and ⌘Tab while open
-        NSApp.activate()
+        NSApp.comeForward()
         window?.makeKeyAndOrderFront(nil)
     }
 

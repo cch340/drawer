@@ -169,7 +169,7 @@ final class ScreenmarkController {
     }
 
     private func ask(_ title: String, _ prompt: String, _ types: [UTType]) -> URL? {
-        NSApp.activate()
+        NSApp.comeForward()
         let open = NSOpenPanel()
         open.title = title
         open.message = title

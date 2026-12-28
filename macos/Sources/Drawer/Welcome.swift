@@ -237,7 +237,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
     func show() {
         guard let window else { return }
         DockPresence.track(window) // in the Dock and ⌘Tab while open
-        NSApp.activate()
+        NSApp.comeForward()
         window.makeKeyAndOrderFront(nil)
     }
 

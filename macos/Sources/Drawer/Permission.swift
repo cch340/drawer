@@ -73,7 +73,7 @@ enum Permission: CaseIterable {
         asking = true
         defer { asking = false }
         let previous = NSWorkspace.shared.frontmostApplication
-        NSApp.activate()
+        NSApp.comeForward()
         let alert = NSAlert()
         alert.messageText = "Accessibility permission needed"
         alert.informativeText = """

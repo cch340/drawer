@@ -108,6 +108,7 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
+| 2026-12-28 | Mac | Fixed: Settings, Edit Snippets and other windows often opened behind the app in front when chosen with Return in Drawer's panel, so it looked as if nothing had happened | Windows brings its windows forward in its own way, and nobody has seen it there |
 | 2026-12-28 | Mac | Screenmark: Compress a Video makes a smaller copy of any MP4 or MOV: best quality, balanced, smaller, or at most 10 to 100 MB. For a limit, the picture is made smaller when fewer bits alone don't do it | Windows had it first. There, a limit that very detailed videos can't meet by fewer bits still says to try a bigger one |
 | 2026-12-28 | Mac | Screenmark's editor: videos filmed upright aren't squashed sideways, and iPhone HDR videos aren't dark | Windows had it first |
 | 2026-12-28 | Mac | Screenmark's editor: where the recording stands still, the drawn pointer and the zooms move smoothly in the preview and the saved video, and a GIF keeps its timing. They went by the recording's own frames, about four a second there | Windows: not needed (it draws every frame at the frame rate) |

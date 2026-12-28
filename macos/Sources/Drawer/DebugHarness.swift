@@ -37,6 +37,8 @@ import ImageIO
 ///   Drawer --debug-actions [--text "…"] [--from-clipboard|--read-only] [--query json] [--quit-after 6]   (the text actions panel; choosing only prints it)
 ///   Drawer --debug-launcher-checks         (Drawer's panel: what it offers, the search, its keys)
 ///   Drawer --debug-launcher [--query rec] [--tool cropmark] [--recording running|paused] [--quit-after 6]   (the panel, every tool on; choosing only prints it)
+///   Drawer --debug-front-check             (only through scripts/check-front.sh. Return on Settings in Drawer's panel, three times: Settings must open in front of the app you're in, with
+///                                           the keyboard. Takes the keyboard for 5 s; don't click meanwhile, a click lets any app come forward)
 ///   Drawer --debug-split-checks            (Split Rows: finding rows, row text, the real OCR on a drawn table)
 ///   Drawer --debug-split-rows [image.png] [--out folder]   (the rows and text Split Rows finds; no UI)
 ///   Drawer --debug-split [image.png] [--into] [--quit-after 6]   (the editor in Split Rows, over a sample Clipmark)
@@ -176,6 +178,18 @@ enum DebugHarness {
                 scheduleQuit()
                 app.run()
             }
+            return true
+        }
+        if flag == "--debug-front-check" {
+            guard Bundle.main.bundleIdentifier != nil else {
+                print("Run scripts/check-front.sh: started from a terminal, this passes whatever the code does.")
+                exit(1)
+            }
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            app.mainMenu = MainMenu.make()
+            Task { exit(await openInFront() ? 0 : 1) }
+            app.run()
             return true
         }
         if flag == "--debug-launcher-checks" { exit(LauncherChecks.run() ? 0 : 1) }
@@ -602,6 +616,33 @@ enum DebugHarness {
     private static func goal(_ name: String?) -> VideoCompressor.Goal {
         if let limit = name.flatMap({ Int($0) }) { return .limit(limit * VideoCompressor.megabyte) }
         return ["best": .best, "small": .small][name ?? ""] ?? .balanced
+    }
+
+    /// Whether what Return opens in Drawer's panel gets in front of the app behind it. The keys go to this process only.
+    private static func openInFront() async -> Bool {
+        let launcher = LauncherController()
+        launcher.entries = { Launcher.entries(tools: [], textActions: false, shortcuts: [:], recording: nil).filter { $0.feature == .settings } }
+        launcher.start = { _ in SettingsWindowController.shared.show(.general) }
+        var good = 0
+        for turn in 1...3 {
+            launcher.open()
+            try? await Task.sleep(for: .milliseconds(400))
+            guard let panel = NSApp.windows.first(where: { $0 is ClipmarkPanel && $0.isVisible }) else { print("the panel didn't open"); return false }
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                if let key = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                                              context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: UInt16(kVK_Return)) { NSApp.postEvent(key, atStart: false) }
+            }
+            try? await Task.sleep(for: .milliseconds(700))
+            let window = SettingsWindowController.shared.window
+            let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+            let keys = window?.isKeyWindow == true && NSApp.isActive
+            print("\(turn): Settings \(window?.isVisible == true ? "opened" : "didn't open"), \(front ? "in front" : "BEHIND the app in front"), \(keys ? "with" : "WITHOUT") the keyboard")
+            if front, keys { good += 1 }
+            window?.close()
+            try? await Task.sleep(for: .milliseconds(500)) // out of the Dock again
+        }
+        print("RESULT: \(good == 3 ? "in front every time" : "in front \(good) of 3 times")")
+        return good == 3
     }
 
     private static func scheduleQuit() {

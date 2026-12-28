@@ -40,7 +40,7 @@ final class PinWindowController: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     func present() {
-        NSApp.activate()
+        NSApp.comeForward()
         window?.makeKeyAndOrderFront(nil)
     }
 

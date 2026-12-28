@@ -100,7 +100,7 @@ final class ScreenmarkSettings: ObservableObject {
     /// macOS asks only once: after that it's System Settings.
     private static func explain(_ kind: AVMediaType) {
         let name = kind == .audio ? "Microphone" : "Camera"
-        NSApp.activate()
+        NSApp.comeForward()
         let alert = NSAlert()
         alert.messageText = "\(name) permission needed"
         alert.informativeText = "Turn on Drawer in System Settings → Privacy & Security → \(name), then try again."
