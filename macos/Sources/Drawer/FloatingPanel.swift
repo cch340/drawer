@@ -60,6 +60,16 @@ final class FloatingPanel {
         }
     }
 
+    /// Makes it wider or narrower around its middle, staying on the screen.
+    func setWidth(_ width: CGFloat) {
+        guard let window else { return }
+        var frame = window.frame
+        frame.origin.x -= (width - frame.width) / 2
+        frame.size.width = width
+        if let visible = window.screen?.visibleFrame { frame.origin.x = max(visible.minX, min(frame.minX, visible.maxX - width)) }
+        window.setFrame(frame, display: true)
+    }
+
     private func focusFirstField() {
         func field(in view: NSView) -> NSTextField? {
             if let f = view as? NSTextField, f.isEditable { return f }

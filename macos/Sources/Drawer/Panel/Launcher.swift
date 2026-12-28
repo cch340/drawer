@@ -167,10 +167,22 @@ final class LauncherModel: ObservableObject {
     enum Answer: Equatable {
         /// Return: open it, start it or copy it.
         case choose(PanelItem)
-        /// ⌘Return: show an app in Finder.
+        /// ⌘Return: show an app or a file in Finder.
         case reveal(PanelItem)
         /// Closed without choosing.
         case none
+    }
+
+    /// What the model finds files with.
+    struct Files {
+        /// Those opened before, newest first.
+        var opened: [PanelFile] = []
+        /// macOS hasn't asked about Desktop, Documents and Downloads.
+        var canAllow = false
+        /// Looks in the index.
+        var find: (String) async -> [PanelFile]
+        /// How long typing has to pause first.
+        var pause = Duration.milliseconds(150)
     }
 
     let entries: [Launcher.Entry]
@@ -192,7 +204,19 @@ final class LauncherModel: ObservableObject {
         }
     }
     @Published private(set) var tool: DrawerTool?
-    @Published var at = 0
+    @Published private(set) var at = 0
+    /// Files are previewed beside the list.
+    @Published private(set) var isPreviewing = false
+    var onPreview: (Bool) -> Void = { _ in }
+    /// nil: files aren't found.
+    private let files: Files?
+    private var opened: [(file: PanelFile, name: PanelRanking.Name)] = []
+    /// Looking for files in the index.
+    private(set) var search: Task<Void, Never>?
+    /// The person moved to the row that's marked, which then stays marked when files come in.
+    private var moved = false
+    /// They did it with the arrows, and typed nothing since: Space previews then.
+    private var arrowed = false
     var onAnswer: (Answer) -> Void = { _ in }
 
     /// Return went down in this panel. What's chosen starts when it's let go: held, it would
@@ -204,27 +228,72 @@ final class LauncherModel: ObservableObject {
     private var typing = false
     private var pointer = NSEvent.mouseLocation
 
-    init(entries: [Launcher.Entry], apps: [PanelApp] = [], use: PanelUse = PanelUse(), web: WebSearch = .google) {
+    init(entries: [Launcher.Entry], apps: [PanelApp] = [], files: Files? = nil, use: PanelUse = PanelUse(), web: WebSearch = .google) {
         self.entries = entries
         self.use = use
         self.web = web
         tools = DrawerTool.allCases.filter { tool in entries.contains { $0.tool == tool } }
+        self.files = files
         let recent = use.recent
-        hasRecent = !recent.isEmpty
         first = Launcher.starting(entries, apps: apps, recent: recent)
+        hasRecent = first.contains { recent.contains($0.id) }
         things = entries.map { (.feature($0), Launcher.name($0)) } + apps.map { (.app($0), .init([$0.name, $0.fileName])) }
         update()
     }
 
+    /// The files opened before, newest first. What's listed now stays as it is.
+    func setOpened(_ files: [PanelFile]) {
+        opened = files.map { ($0, .init([$0.name])) }
+    }
+
     private func update() {
+        search?.cancel()
+        search = nil
+        defer { if previewed == nil { setPreviewing(false) } }
+        (moved, arrowed) = (false, false)
         if let tool {
             shown = entries.filter { $0.tool == tool }.map(PanelItem.feature)
         } else if isSearching {
-            shown = PanelRanking.rows(query, things, web: web) { use.weight($0.id) }
+            shown = PanelRanking.rows(query, things, files: opened, canAllow: files?.canAllow ?? false, web: web) { use.weight($0.id) }
+            findFiles()
         } else {
             shown = first
         }
         at = 0
+    }
+
+    private func findFiles() {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let files, FileSearch.isEnough(text) else { return }
+        if case .answer = shown.first { return }
+        search = Task { [weak self] in
+            try? await Task.sleep(for: files.pause)
+            guard !Task.isCancelled else { return }
+            let found = await files.find(text)
+            guard !Task.isCancelled else { return }
+            self?.add(found)
+        }
+    }
+
+    private func add(_ found: [PanelFile]) {
+        // Return is down: what it's on mustn't change under it.
+        guard !returnDown else { return }
+        let marked = marked?.id
+        shown = PanelRanking.adding(found, to: shown)
+        if moved, let i = shown.firstIndex(where: { $0.id == marked }) { at = i }
+    }
+
+    var marked: PanelItem? { shown.indices.contains(at) ? shown[at] : nil }
+
+    /// The file the preview shows.
+    var previewed: PanelFile? {
+        if case .file(let file) = marked { file } else { nil }
+    }
+
+    func setPreviewing(_ on: Bool) {
+        guard on != isPreviewing else { return }
+        isPreviewing = on
+        onPreview(on)
     }
 
     var isSearching: Bool { !query.allSatisfy(\.isWhitespace) }
@@ -243,16 +312,22 @@ final class LauncherModel: ObservableObject {
     }
 
     func pick(reveal: Bool = false) {
-        guard shown.indices.contains(at) else { return }
-        let item = shown[at]
-        if reveal, case .app = item { onAnswer(.reveal(item)) } else { onAnswer(.choose(item)) }
+        guard let item = marked else { return }
+        search?.cancel()
+        onAnswer(reveal && item.path != nil ? .reveal(item) : .choose(item))
+    }
+
+    /// A click on a row.
+    func pick(at i: Int) {
+        at = i
+        pick()
     }
 
     /// The pointer is over a row. Only when it moved, or a list scrolling under it would undo
     /// the arrow keys.
     func point(at i: Int) {
         let now = NSEvent.mouseLocation
-        if now != pointer { at = i }
+        if now != pointer { (at, moved) = (i, true) }
         pointer = now
     }
 
@@ -277,11 +352,13 @@ final class LauncherModel: ObservableObject {
         }
         switch code {
         case kVK_Escape:
-            // Back to how it opened, then closed.
-            if tool != nil || !query.isEmpty { show(nil) } else if !repeats { onAnswer(.none) }
+            // The preview goes, then back to how it opened, then closed.
+            if isPreviewing { setPreviewing(false) } else if tool != nil || !query.isEmpty { show(nil) } else if !repeats { onAnswer(.none) }
         case kVK_Tab: nextTool(back: flags.contains(.shift))
         case kVK_DownArrow: step(.down)
         case kVK_UpArrow: step(.up)
+        case kVK_Space where previewed != nil && (arrowed || isPreviewing), KeyboardLayout.keyCode(forCommand: "y") where flags.contains(.command) && previewed != nil:
+            if !repeats { setPreviewing(!isPreviewing) }
         // In the list they belong to the search box.
         case kVK_LeftArrow where tool != nil: step(.left)
         case kVK_RightArrow where tool != nil: step(.right)
@@ -292,6 +369,7 @@ final class LauncherModel: ObservableObject {
 
     private func step(_ arrow: Launcher.Arrow) {
         at = Launcher.step(at, of: shown.count, columns: tool == nil ? 1 : Launcher.columns, arrow)
+        (moved, arrowed) = (true, true)
     }
 }
 
@@ -299,11 +377,32 @@ final class LauncherModel: ObservableObject {
 struct LauncherView: View {
     @ObservedObject var model: LauncherModel
 
+    static let width: CGFloat = 640, previewWidth: CGFloat = 420
+
     var body: some View {
+        HStack(spacing: 0) {
+            main
+            if model.isPreviewing {
+                Divider()
+                ZStack {
+                    if let file = model.previewed {
+                        FilePreview(file: file)
+                    } else {
+                        Text("No preview").foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: Self.previewWidth)
+                .frame(maxHeight: .infinity)
+            }
+        }
+        .tint(Brand.accent)
+    }
+
+    private var main: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search apps, sums and Drawer", text: $model.query).textFieldStyle(.plain)
+                TextField("Search apps, files, sums and Drawer", text: $model.query).textFieldStyle(.plain)
             }
             .font(.system(size: 17))
             .padding(.horizontal, 20)
@@ -313,8 +412,7 @@ struct LauncherView: View {
             Divider()
             tools.frame(height: 64)
         }
-        .frame(width: 640)
-        .tint(Brand.accent)
+        .frame(width: Self.width)
     }
 
     private var results: some View {
@@ -342,9 +440,9 @@ struct LauncherView: View {
                 choice(i, item, RoundedRectangle(cornerRadius: 9, style: .continuous)) {
                     HStack(spacing: 12) {
                         icon(item, size: 16).frame(width: 24)
-                        title(item).font(.system(size: 14)).lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        Text(item.detail).font(.system(size: 12)).foregroundStyle(.secondary)
+                        title(item).font(.system(size: 14)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+                        Spacer(minLength: 0)
+                        Text(item.detail).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head).frame(minWidth: 60, alignment: .trailing)
                     }
                     .padding(.horizontal, 12)
                     .frame(height: 41)
@@ -387,7 +485,7 @@ struct LauncherView: View {
             .background(shape.fill(i == model.at ? Brand.accent.opacity(0.18) : .clear))
             .contentShape(Rectangle())
             .onContinuousHover { if case .active = $0 { model.point(at: i) } }
-            .onTapGesture { model.at = i; model.pick() }
+            .onTapGesture { model.pick(at: i) }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .id(item.id)
@@ -401,10 +499,12 @@ struct LauncherView: View {
             case .symbol(let name): Image(systemName: name).font(.system(size: size))
             case .tile(let tile): Image(nsImage: TileIcon.image(tile)).renderingMode(.template).resizable().scaledToFit().frame(width: size * 1.25, height: size * 1.25)
             }
-        case .app(let app): AppIcon(path: app.path)
+        case .app(let app): FileIcon(path: app.path)
+        case .file(let file): FileIcon(path: file.path)
         case .answer: Image(systemName: "equal.circle").font(.system(size: size))
         case .search: Image(systemName: "magnifyingglass").font(.system(size: size))
         case .open: Image(systemName: "globe").font(.system(size: size))
+        case .allowFiles: Image(systemName: "folder.badge.questionmark").font(.system(size: size))
         }
     }
 
@@ -428,8 +528,8 @@ struct LauncherView: View {
     }
 }
 
-/// An app's icon, which appears a moment after the row the first time.
-private struct AppIcon: View {
+/// An app's or a file's icon, which appears a moment after the row the first time.
+private struct FileIcon: View {
     let path: String
     @State private var icon: NSImage?
 
@@ -453,6 +553,8 @@ final class LauncherController {
     var start: (Feature) -> Void = { _ in }
     /// Nothing but Drawer's own features without it (the harness).
     var apps: AppList?
+    /// Finds no files without it (the harness).
+    var files: FileList?
     /// A recording that's running mustn't show the panel.
     var isRecording: () -> Bool = { false }
     private var panel: FloatingPanel?
@@ -480,9 +582,20 @@ final class LauncherController {
 
     func open() {
         guard panel == nil else { return }
-        let model = LauncherModel(entries: entries(), apps: apps?.now() ?? [], use: use, web: prefs.webSearch)
+        let files = prefs.panelFiles ? files : nil
+        let finder = files.map { _ in
+            LauncherModel.Files(canAllow: !FileAccess.asked) { [use] typed in
+                let used = use.weights
+                return await Task.detached(priority: .userInitiated) { FileSearch.find(typed, used: used) }.value
+            }
+        }
+        let model = LauncherModel(entries: entries(), apps: apps?.now() ?? [], files: finder, use: use, web: prefs.webSearch)
         model.onAnswer = { [weak self] in self?.answer($0) }
         show(model)
+        if let files {
+            model.setOpened(files.recent)
+            files.refresh { [weak model] in model?.setOpened($0) }
+        }
         apps?.refresh() // for the next time: an app may have been installed
     }
 
@@ -500,6 +613,9 @@ final class LauncherController {
     }
 
     private func show(_ model: LauncherModel) {
+        model.onPreview = { [weak self] on in
+            self?.panel?.setWidth(LauncherView.width + (on ? LauncherView.previewWidth + 1 : 0))
+        }
         panel = FloatingPanel(LauncherView(model: model), sharing: isRecording() ? .none : .readOnly, events: [.keyDown, .keyUp], keys: { model.key($0) }) { [weak self] in
             self?.close(refocus: false)
         }
@@ -510,7 +626,7 @@ final class LauncherController {
         case .none: close(refocus: true)
         case .reveal(let item):
             close(refocus: false)
-            if case .app(let app) = item { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)]) }
+            if let path = item.path { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
         case .choose(let item):
             switch item {
             case .feature(let entry): choose(entry.feature)
@@ -518,6 +634,20 @@ final class LauncherController {
                 close(refocus: false)
                 use.note(item.id)
                 Self.open(app)
+            case .file(let file):
+                close(refocus: false)
+                use.note(item.id)
+                Self.open(file)
+            case .allowFiles:
+                close(refocus: true)
+                Task {
+                    let refused = await FileAccess.ask().map(\.name)
+                    if refused.isEmpty {
+                        Toast.show("Drawer can find your files now")
+                    } else {
+                        Toast.show("Drawer can't look in \(refused.formatted())", detail: "Change it in Settings › General.", symbol: "info.circle.fill", duration: 4)
+                    }
+                }
             case .answer(_, _, let copied):
                 close(refocus: true)
                 NSPasteboard.general.clearContents()
@@ -539,6 +669,15 @@ final class LauncherController {
         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path), configuration: how) { _, error in
             guard let problem = error?.localizedDescription else { return }
             Task { @MainActor in Toast.show("Couldn't open \(app.name)", detail: problem, symbol: "exclamationmark.triangle.fill", duration: 4) }
+        }
+    }
+
+    private static func open(_ file: PanelFile) {
+        let how = NSWorkspace.OpenConfiguration()
+        how.activates = true
+        NSWorkspace.shared.open(URL(fileURLWithPath: file.path), configuration: how) { _, error in
+            guard let problem = error?.localizedDescription else { return }
+            Task { @MainActor in Toast.show("Couldn't open \(file.name)", detail: problem, symbol: "exclamationmark.triangle.fill", duration: 4) }
         }
     }
 

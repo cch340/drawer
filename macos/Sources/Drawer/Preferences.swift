@@ -384,6 +384,10 @@ final class Preferences: ObservableObject {
     @Published var shortcuts: [CommandID: Shortcut] {
         didSet { saveShortcuts() }
     }
+    /// Drawer's panel finds files.
+    @Published var panelFiles: Bool {
+        didSet { defaults.set(panelFiles, forKey: "panelFiles") }
+    }
     /// Where Drawer's panel searches the web.
     @Published var webSearch: WebSearch {
         didSet { defaults.set(webSearch.rawValue, forKey: "webSearch") }
@@ -414,6 +418,7 @@ final class Preferences: ObservableObject {
         screenmarkEnabled = defaults.object(forKey: "screenmarkEnabled") as? Bool ?? true
         tilemarkCycles = defaults.object(forKey: "tilemark.cycles") as? Bool ?? true
         welcome = WelcomeStep(rawValue: defaults.string(forKey: "welcome") ?? "")
+        panelFiles = defaults.object(forKey: "panelFiles") as? Bool ?? true
         webSearch = WebSearch(rawValue: defaults.string(forKey: "webSearch") ?? "") ?? .google
 
         if let data = defaults.data(forKey: "shortcuts"),

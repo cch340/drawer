@@ -35,6 +35,12 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Screenmark can show your camera in a screen recording, when you switch it on.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>So that Drawer's panel can find your files here by name.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>So that Drawer's panel can find your files here by name.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Drawer saves screenshots here, and its panel can find your files here.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Screenmark can record your voice with the screen, when you switch the microphone on.</string>
 	<key>SUAllowsAutomaticUpdates</key>

@@ -151,9 +151,53 @@ private struct UpdatesSection: View {
 private struct PanelSection: View {
     @ObservedObject private var prefs = Preferences.shared
     @State private var remembers = SettingsWindowController.panelUse?.entries.isEmpty == false
+    @State private var asked = FileAccess.asked
+    /// The folders Drawer can't look in; nil until that's known.
+    @State private var refused: [String]?
+
+    /// Whether Drawer may look in Desktop, Documents and Downloads.
+    @ViewBuilder
+    private var folders: some View {
+        LabeledContent {
+            if !asked {
+                Button("Allow…") {
+                    Task {
+                        refused = await FileAccess.ask().map(\.name)
+                        asked = true
+                    }
+                }
+            } else if let refused {
+                if refused.isEmpty {
+                    Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                } else {
+                    Button("Turn On…") { FileAccess.openSystemSettings() }
+                }
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Files in \(FileAccess.folders.map(\.name).formatted())")
+                Text(refused?.isEmpty == false ? "Not allowed: \(refused?.formatted() ?? ""). Turn them on for Drawer in the list that opens."
+                     : "macOS asks about each folder. Until it's allowed, the panel finds nothing in it.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func readFolders() async {
+        asked = FileAccess.asked
+        if asked { refused = await FileAccess.refused().map(\.name) }
+    }
 
     var body: some View {
         Section {
+            Toggle(isOn: $prefs.panelFiles) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Find files and folders")
+                    Text("By name, in your home folder. Not what programs keep for themselves.").font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            .tint(Brand.accent)
+            if prefs.panelFiles { folders }
             Picker("Search the web with", selection: $prefs.webSearch) {
                 ForEach(WebSearch.allCases) { Text($0.title).tag($0) }
             }
@@ -173,13 +217,15 @@ private struct PanelSection: View {
         } header: {
             Text("Drawer's panel")
         } footer: {
-            Text("\(prefs.shortcuts[.openDrawer].map { "Press \($0.display)" } ?? "Choose Open Drawer in the menu") to open apps, work out sums, search the web, and start everything Drawer does. Nothing you type there is sent anywhere until you choose the web.")
+            Text("\(prefs.shortcuts[.openDrawer].map { "Press \($0.display)" } ?? "Choose Open Drawer in the menu") to open apps and files, work out sums, search the web, and start everything Drawer does. Nothing you type there is sent anywhere until you choose the web.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             remembers = SettingsWindowController.panelUse?.entries.isEmpty == false
+            Task { await readFolders() }
         }
+        .task { await readFolders() }
     }
 }
 

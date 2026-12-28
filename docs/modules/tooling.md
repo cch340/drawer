@@ -103,8 +103,9 @@ swift build
 | `--debug-launcher-checks [--cases panel-cases.json]` | Drawer's panel: what it offers and finds, sums and conversions (`shared/panel-cases.json`), the arrows and the keys; no UI |
 | `--debug-welcome-checks` | The welcome window: who gets it, its steps, the permissions it asks for; no UI |
 | `--debug-welcome welcome\|import\|tools\|permissions\|ready [--missing-permissions]` | A step of the window a new install starts with, every tool on. `import` opens its sheet over a sample file. Saves no step |
-| `--debug-launcher [--query rec] [--tool cropmark] [--recording running\|paused] [--used] [--real]` | Drawer's panel with every tool on, over sample apps (`--used`: some used before; `--real`: this Mac's). Choosing only prints `CHOSE …`. Takes the keyboard while it's open |
+| `--debug-launcher [--query rec] [--tool cropmark] [--recording running\|paused] [--used] [--allow] [--preview] [--real]` | Drawer's panel with every tool on, over sample apps and files (`--used`: some used before; `--allow`: folders not asked about; `--preview`: the first file's; `--real`: this Mac's). Choosing only prints `CHOSE …`. Takes the keyboard while it's open |
 | `--debug-action-checks` | Text actions: each action, what a single one comes to, late copies; no UI |
+| `--debug-file-search rea` | How many files the panel finds, where and how fast; prints no names, opens nothing |
 | `--debug-actions [--text "…"] [--from-clipboard\|--read-only] [--query json]` | The Text actions panel over a sample text. Choosing only prints `PICKED …`. Takes the keyboard while it's open |
 | `--debug-read` | What Clipmark would keep from the clipboard as it is now. Reads only, and prints types and decisions, never content |
 | `--debug-popup [--query text] [--filter images] [--edit] [--show-in-captures]` | Clipmark's history over sample clips in an in-memory store (never the real history). `--filter` also takes the start of a collection's name; `--edit` starts with the selected clip being edited. It takes the keyboard while it's open, and closes when another window (or another harness popup) does. It's hidden from captures unless `--show-in-captures` is given |

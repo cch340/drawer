@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private let screenmark = ScreenmarkController()
     private let launcher = LauncherController(use: PanelUse(file: PanelUse.defaultFile, before: Preferences.shared.oldRecentFeatures))
     private let apps = AppList()
+    private let files = FileList()
     /// The window a new install starts with, while it's open.
     private var welcome: WelcomeWindowController?
     private let typeSettings = TypemarkSettings.shared
@@ -83,6 +84,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         launcher.start = { [weak self] in self?.start($0) }
         launcher.apps = apps
         apps.refresh()
+        launcher.files = files
+        if prefs.panelFiles { files.refresh() }
         SettingsWindowController.panelUse = launcher.use
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)

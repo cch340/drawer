@@ -42,6 +42,12 @@ final class PanelUse {
         return entry.count * pow(0.5, max(0, now.timeIntervalSince1970 - entry.last) / Self.half)
     }
 
+    /// The weight of everything used.
+    var weights: [String: Double] {
+        let now = Date()
+        return Dictionary(uniqueKeysWithValues: entries.keys.map { ($0, weight($0, now: now)) })
+    }
+
     func note(_ id: String, now: Date = Date()) {
         entries[id] = Entry(count: weight(id, now: now) + 1, last: now.timeIntervalSince1970)
         for old in recent.dropFirst(Self.most) { entries[old] = nil }
