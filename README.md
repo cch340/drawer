@@ -171,6 +171,8 @@ Change these in **Settings → Shortcuts**.
 - **works out sums and conversions:** `1250*1.08`, `15% of 85`, `10 kg in lb`, `32f to c`. Return copies the answer.
 - **searches the web** for what you typed, or opens it when it's an address. Nothing is sent before you choose that. Google, DuckDuckGo or Bing: Settings › General.
 
+**In place of Spotlight:** Settings › Shortcuts › **Use ⌘Space…** puts Drawer's panel on ⌘Space on the Mac. It shows what to turn off in System Settings, has you try the keys, and only then changes the shortcut. **Back to ⌃⇧D** undoes it.
+
 **Open Drawer** in the menu bar menu shows it too, and so does opening Drawer again while it runs.
 
 **While selecting:** drag to select, click a window to take just that window, press **C** to copy the color under the pointer, and press **Esc** or right-click to cancel.
@@ -200,7 +202,7 @@ Change these in **Settings → Shortcuts**.
 - **Typemark:** expand snippets (off pauses it), Edit Snippets…, when abbreviations expand, and the apps where they never do.
 - **Tilemark:** its shortcuts, and whether pressing a half again changes its size.
 - **Screenmark:** what to record, what to show whoever watches, frames per second, the countdown, and the folder for recordings.
-- **Shortcuts:** record your own, grouped by tool. Drawer warns you if macOS or another app already uses one.
+- **Shortcuts:** record your own, grouped by tool. Drawer warns you if macOS already uses one, and on Windows if another app does. **Use ⌘Space…** opens Drawer's panel in place of Spotlight on the Mac.
 
 ### Move to another device
 

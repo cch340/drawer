@@ -1,7 +1,7 @@
 # Drawer's panel finds everything: design
 
 Date: 2026-12-28
-Status: approved. Steps 1 to 3 of the [order of work](#order-of-work) are built on the Mac.
+Status: approved, and built on the Mac. Windows is next.
 
 ## Intent
 
@@ -168,7 +168,7 @@ They're released together, since nobody can leave Spotlight without files. Then 
 - `--debug-launcher-checks` grows: ranking, the shared cases, which folders are left out, the marked row staying put. It's in GitHub's checks already.
 - `--debug-launcher` lists sample apps, files, snippets and clips. Nothing of the person's shows unless `--real` is given.
 - `--debug-file-search rea` prints counts and times, no names.
-- `--debug-space-guide spotlight|free|trying|on [--other Raycast]` shows the sheet in that state and changes nothing.
+- `--debug-space-guide spotlight|free|tried|on [--other Raycast]` shows the sheet in that state and changes nothing.
 
 By hand, with the real app: `saf` and Return typed fast; a preview over a full screen app; a shared screen with clips on; ⌘Space with Raycast running.
 
@@ -176,7 +176,7 @@ By hand, with the real app: `saf` and Return typed fast; a preview over a full s
 
 1. **Does Drawer find files in Desktop, Documents and Downloads without a permission?** No, and macOS doesn't say so. A signed test app found 0 of 2,721 files in Documents, and 3 of 194 opened before. Allowed each folder in macOS's own question, it found them all at once. So the panel offers that until it's been asked, and Settings shows the answer. Full Disk Access isn't needed.
 2. **Can Quick Look open over a panel that never activates Drawer?** Its own panel belongs to the app in front, so the preview is a pane beside the list (`QLPreviewView`). That works.
-3. **What Spotlight's switch is called** in System Settings on macOS 14 to 27, and whether Drawer sees it change while it runs.
+3. **What Spotlight's switch is called** in System Settings, and whether Drawer sees it change while it runs. Show Spotlight search, under Keyboard › Keyboard Shortcuts… › Spotlight, on macOS 27 (from macOS's own files; older versions not looked at). A program that's running sees such a change within its next look, tried with made-up settings.
 
 ## Windows
 

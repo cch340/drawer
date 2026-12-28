@@ -178,6 +178,12 @@ struct Shortcut: Codable, Equatable {
         self.carbonModifiers = carbonModifiers
     }
 
+    /// macOS's own shortcuts, by their numbers in System Settings: those that were changed. Read anew
+    /// each time, so a change made while Drawer runs shows.
+    static var systemHotKeys: [String: Any] {
+        UserDefaults(suiteName: "com.apple.symbolichotkeys")?.dictionary(forKey: "AppleSymbolicHotKeys") ?? [:]
+    }
+
     /// macOS's own screenshot shortcuts that this one collides with while they're switched on
     /// (System Settings → Keyboard → Keyboard Shortcuts → Screenshots). macOS gets those keys first.
     var clashingSystemScreenshotShortcut: String? {
@@ -192,9 +198,7 @@ struct Shortcut: Codable, Equatable {
         ]
         guard let entry = entries[keyCode]?.first(where: { $0.modifiers == carbonModifiers }) else { return nil }
         let id = entry.id
-        let hotkeys = UserDefaults(suiteName: "com.apple.symbolichotkeys")?
-            .dictionary(forKey: "AppleSymbolicHotKeys")?["\(id)"] as? [String: Any]
-        let enabled = hotkeys?["enabled"] as? Bool ?? true // never changed means on
+        let enabled = (Self.systemHotKeys["\(id)"] as? [String: Any])?["enabled"] as? Bool ?? true // never changed means on
         return enabled ? entry.name : nil
     }
 
@@ -450,6 +454,13 @@ final class Preferences: ObservableObject {
 
     static var defaultShortcuts: [CommandID: Shortcut] {
         Dictionary(uniqueKeysWithValues: CommandID.allCases.compactMap { id in id.defaultShortcut.map { (id, $0) } })
+    }
+
+    /// One shortcut can only do one thing: it's taken off any other command.
+    func give(_ shortcut: Shortcut, to id: CommandID) {
+        var updated = shortcuts.filter { $0.key == id || $0.value != shortcut }
+        updated[id] = shortcut
+        shortcuts = updated
     }
 
     func restoreDefaultShortcuts() {
