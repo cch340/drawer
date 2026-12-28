@@ -71,7 +71,7 @@ final class SelectionOverlayController {
     }
 
     func show() {
-        NSApp.activate()
+        NSApp.comeForward()
         for window in windows { window.orderFrontRegardless() }
         let mouse = NSEvent.mouseLocation
         let key = windows.first { NSMouseInRect(mouse, $0.frame, false) } ?? windows.first

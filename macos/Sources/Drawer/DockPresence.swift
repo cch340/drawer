@@ -35,3 +35,13 @@ enum DockPresence {
         }
     }
 }
+
+extension NSApplication {
+    /// Puts Drawer in front, for a window it's about to show. Use this, not `activate()`: since macOS 14
+    /// that only asks, and macOS says no when what the person did wasn't a click on Drawer, such as
+    /// Return in Drawer's panel, which leaves the app behind it in front. The window then opened
+    /// behind that app, without the keyboard, as if nothing had happened.
+    func comeForward() {
+        activate(ignoringOtherApps: true)
+    }
+}

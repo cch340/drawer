@@ -496,7 +496,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     @objc private func clearHistory() {
         guard let clipmark else { return }
-        NSApp.activate()
+        NSApp.comeForward()
         let alert = NSAlert()
         alert.messageText = "Clear the clipboard history?"
         alert.informativeText = "This deletes \(clipmark.store.unpinnedCount) clips. Pinned clips and table rows from Cropmark are kept."

@@ -248,7 +248,7 @@ final class CaptureController {
         CGRequestScreenCaptureAccess()
         if firstTime { return false }
 
-        NSApp.activate()
+        NSApp.comeForward()
         let alert = NSAlert()
         alert.messageText = "Screen Recording permission needed"
         alert.informativeText = """
@@ -266,7 +266,7 @@ final class CaptureController {
     }
 
     private static func showAlert(title: String, message: String) {
-        NSApp.activate()
+        NSApp.comeForward()
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message

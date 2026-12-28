@@ -497,7 +497,7 @@ final class TypemarkController {
         }
         guard let window = snippetsWindow else { return }
         DockPresence.track(window)
-        NSApp.activate()
+        NSApp.comeForward()
         window.makeKeyAndOrderFront(nil)
     }
 

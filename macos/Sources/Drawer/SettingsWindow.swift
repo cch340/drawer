@@ -58,7 +58,7 @@ final class SettingsWindowController: NSWindowController {
     func show(_ tab: Tab = .general) {
         tabs.selectedTabViewItemIndex = tab.rawValue
         if let window { DockPresence.track(window) } // in the Dock and ⌘Tab while open
-        NSApp.activate()
+        NSApp.comeForward()
         window?.makeKeyAndOrderFront(nil)
     }
 }

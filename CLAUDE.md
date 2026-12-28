@@ -48,6 +48,7 @@ CONFIG=debug scripts/build.sh   # faster compile
 swift build                     # compile check only (debug), output in .build/debug/Drawer
 scripts/release.sh              # empties ../dist, then makes Drawer-macOS-<version>.dmg (Apple silicon + Intel) + appcast.xml + Logi plugin .lplug4 + SHA256SUMS.txt. Needs the release keys in ~/.drawer-release
 scripts/check-updater.sh        # updates a throwaway copy for real, checks that it can still read its clipboard history, and that tampered updates are refused (20 s, no windows)
+scripts/check-front.sh          # what Return opens in Drawer's panel gets in front of the app you're in (takes the keyboard for 5 s)
 scripts/make-dmg.sh Drawer.app out.dmg   # just the installer, from an app already built
 swift scripts/make-dmg-background.swift  # redraw dmg/background.tiff, the picture in the installer's window
 swift scripts/make-icon.swift   # redraw Resources/AppIcon.icns (+ AppIcon-preview.png)
@@ -154,6 +155,7 @@ Keep the accent for the one primary or selected thing in each place.
   - Combine sinks, C callbacks, undo handlers and sheet completions use `MainActor.assumeIsolated`.
   - `CGImage` crosses actors wrapped in `SendableImage`.
   - `static let` dictionaries holding `Any` (like attribute dictionaries) don't compile; use computed properties.
+- **Coming to the front:** use `NSApp.comeForward()` (`DockPresence.swift`), never `NSApp.activate()`. macOS refuses the plain one unless the person clicked on Drawer, so a window opened with Return or a shortcut ended up behind the app in front. `scripts/check-front.sh` checks it; the harness run from a terminal can't.
 - **`@Published` emits before the value changes.** Sinks must use the emitted value, not read the property (see `AppDelegate`).
 - **Signing and permission.**
   - `build.sh` signs with the first "Apple Development" certificate so macOS keeps the Screen Recording permission across rebuilds.
