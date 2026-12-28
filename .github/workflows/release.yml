@@ -4,6 +4,8 @@
 #   GitHub can take long to find a free Mac, or give up: then "Re-run failed jobs" does only that part.
 # - A tag newer than the version in the Mac's Info.plist releases Windows alone. The Mac's files are added
 #   to the same release later, by a tag like v1.2.0-mac.
+# - A tag newer than the version in windows/Cargo.toml releases the Mac alone. Windows' next release then
+#   needs a version above it.
 # - Run it by hand (Actions tab › Release › Run workflow): builds both as a dry run and keeps
 #   the files as downloadable artifacts, without making a release.
 # The Logi plugin can't be built here (it needs Logitech's plugin service); attach it by hand.
@@ -211,7 +213,8 @@ jobs:
         run: .github/scripts/publish.sh windows "$GITHUB_REF_NAME" dist
 
   publish-mac:
-    # After Windows, which makes the release; or on its own for a -mac tag, when it's out already.
+    # After Windows, which makes the release; or on its own: for a -mac tag, when it's out already, or
+    # for the Mac alone, when this makes it.
     if: >-
       !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.mac.result == 'success' &&
       (needs.publish-windows.result == 'success' || needs.version.outputs.windows == 'false')
