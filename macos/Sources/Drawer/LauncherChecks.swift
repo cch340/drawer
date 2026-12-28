@@ -42,7 +42,7 @@ enum LauncherChecks {
         eq(Launcher.starting(entries([]), recent: []).map(\.feature), [.settings], "with every tool off")
 
         let keys = Set((entries() + entries(recording: false)).map(\.feature.key))
-        eq(keys.count, 6 + 2 + 2 + TileAction.allCases.count + 6 + 1, "names kept in the settings are all different")
+        eq(keys.count, 6 + 2 + 2 + TileAction.allCases.count + 7 + 1, "names kept in the settings are all different")
         eq(entries().first { $0.feature == .command(.area) }?.keys, Preferences.defaultShortcuts[.area]?.display, "its shortcut shows")
         eq(Launcher.entries(tools: every, textActions: true, shortcuts: [:], recording: nil).compactMap(\.keys), [], "none that doesn't work")
         for tool in DrawerTool.allCases {

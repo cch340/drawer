@@ -13,10 +13,13 @@ struct FinishedRecording: @unchecked Sendable {
     var rescued = false
     /// Made by the editor.
     var edited = false
+    /// Made by Compress a Video: how many bytes the original has.
+    var was: Int?
 
     var isGif: Bool { url.pathExtension.lowercased() == "gif" }
 
     var title: String {
+        if was != nil { return "Video compressed" }
         if rescued { return "Recording recovered" }
         if isGif { return "GIF saved" }
         return edited ? "Video saved" : "Recording saved"
@@ -55,11 +58,29 @@ enum RecordingFiles {
         return unique(folder, "Recording " + format.string(from: date), "mp4") { exists($0) || exists(unfinished($0)) }
     }
 
-    /// Where the edited version of a recording goes: "… edited.mp4" (or .gif), next to it.
-    static func edited(_ recording: URL, _ ext: String) -> URL {
-        var name = recording.deletingPathExtension().lastPathComponent
-        if name.hasSuffix(" edited") { name.removeLast(" edited".count) }
-        return unique(recording.deletingLastPathComponent(), name + " edited", ext)
+    /// A free name next to `video`: "… `what`.mp4", such as "… edited.mp4".
+    static func beside(_ video: URL, _ what: String, _ ext: String) -> URL {
+        var name = video.deletingPathExtension().lastPathComponent
+        if name.hasSuffix(" \(what)") { name.removeLast(what.count + 1) }
+        return unique(video.deletingLastPathComponent(), "\(name) \(what)", ext)
+    }
+
+    /// Has `write` make a file, then puts it next to `video` (`beside`). It's made in a folder of
+    /// its own, so there's never half a video next to the original, and it gets its name only when
+    /// it's finished, so two windows can make copies of the same one at once.
+    @MainActor
+    static func make(beside video: URL, _ what: String, _ ext: String, write: (URL) async throws -> Void) async throws -> URL {
+        let files = FileManager.default, folder = video.deletingLastPathComponent()
+        // Said now rather than after minutes of work.
+        guard files.isWritableFile(atPath: folder.path) else { throw RecordingError("Nothing can be saved in “\(folder.lastPathComponent)”, where the video is.") }
+        let work = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: video, create: true)
+        defer { try? files.removeItem(at: work) }
+        let part = work.appendingPathComponent("video.\(ext)")
+        try await write(part)
+        // It never replaces a file: the move fails if there is one by then.
+        let to = beside(video, what, ext)
+        try files.moveItem(at: part, to: to)
+        return to
     }
 
     /// Recordings in `folder` that were never finished, with the name each would have had.
@@ -88,9 +109,14 @@ enum RecordingFiles {
         }
     }
 
+    /// How big a file is now. (A URL remembers what it said the first time.)
+    static func bytes(_ url: URL) throws -> Int {
+        try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int ?? 0
+    }
+
     /// What the panel shows of a file.
     static func describe(_ url: URL, rescued: Bool = false, edited: Bool = false) async throws -> FinishedRecording {
-        let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+        let bytes = (try? bytes(url)) ?? 0
         var finished = FinishedRecording(url: url, seconds: 0, size: .zero, bytes: bytes, rescued: rescued, edited: edited)
         if finished.isGif {
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let first = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
@@ -107,9 +133,16 @@ enum RecordingFiles {
         }
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw RecordingError("There's no picture in it.") }
-        finished.size = try await track.load(.naturalSize)
-        finished.seconds = try await asset.load(.duration).seconds
+        let picture = try await RecordingExport.Picture(asset, track)
+        finished.size = picture.size
+        finished.seconds = picture.length.seconds
         let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        if picture.hdr != nil {
+            // macOS's own would be too dark.
+            let plain = RecordingScene(RecordingLook(), track: nil, recording: picture.size, length: picture.length.seconds * 1000, side: 1280, accent: CGColor(gray: 0, alpha: 1))
+            generator.videoComposition = plain.composition(for: asset, picture)
+        }
         generator.maximumSize = CGSize(width: 640, height: 640)
         finished.picture = try? await generator.image(at: .zero).image
         return finished
@@ -122,6 +155,11 @@ enum RecordingFiles {
         case ..<1_000_000_000: String(format: "%.1f MB", Double(bytes) / 1e6)
         default: String(format: "%.2f GB", Double(bytes) / 1e9)
         }
+    }
+
+    /// "78% smaller".
+    static func shrunk(_ was: Int, _ bytes: Int) -> String {
+        String(format: "%.0f%% smaller", max(1 - Double(bytes) / Double(max(was, 1)), 0) * 100)
     }
 
     /// "0:07", "12:34", "1:02:03".

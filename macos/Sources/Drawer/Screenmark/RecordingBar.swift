@@ -196,7 +196,7 @@ struct RecordingPanel: View {
             picture
             VStack(alignment: .leading, spacing: 2) {
                 Text(finished.url.lastPathComponent).font(.system(size: 12)).lineLimit(1).truncationMode(.middle).help(finished.url.path)
-                Text(verbatim: "\(Int(finished.size.width)) × \(Int(finished.size.height))  ·  \(RecordingFiles.size(finished.bytes))")
+                Text(verbatim: "\(Int(finished.size.width)) × \(Int(finished.size.height))  ·  \(RecordingFiles.size(finished.bytes))\(shrunk)")
                     .font(.system(size: 11.5)).foregroundStyle(.secondary).monospacedDigit()
             }
             HStack(spacing: 6) {
@@ -222,6 +222,10 @@ struct RecordingPanel: View {
         .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
         .padding(16)
+    }
+
+    private var shrunk: String {
+        finished.was.map { ", was \(RecordingFiles.size($0))  ·  \(RecordingFiles.shrunk($0, finished.bytes))" } ?? ""
     }
 
     /// The first frame: a click plays it, a drag takes the file out.

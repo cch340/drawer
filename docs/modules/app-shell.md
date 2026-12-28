@@ -45,7 +45,7 @@ A new install starts with a window that sets Drawer up: set up as new, sync with
 - Clipmark: Show Clipboard History, Text Actions… (while they're on), Pause Clipboard History (checked while paused), Clear Clipboard History… (asks first; keeps pins).
 - Typemark: Search Snippets…, Edit Snippets…, Pause Snippets (checked while paused).
 - Tilemark: every layout, with a small picture of each.
-- Screenmark: Record Area or Window…, Record Full Screen…, or Stop Recording and Pause/Resume Recording while it records (`ScreenmarkController.onChange` rebuilds the menu); Edit a Recording…, Open Recordings Folder.
+- Screenmark: Record Area or Window…, Record Full Screen…, or Stop Recording and Pause/Resume Recording while it records (`ScreenmarkController.onChange` rebuilds the menu); Edit a Recording…, Compress a Video…, Open Recordings Folder.
 
 Below them, always: Settings…, Check for Updates… (only in a release), About Drawer, Quit Drawer. **Update to 1.3.0…** is at the top while a version is waiting (see [Updates](updates.md)). `--debug-menu` prints the menu.
 

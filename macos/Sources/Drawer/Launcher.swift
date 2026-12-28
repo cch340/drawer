@@ -8,6 +8,7 @@ enum Feature: Equatable {
     case editSnippets
     case stopRecording
     case editRecording
+    case compressVideo
     case recordingsFolder
     case settings
 
@@ -18,6 +19,7 @@ enum Feature: Equatable {
         case .editSnippets: "editSnippets"
         case .stopRecording: "stopRecording"
         case .editRecording: "editRecording"
+        case .compressVideo: "compressVideo"
         case .recordingsFolder: "recordingsFolder"
         case .settings: "settings"
         }
@@ -28,7 +30,7 @@ enum Feature: Equatable {
     var isOverApp: Bool {
         switch self {
         case .command, .stopRecording: true
-        case .editSnippets, .editRecording, .recordingsFolder, .settings: false
+        case .editSnippets, .editRecording, .compressVideo, .recordingsFolder, .settings: false
         }
     }
 
@@ -111,6 +113,7 @@ enum Launcher {
                 add(.recordScreen, "Record Full Screen", "Full Screen", "screen recording video gif monitor", "menubar.dock.rectangle.badge.record")
             }
             add(.editRecording, .screenmark, "Edit a Recording", "Edit", "video trim zoom gif open", .symbol("scissors"))
+            add(.compressVideo, .screenmark, "Compress a Video", "Compress", "smaller reduce shrink file size mp4 mov mb", .symbol("arrow.down.right.and.arrow.up.left"))
             add(.recordingsFolder, .screenmark, "Open Recordings Folder", "Recordings", "video files saved", .symbol("folder"))
         }
         // What's on its pages finds it too. The tools' names are there for "clipmark settings".

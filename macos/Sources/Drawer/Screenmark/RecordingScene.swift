@@ -286,16 +286,32 @@ final class RecordingScene: @unchecked Sendable { // nothing changes after init
         return shown.cropped(to: whole)
     }
 
-    /// For AVFoundation, which then asks for a frame at every step of `frame`.
-    func composition(for asset: AVAsset, frame: CMTime) -> AVVideoComposition {
-        let composition = AVMutableVideoComposition(asset: asset, applyingCIFiltersWithHandler: { request in
-            request.finish(with: self.draw(request.sourceImage, at: request.compositionTime.seconds * 1000), context: nil)
-        })
+    /// For AVFoundation, which then asks for a frame at every step of the picture's `frame`, or
+    /// whenever the video has one (`asFilmed`).
+    func composition(for asset: AVAsset, _ picture: RecordingExport.Picture, asFilmed: Bool = false, transfer: String = RecordingExport.transferFunction)
+        -> AVVideoComposition {
+        let composition: AVMutableVideoComposition
+        if let hdr = picture.hdr {
+            composition = HDRPicture.composition(hdr, picture, transfer: transfer) { self.draw($0, at: $1 * 1000) }
+        } else {
+            composition = AVMutableVideoComposition(asset: asset, applyingCIFiltersWithHandler: { request in
+                // Where the sound starts before the picture it's a plain one without an end, and
+                // scaling that ended Drawer: black instead.
+                var image = request.sourceImage
+                if image.extent.isInfinite || image.extent.isEmpty { image = CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: picture.size)) }
+                request.finish(with: self.draw(image, at: request.compositionTime.seconds * 1000), context: nil)
+            })
+        }
         composition.renderSize = size
-        composition.frameDuration = frame
-        composition.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
-        composition.colorTransferFunction = RecordingExport.transferFunction
-        composition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+        composition.frameDuration = picture.frame
+        // Always said: left alone, macOS goes by the video's own frames, and the pointer and the
+        // zooms would stand still wherever the recording does.
+        composition.sourceTrackIDForFrameTiming = asFilmed ? picture.track : kCMPersistentTrackID_Invalid
+        if picture.hdr == nil {
+            composition.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+            composition.colorTransferFunction = transfer
+            composition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+        }
         return composition
     }
 
