@@ -12,7 +12,7 @@ A Claude Code hook (`.claude/hooks/platform-doc.sh`) asks for this when app code
 
 ## Still to do
 
-- **Windows:** Drawer's panel opens apps and files, works out sums and conversions, searches the web, and finds snippets and clips (each a switch, off at first; with clips in it the panel is hidden from captures as the history is, and Typemark holds off while it's open). The rules are in `shared/panel-cases.json` ([design](superpowers/specs/2026-12-28-panel-search-design.md)).
+- **Windows:** Drawer's panel opens apps and files, works out sums and conversions, searches the web, and finds snippets and clips (each a switch, off at first; with clips in it the panel is hidden from captures as the history is, and Typemark holds off while it's open). Perhaps Win+S for it too, as ⌘Space on the Mac. The rules are in `shared/panel-cases.json` ([design](superpowers/specs/2026-12-28-panel-search-design.md)).
 
 Not checked yet: the Logi Options+ plugin on Windows. The welcome window on a real first install, on either system. Compress a Video and the editor on the Mac with a video from a real iPhone (made-up ones, filmed upright and in HDR, are right).
 
@@ -31,6 +31,7 @@ Ideas for new tools are in [backlog.md](backlog.md).
 | A panel to search and start every feature, from one shortcut or by opening Drawer again | Yes | Yes | Same, with Tilemark's layouts in it on the Mac. ⌃⇧D, Ctrl+Shift+D on Windows. On the Mac it doesn't show when Drawer starts by hand, only once it runs |
 | The panel opens apps and files, works out sums and conversions, and searches the web | Yes | No | What's used most comes first. Whether it finds files and the web search engine are in Settings › General |
 | The panel finds snippets and clips, each when switched on | Yes | No | Off at first. At most 3 of each. With clips it's hidden from captures as the history is; with clips off, a row opens the history with that search |
+| A guide to open the panel with ⌘Space, in place of Spotlight | Yes | No | Settings › Shortcuts. ⌃⇧D stays the default. Win+S would be its match on Windows |
 | A welcome window the first time Drawer opens: set up as new, sync with your other devices or import a file, choose the tools, permissions, Open at login and updates | Yes | Yes | Same. Only for a new install, not after an update. Every tool is on in it, also the Mac's Typemark and Tilemark, which stay off for people who had Drawer already. Clipmark and Typemark start once it's done or closed. The Mac's permissions page has Screen Recording and Accessibility, only those the chosen tools need |
 | Appearance: light, dark, accent color | Yes | Yes | Same |
 | Open at login | Yes | Yes | Same |
@@ -110,6 +111,7 @@ Newest first. One line per feature or fix: what changed for the person using it,
 
 | Date | App | What | The other app |
 |---|---|---|---|
+| 2026-12-28 | Mac | Settings › Shortcuts › **Use ⌘Space…** puts Drawer's panel on ⌘Space, in place of Spotlight: it shows what to turn off in macOS, has the keys tried, and only then changes the shortcut. It names Raycast, Alfred or LaunchBar when one is running, since macOS lets two apps have the same shortcut. A shortcut on ⌘Space says so when macOS uses it | Win+S is to be looked into |
 | 2026-12-28 | Mac | Drawer's panel finds snippets and clips, once switched on in Settings › General: Return puts the snippet in, or pastes the clip. With clips in it the panel is hidden from screenshots and screen sharing, as the history is. With clips off, **Search clips for "…"** opens the history with that search. An abbreviation typed in the panel doesn't expand there | Still to do. An abbreviation does expand in its panel today (only Typemark's own search is left alone, `expand` in `typemark/src/app.rs`), which has to stop when snippets are found there |
 | 2026-12-28 | Mac | Drawer's panel finds files and folders in the home folder by name, and previews them (⌘Y). Those opened before come at once. macOS has to allow Desktop, Documents, Downloads and iCloud Drive first: the panel and Settings › General offer it | Still to do |
 | 2026-12-28 | Mac | Drawer's panel opens apps (`saf`, `vsc`), works out sums and conversions (`15% of 85`, `10 kg in lb`), and searches the web or opens an address. What's used most comes first; what's typed is never kept | Still to do |

@@ -8,13 +8,29 @@ final class HotKeyCenter {
     static let shared = HotKeyCenter()
 
     private var handlers: [UInt32: () -> Void] = [:]
-    private var refs: [EventHotKeyRef] = []
+    private var refs: [UInt32: EventHotKeyRef] = [:]
     private var nextID: UInt32 = 1
     private var handlerInstalled = false
 
     /// Returns false if the shortcut could not be registered (e.g. another app owns it).
     @discardableResult
     func register(keyCode: Int, modifiers: Int, handler: @escaping () -> Void) -> Bool {
+        guard let (id, ref) = add(keyCode, modifiers, handler) else { return false }
+        refs[id] = ref
+        return true
+    }
+
+    /// One more shortcut, which `unregisterAll` leaves alone, until what this returns is called. nil if
+    /// it couldn't be registered: Drawer has it already.
+    func listen(to shortcut: Shortcut, handler: @escaping () -> Void) -> (() -> Void)? {
+        guard let (id, ref) = add(shortcut.keyCode, shortcut.carbonModifiers, handler) else { return nil }
+        return { [weak self] in
+            UnregisterEventHotKey(ref)
+            self?.handlers[id] = nil
+        }
+    }
+
+    private func add(_ keyCode: Int, _ modifiers: Int, _ handler: @escaping () -> Void) -> (id: UInt32, ref: EventHotKeyRef)? {
         installHandlerIfNeeded()
         let id = nextID
         nextID += 1
@@ -22,16 +38,17 @@ final class HotKeyCenter {
         var ref: EventHotKeyRef?
         let status = RegisterEventHotKey(UInt32(keyCode), UInt32(modifiers), hotKeyID,
                                          GetApplicationEventTarget(), 0, &ref)
-        guard status == noErr, let ref else { return false }
-        refs.append(ref)
+        guard status == noErr, let ref else { return nil }
         handlers[id] = handler
-        return true
+        return (id, ref)
     }
 
     func unregisterAll() {
-        for ref in refs { UnregisterEventHotKey(ref) }
+        for (id, ref) in refs {
+            UnregisterEventHotKey(ref)
+            handlers[id] = nil
+        }
         refs.removeAll()
-        handlers.removeAll()
     }
 
     fileprivate func fire(_ id: UInt32) {

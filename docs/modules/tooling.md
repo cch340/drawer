@@ -105,6 +105,7 @@ swift build
 | `--debug-welcome welcome\|import\|tools\|permissions\|ready [--missing-permissions]` | A step of the window a new install starts with, every tool on. `import` opens its sheet over a sample file. Saves no step |
 | `--debug-launcher [--query rec] [--tool cropmark] [--recording running\|paused] [--used] [--snippets] [--clips] [--allow] [--preview] [--real]` | Drawer's panel with every tool on, over sample apps and files (`--used`: some used before; `--snippets`, `--clips`: lists samples of those too, and with clips it's hidden from captures unless `--show-in-captures`; `--allow`: folders not asked about; `--preview`: the first file's; `--real`: this Mac's). Choosing only prints `CHOSE …`. Takes the keyboard while it's open |
 | `--debug-action-checks` | Text actions: each action, what a single one comes to, late copies; no UI |
+| `--debug-space-guide spotlight\|free\|tried\|on [--other Raycast]` | The guide that puts Drawer's panel on ⌘Space, in one of its states; changes nothing |
 | `--debug-file-search rea` | How many files the panel finds, where and how fast; prints no names, opens nothing |
 | `--debug-actions [--text "…"] [--from-clipboard\|--read-only] [--query json]` | The Text actions panel over a sample text. Choosing only prints `PICKED …`. Takes the keyboard while it's open |
 | `--debug-read` | What Clipmark would keep from the clipboard as it is now. Reads only, and prints types and decisions, never content |

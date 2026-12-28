@@ -51,7 +51,7 @@ Below them, always: Settings…, Check for Updates… (only in a release), About
 
 ## The panel (`Panel/`)
 
-⌃⇧D, **Open Drawer** in the menu, or opening Drawer again (Finder, Spotlight) shows a panel that opens apps and files, works out sums, searches the web and starts everything Drawer can do. Its features and tiles are a port of the Windows app's `drawer/src/launcher.rs`, plus Tilemark's layouts; the rest is on the Mac only so far. What's still to come (a guide for ⌘Space) is in the [design](../superpowers/specs/2026-12-28-panel-search-design.md).
+⌃⇧D, **Open Drawer** in the menu, or opening Drawer again (Finder, Spotlight) shows a panel that opens apps and files, works out sums, searches the web and starts everything Drawer can do. Its features and tiles are a port of the Windows app's `drawer/src/launcher.rs`, plus Tilemark's layouts; the rest is on the Mac only so far. The whole of it is in the [design](../superpowers/specs/2026-12-28-panel-search-design.md).
 
 | Row | When | Return |
 |---|---|---|
@@ -74,6 +74,14 @@ Below them, always: Settings…, Check for Updates… (only in a release), About
 - `FileAccess` has macOS ask about Desktop, Documents, Downloads and iCloud Drive, by looking in them. `FilePreview` is Quick Look beside the list.
 - `LauncherModel` has the state and the keys; `LauncherView` draws it; `LauncherController` opens it and does what's chosen, features through `AppDelegate.features()` and `start(_:)`.
 - Type to search. ↑ ↓ and ↩, or a click, choose. Tab and ⇧Tab go through the tools, whose features are tiles. Esc goes back, then closes; so does the shortcut, or a click anywhere else.
+
+**⌘Space in place of Spotlight** (`SpaceGuide`, opened from Settings › Shortcuts) goes in three steps, and the shortcut changes only at the last:
+
+1. macOS lets go of it. `SpaceGuide.holder` (pure) reads `AppleSymbolicHotKeys`, once a second while the guide is open: Spotlight's is number 64, and it's on when it's missing. System Settings calls it Show Spotlight search.
+2. ⌘Space is seen to reach Drawer (`HotKeyCenter.listen`).
+3. **Use ⌘Space** gives it to `openDrawer`; **Back to ⌃⇧D** gives back what was there before.
+
+Step 2 is there because macOS doesn't say when another app has a shortcut: it lets both have it, and both open. So the guide also names Raycast, Alfred or LaunchBar when one is running.
 
 Things to know before changing it:
 
@@ -120,8 +128,8 @@ The menu, shortcut recording and link support then come for free. Add a matching
 - It uses Carbon's `RegisterEventHotKey`, which needs no Accessibility permission (unlike event taps).
 - One `InstallEventHandler` callback receives every hot key press and looks up the handler by ID. The IDs carry the signature `'SCRN'`.
 - Carbon delivers presses on the main thread, so the C callback uses `MainActor.assumeIsolated`.
-- `register` returns `false` when another app already owns the combination. `registerShortcuts` collects those into `Preferences.unavailableShortcuts`, and the Settings window shows a warning for them.
-- `unregisterAll()` runs before every re-registration.
+- `register` returns `false` when Drawer has the combination already. It doesn't when another app has it (tested on macOS 27, also with the exclusive option): both get the key. `registerShortcuts` collects the refused ones into `Preferences.unavailableShortcuts`, and the Settings window shows a warning for them.
+- `unregisterAll()` runs before every re-registration. It leaves what `listen(to:)` registered, which the ⌘Space guide stops itself.
 
 A tool that's off gets no hot keys, and neither do Text actions while they're off (`Preferences.isEnabled(_ command:)`). Status menu items show the shortcut as their key equivalent, built from `Shortcut.key` and `menuModifiers`, but only when registration succeeded.
 
@@ -141,6 +149,7 @@ Callers: `EditorWindowController.present()`, `SettingsWindowController.show(_:)`
 - `--debug-launcher-checks [--cases panel-cases.json]`: what the panel offers and finds, the shared cases, the arrows and the keys.
 - `--debug-launcher [--query rec] [--tool cropmark] [--recording running|paused] [--used] [--snippets] [--clips] [--allow] [--preview] [--real]`: the panel with every tool on, over a few apps every Mac has and made-up files (`--used`: some were used before; `--snippets`, `--clips`: samples of those too, `--clips` hidden from captures unless `--show-in-captures`; `--allow`: macOS hasn't asked about folders; `--preview`: the first file's; `--real`: this Mac's apps and files).
 - `--debug-file-search rea`: how many files the panel finds, where and how fast. Prints no names. Choosing only prints `CHOSE …`. It takes the keyboard while it's open.
+- `--debug-space-guide spotlight|free|tried|on [--other Raycast]`: the ⌘Space guide in one of its states (`--other`: that launcher is running). Listens for nothing and changes nothing.
 - `--debug-menu`: the menu as text.
 - `--debug-welcome-checks`: who gets the welcome window, its steps, the permissions it asks for.
 - `--debug-welcome welcome|import|tools|permissions|ready [--missing-permissions]`: a step of it, over samples. `welcome --sync waiting|found|on|syncing` shows what follows "Sync with my other devices". It saves no step.
@@ -156,6 +165,7 @@ To try by hand, with the real app:
 - [ ] With clips on, someone watching a shared screen doesn't see the panel. With Clipmark's hiding off they do.
 - [ ] With clips off, **Search clips for "…"** opens the history with that search, and a clip chosen there lands in the app behind.
 - [ ] `saf` and Return, typed fast right after ⌃⇧D, opens Safari. ⌘↩ shows it in Finder. A sum's Return copies it, and the app behind has the keys again.
+- [ ] The ⌘Space guide, with Spotlight on ⌘Space: turning it off in System Settings ticks step 1 within a second, ⌘Space ticks step 2, and after step 3 it opens the panel. Back to ⌃⇧D brings that back. With Raycast on ⌘Space, both open, as the guide says.
 - [ ] Opening Drawer from Finder while it runs shows the panel, and what's chosen works on the app used before. With Settings open it brings Settings forward instead.
 - [ ] In a macOS account that never had Drawer, the welcome window opens. Copying something and typing `;date` do nothing until it's done or closed, then both work. Turn On… for Screen Recording comes back to that page after Quit & Reopen, with Allowed. After Done, Open at login is as chosen, and the second start doesn't ask about updates (in a release).
 - [ ] Updating from an earlier version doesn't show the welcome window, and Typemark and Tilemark stay as they were.

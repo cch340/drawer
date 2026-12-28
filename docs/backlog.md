@@ -2,9 +2,9 @@
 
 Tools and features to consider for Drawer. Nothing here is started or promised; the order is a suggestion.
 
-## Drawer's panel finds everything (Mac first)
+## Drawer's panel finds everything (Windows)
 
-Open apps, find files, work out sums and search the web from ⌃⇧D, enough to replace Spotlight ([design](superpowers/specs/2026-12-28-panel-search-design.md)). Apps, files, sums, the web, snippets and clips are built on the Mac; the ⌘Space guide comes next.
+Open apps, find files, work out sums and search the web from ⌃⇧D, enough to replace Spotlight ([design](superpowers/specs/2026-12-28-panel-search-design.md)). The Mac has it. Windows is next, with a way to put it on Win+S. Later, on both: currency, word definitions, contacts, pages of the system's settings, short keywords of the person's own, and switching to an open window.
 
 ## Window management (Mac only)
 

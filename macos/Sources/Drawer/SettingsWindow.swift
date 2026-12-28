@@ -766,7 +766,10 @@ private struct ShortcutSettings: View {
     var body: some View {
         Form {
             // Tilemark's are in its own tab: there are nineteen.
-            Section("Drawer") { row(.openDrawer) }
+            Section("Drawer") {
+                row(.openDrawer)
+                SpaceGuideRow()
+            }
             ForEach(DrawerTool.allCases.filter { $0 != .tilemark }, id: \.self) { tool in
                 Section(tool.title) {
                     ForEach(CommandID.allCases.filter { $0.tool == tool && $0.textAction == nil }, id: \.self) { row($0) }
@@ -831,6 +834,9 @@ private struct ShortcutLabel: View {
         if let system = shortcut.clashingSystemScreenshotShortcut {
             return "macOS uses \(shortcut.display) for “\(system)”, so it won't reach Drawer until you turn that off."
         }
+        if shortcut == .commandSpace, let holder = SpaceGuide.holder(in: Shortcut.systemHotKeys) {
+            return "\(holder == .spotlight ? "Spotlight" : "macOS") uses \(shortcut.display), so it won't reach Drawer until you turn that off."
+        }
         if prefs.unavailableShortcuts.contains(id) {
             return "Another app is already using \(shortcut.display). Pick a different one."
         }
@@ -881,13 +887,7 @@ final class ShortcutRecording: ObservableObject {
                 NSSound.beep() // needs ⌃, ⌥ or ⌘
                 return
             }
-            // One shortcut can only do one thing: take it off any other command.
-            var updated = prefs.shortcuts
-            for other in CommandID.allCases where other != id && updated[other] == shortcut {
-                updated[other] = nil
-            }
-            updated[id] = shortcut
-            prefs.shortcuts = updated
+            prefs.give(shortcut, to: id)
             stop()
         }
     }

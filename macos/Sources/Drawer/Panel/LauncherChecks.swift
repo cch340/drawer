@@ -30,6 +30,7 @@ enum LauncherChecks {
         installed()
         files()
         texts()
+        space()
         arrows()
         keys()
         print("RESULT: \(failures == 0 ? "all \(count) checks pass" : "\(failures) of \(count) checks fail")")
@@ -394,6 +395,74 @@ enum LauncherChecks {
         // Kept out of captures with clips in it, as the history is.
         eq([LauncherController.sharing(isRecording: false, clips: nil), LauncherController.sharing(isRecording: false, clips: .readOnly)], [.readOnly, .readOnly])
         eq([LauncherController.sharing(isRecording: false, clips: NSWindow.SharingType.none), LauncherController.sharing(isRecording: true, clips: .readOnly)], [NSWindow.SharingType.none, .none])
+    }
+
+    // MARK: - ⌘Space
+
+    private static func space() {
+        // Who has it, from macOS's list.
+        func entry(_ on: Bool?, _ keys: [Int]?) -> [String: Any] {
+            var entry: [String: Any] = [:]
+            if let on { entry["enabled"] = on }
+            if let keys { entry["value"] = ["parameters": keys, "type": "standard"] as [String: Any] }
+            return entry
+        }
+        let command = 1 << 20, control = 1 << 18, space = [32, kVK_Space, command]
+        eq(SpaceGuide.holder(in: [:]), .spotlight, "never changed means on")
+        eq(SpaceGuide.holder(in: ["64": entry(true, space)]), .spotlight)
+        eq(SpaceGuide.holder(in: ["64": entry(true, nil)]), .spotlight, "on, without its keys")
+        eq(SpaceGuide.holder(in: ["64": entry(false, space)]), nil, "switched off")
+        eq(SpaceGuide.holder(in: ["64": entry(true, [32, kVK_Space, command | control])]), nil, "moved to other keys")
+        eq(SpaceGuide.holder(in: ["64": entry(false, space), "60": entry(true, space)]), .other, "another of macOS's")
+        eq(SpaceGuide.holder(in: ["64": entry(false, space), "60": entry(false, space), "61": entry(true, [32, kVK_Space, control]), "79": entry(true, nil), "80": entry(true, [65535, -1, -1])]), nil)
+
+        // The steps.
+        var holder: SpaceGuide.Holder? = .spotlight, shortcuts = Preferences.defaultShortcuts, press: (() -> Void)?
+        func guide() -> SpaceGuide {
+            SpaceGuide(.init(holder: { holder }, launcher: { nil }, shortcuts: { shortcuts },
+                             use: { new in shortcuts = shortcuts.filter { $0.value != new }; shortcuts[.openDrawer] = new },
+                             listen: { press = $0; return { press = nil } }))
+        }
+        var g = guide()
+        g.use()
+        check(!g.canUse && shortcuts == Preferences.defaultShortcuts, "nothing changes while Spotlight has it")
+        holder = nil
+        g.look()
+        check(g.holder == nil && !g.canUse, "nor before it was pressed")
+        press?()
+        check(g.arrived && g.canUse, "it arrived")
+        holder = .spotlight
+        g.look()
+        check(!g.canUse, "Spotlight took it back")
+        holder = nil
+        g.look()
+        g.use()
+        check(g.isOn && shortcuts[.openDrawer] == .commandSpace && press == nil, "in use, and not listened for twice")
+        eq(shortcuts.count, Preferences.defaultShortcuts.count, "the others stay")
+        g.goBack()
+        eq(shortcuts, Preferences.defaultShortcuts, "and back")
+        check(!g.isOn && g.wentBack && !g.arrived && press != nil, "to be tried again")
+        g.stop()
+        check(press == nil, "closed, it stops listening")
+
+        let own = Shortcut(keyCode: kVK_Space, carbonModifiers: optionKey)
+        shortcuts[.openDrawer] = own
+        g = guide()
+        press?()
+        g.use()
+        g.goBack()
+        eq(shortcuts[.openDrawer], own, "back to the person's own shortcut")
+        g.stop()
+        shortcuts[.openDrawer] = .commandSpace
+        g = guide()
+        check(g.isOn && press == nil, "opened again later")
+        eq(g.back, Preferences.defaultShortcuts[.openDrawer], "it goes back to Drawer's own")
+        g.stop()
+        shortcuts = [.area: .commandSpace]
+        g = guide()
+        check(g.command == .area && g.canUse && press == nil, "another command of Drawer's has it")
+        g.use()
+        eq(shortcuts, [.openDrawer: .commandSpace], "which gives it up")
     }
 
     // MARK: - The shared cases

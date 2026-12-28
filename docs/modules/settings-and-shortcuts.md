@@ -71,7 +71,7 @@ Stores only `keyCode` (a physical key) and `carbonModifiers` (`cmdKey | shiftKey
 | 4 Typemark | `TypemarkSettingsView`: expand snippets (`!paused`), the status (with Turn On… when the permission is missing), Edit Snippets…, when to expand, excluded apps |
 | 5 Tilemark | `TilemarkSettingsView`: change a half's size when pressed again, and a `ShortcutRecorder` per layout (nineteen, so the tab scrolls) |
 | 6 Screenmark | `ScreenmarkSettingsView`: what to record, what to show whoever watches, frames per second, countdown, save folder (the bar changes the same settings) |
-| 7 Shortcuts | A `ShortcutRecorder` for Drawer's panel and per command of the other tools, grouped by tool, with a section for single text actions, warnings, a button to System Settings' Keyboard pane, restore defaults |
+| 7 Shortcuts | A `ShortcutRecorder` for Drawer's panel, with **Use ⌘Space…** under it (`SpaceGuideRow`, see [App shell](app-shell.md)), and per command of the other tools, grouped by tool, with a section for single text actions, warnings, a button to System Settings' Keyboard pane, restore defaults |
 | 8 About | Icon, name, version from `Info.plist` |
 
 `SettingsWindowController.Tab` has the same order. `SettingsWindowController.clipmark` is set by `AppDelegate` so the Clipmark tab can clear and count the history, and `SettingsWindowController.typemark` for the Typemark tab (set it before the window is first shown).
@@ -90,10 +90,10 @@ While recording:
 |---|---|
 | Esc | Keep the old shortcut |
 | Delete / Forward Delete | Remove the shortcut |
-| A valid combination | Set it, and remove the same combination from any other command |
+| A valid combination | Set it, and remove the same combination from any other command (`Preferences.give`) |
 | No ⌃, ⌥ or ⌘ | Beep, keep listening |
 
-Each row shows an orange note when its shortcut won't reach Drawer: either `clashingSystemScreenshotShortcut`, or the command is in `unavailableShortcuts` because another app owns the combination.
+Each row shows an orange note when its shortcut won't reach Drawer: `clashingSystemScreenshotShortcut`, ⌘Space while macOS uses it (`SpaceGuide.holder`), or the command is in `unavailableShortcuts`. macOS doesn't say when another app has the combination, so that last one hardly ever shows.
 
 ## Checking changes
 

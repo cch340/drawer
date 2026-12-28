@@ -36,6 +36,7 @@ import ImageIO
 ///   Drawer --debug-clipmark-checks         (Clipmark's logic: model, search, store, capture rules)
 ///   Drawer --debug-action-checks           (text actions: each action, what one comes to, late copies)
 ///   Drawer --debug-actions [--text "…"] [--from-clipboard|--read-only] [--query json] [--quit-after 6]   (the text actions panel; choosing only prints it)
+///   Drawer --debug-space-guide spotlight|free|tried|on [--other Raycast]   (the guide that puts the panel on ⌘Space, in that state: Spotlight has it, it's free, it was pressed, it's in use; --other: that launcher is running; changes nothing)
 ///   Drawer --debug-launcher-checks [--cases panel-cases.json]   (Drawer's panel: what it offers and finds, sums, its keys)
 ///   Drawer --debug-launcher [--query rec] [--tool cropmark] [--recording running|paused] [--used] [--snippets] [--clips [--show-in-captures]] [--allow] [--preview] [--real] [--quit-after 6]   (the panel, every tool on, over a few apps every Mac has and made-up files; --used: some were used before; --snippets, --clips: lists samples of those too, --clips hiding it from captures as by default; --allow: macOS hasn't asked about folders yet; --preview: the first file's; --real: this Mac's apps and files; choosing only prints it)
 ///   Drawer --debug-file-search rea         (how many files the panel finds, where and how fast; prints no names)
@@ -370,7 +371,7 @@ enum DebugHarness {
         }
 
         // Settings window or a sample pop-up, no image needed.
-        if flag == "--debug-settings" || flag == "--debug-toast" {
+        if ["--debug-settings", "--debug-toast", "--debug-space-guide"].contains(flag) {
             let app = NSApplication.shared
             app.setActivationPolicy(.accessory)
             app.mainMenu = MainMenu.make()
@@ -387,6 +388,11 @@ enum DebugHarness {
                 if args.contains("--updates") { Updater.shared.pretend(available: argument("--update")) }
                 let tab = SettingsWindowController.Tab(rawValue: Int(argument("--debug-settings") ?? "") ?? 0) ?? .general
                 SettingsWindowController.shared.show(tab)
+            } else if flag == "--debug-space-guide" {
+                guard let mac = pretendSpace(argument(flag) ?? "", launcher: argument("--other")) else { print("no such state"); exit(1) }
+                SpaceGuideRow.pretend = mac
+                SettingsWindowController.typemark = sampleTypemark() // or its tab is missing, and the others move up
+                SettingsWindowController.shared.show(.shortcuts)
             } else {
                 Toast.show("Copied text (3 lines)", detail: "Important line of text to highlight and two more",
                            symbol: "text.viewfinder", duration: 10)
@@ -827,6 +833,19 @@ enum DebugHarness {
         let clipmark = ClipmarkController(store: store, live: false)
         self.clipmark = clipmark
         return clipmark
+    }
+
+    /// A Mac for the ⌘Space guide, in one of its states. Nothing real is looked at, listened for or changed.
+    private static func pretendSpace(_ state: String, launcher: String?) -> SpaceGuide.Mac? {
+        guard ["spotlight", "free", "tried", "on"].contains(state) else { return nil }
+        var shortcuts = Preferences.defaultShortcuts
+        if state == "on" { shortcuts[.openDrawer] = .commandSpace }
+        return SpaceGuide.Mac(holder: { state == "spotlight" ? .spotlight : nil }, launcher: { launcher }, shortcuts: { shortcuts },
+                              use: { shortcuts[.openDrawer] = $0; print("USE \($0.display)") },
+                              listen: { arrived in
+                                  if state == "tried" { Task { arrived() } }
+                                  return {}
+                              })
     }
 
     private static func sampleTypemark() -> TypemarkController {
