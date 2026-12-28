@@ -1,5 +1,5 @@
 {
-  "about": "What Drawer's panel works out and how well a name matches, for both apps: macos/Sources/Drawer/Panel (Sum, Conversion, PanelRanking, WebSearch). Run on the Mac by --debug-launcher-checks; Windows doesn't have it yet.",
+  "about": "What Drawer's panel works out and how well a name matches, for both apps: macos/Sources/Drawer/Panel (Sum, Conversion, PanelRanking, WebSearch). and windows/drawer/src/panel. Run on the Mac by --debug-launcher-checks, on Windows by cargo test (panel/cases.rs).",
   "sums": [
     ["1250*1.08", "1,350"], ["1,250 × 1.08", "1,350"], ["0.1+0.2", "0.3"], ["10/4", "2.5"], ["10/3", "3.3333333333"], ["2+3*4", "14"], ["(2+3)*4", "20"], ["-5+3", "-2"], ["3--2", "5"],
     ["15% of 85", "12.75"], ["50%", "0.5"], ["200+10%", "220"], ["200 - 10%", "180"], ["200*10%", "20"], ["8/50%", "16"], ["(10%) of 50", null],

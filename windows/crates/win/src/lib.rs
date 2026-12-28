@@ -3,6 +3,7 @@
 //! sign-in value) are passed in.
 
 pub mod access;
+pub mod apps;
 pub mod clipboard;
 pub mod clock;
 pub mod combos;
@@ -24,12 +25,20 @@ pub mod protect;
 pub mod registry;
 pub mod scheduler;
 pub mod shortcut;
+pub mod text;
 pub mod typing;
 pub mod winkeys;
 
 #[cfg(test)]
 pub(crate) mod test_util {
     use std::path::PathBuf;
+
+    /// Sets this process's COM security, which Windows allows once and only before other use of
+    /// COM: every test that uses COM calls this first, as Drawer does when it starts.
+    pub fn com_security() -> Result<(), String> {
+        static SET: std::sync::LazyLock<Result<(), String>> = std::sync::LazyLock::new(crate::access::allow_com_calls_from_ordinary_apps);
+        SET.clone()
+    }
 
     /// A fresh, empty folder under `%TEMP%\drawer-win-tests`.
     pub fn tempdir() -> PathBuf {

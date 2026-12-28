@@ -1,7 +1,7 @@
 # Drawer's panel finds everything: design
 
 Date: 2026-12-28
-Status: approved, and built on the Mac. Windows is next.
+Status: approved, and built on the Mac. On Windows, step 1 of the [order of work](#order-of-work) is built.
 
 ## Intent
 
@@ -180,9 +180,12 @@ By hand, with the real app: `saf` and Return typed fast; a preview over a full s
 
 ## Windows
 
-The same list, order, ranking and shared cases. Not looked into yet:
+The same list, order, ranking and shared cases.
 
-- **Apps** from the Start menu's list, Store apps included.
+**Apps** come from the Start menu's list (`shell:AppsFolder`), Store apps included. On the owner's PC it had 231 entries; 197 are left without links, help pages and uninstallers, read in 0.3 s. Icons take about 30 ms each. Explorer opens what's chosen, so that nothing gets `uiAccess` from Drawer.
+
+Not looked into yet:
+
 - **Files** from Windows' own search index.
 - **Win+S** in place of ⌘Space, freed as Win+V is now (`DisabledHotkeys`, `winkeys.rs`).
 - **Hiding** with `set_excluded`, as Clipmark's history does.

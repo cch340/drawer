@@ -376,6 +376,9 @@ pub mod glyph {
     pub const STOP: char = '\u{E71A}';
     pub const PAUSE: char = '\u{E769}';
     pub const PLAY: char = '\u{E768}';
+    pub const APP: char = '\u{ECAA}';
+    pub const CALCULATOR: char = '\u{E8EF}';
+    pub const GLOBE: char = '\u{E774}';
 }
 
 #[cfg(test)]

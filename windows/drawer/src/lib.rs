@@ -9,6 +9,7 @@ pub mod host;
 pub mod icon;
 pub mod install;
 pub mod launcher;
+pub mod panel;
 pub mod menu_icons;
 pub mod migrate;
 pub mod sandbox;

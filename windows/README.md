@@ -69,19 +69,26 @@ Drawer.exe --version
 
 ## The panel
 
-**Ctrl+Shift+D**, opening Drawer from Start (or double-clicking `Drawer.exe`), or **Open Drawer** in the tray menu shows a panel with everything Drawer can do:
+**Ctrl+Shift+D**, opening Drawer from Start (or double-clicking `Drawer.exe`), or **Open Drawer** in the tray menu shows a panel that opens apps, works out sums, searches the web and starts everything Drawer can do:
 
-- Type to search every feature. **↑ ↓** and **Enter** choose; so does a click. **Drawer settings** is one entry for all of Settings; what's on its pages finds it too ("theme", "shortcuts").
-- With nothing typed, the list has the last six things you started from it (suggestions, until there are any).
+- Type to search the apps in the Start menu (`calc`; `vsc` for Visual Studio Code; `winword`) and every feature. **↑ ↓** and **Enter** choose; so does a click. **Ctrl+Enter** shows an app's program in its folder (Store apps have none, and open).
+- A sum (`15% of 85`, `1250*1.08`) or a conversion (`10 kg in lb`, `32f to c`) shows its answer, and Enter copies it.
+- The last row searches the web for what's typed, or opens it if it's an address (`github.com`). The search engine is in **Settings › General**.
+- **Drawer settings** is one entry for all of Settings; what's on its pages finds it too ("theme", "shortcuts").
+- With nothing typed, the list has the last six things you started from it (suggestions, until there are any). What you use most also comes first among equally good matches. That's kept in `%APPDATA%\Drawer\panel.json`, never with what you typed; **Forget** in Settings › General empties it.
 - The row at the bottom has the tools that are on. Click one, or press **Tab**, for its features as tiles.
 - **Esc** goes back, then closes. So does the shortcut, or a click anywhere else.
 
 It doesn't open by itself when Drawer starts at sign-in, from a `cropmark://` link or after an update. The sign-in entry has `--signed-in` for this; one made by an older version is rewritten at the next start.
 
-Things to know before changing it (`drawer\src\launcher.rs`, and `open_launcher` to `start_feature` in `app.rs`):
+Things to know before changing it (`drawer\src\launcher.rs`, what it finds in `drawer\src\panel\`, and `open_launcher` to `start_feature` in `app.rs`):
 
 - Enter acts when it's let go. A held Enter would go on repeating into the app behind.
 - The app it opened over gets the focus back before a feature starts, because pasting and Text actions work on that app. Features that see the screen wait a little longer, so that the panel is gone from it.
+- Apps and web pages are opened while the panel still has the focus: only then may Drawer let another app come forward (`apps::let_others_come_forward`). The focus isn't given back first.
+- Explorer opens them, not Drawer (`drawer_win::apps`), so that they don't get the permission to work over administrator apps from it.
+- Apps come from Windows' own list (`shell:AppsFolder`), without its links, help pages and uninstallers. Reading it takes about 0.3 s, so that's done when Drawer starts and again each time the panel opens, for the next time. A list that's showing doesn't change. Icons take about 30 ms each and are read as they're needed.
+- What's a sum, a conversion or an address, and how well a name matches, is the same on the Mac: `shared/panel-cases.json` has the cases, and both apps' tests run them.
 
 ## The tray menu
 
@@ -175,7 +182,7 @@ Each tool keeps its own file: `%APPDATA%\Drawer\settings.json` (which tools are 
 
 - `--debug-settings 0-8 [--grab-to out.png] [--theme light|dark] [--accent teal]`: the Settings window on General, Appearance, Cropmark, Clipmark, Typemark, Screenmark, Shortcuts, Sync or About, over default settings and a sample history. `--transfer export`, or `--transfer import --file f.drawer`, opens General's Export or Import panel (an import there changes only the samples). `8 --update 1.3.0 [--update-state checking|downloading|installing|failed]`, or `8 --update-state newest|idle`, shows About with its Updates as in a release. `7 --sync on` shows Sync in one of its states (`docs/modules/sync.md` lists them). With `--lose-gpu-after S` it also checks that Settings shares the tools' graphics device (`GPU generation 0`) and recovers after a loss.
   `6 --actions` lists the text actions and their shortcuts on the Shortcuts page, and `--scroll 400` starts that far down any page.
-- `--debug-launcher [--query rec] [--tool cropmark] [--recording running|paused]`: the panel, over the same samples and with the flags above. Choosing something only prints it (`CHOSE capture-area`).
+- `--debug-launcher [--query rec] [--tool cropmark] [--recording running|paused] [--used] [--real]`: the panel, over the same samples and with the flags above. It has a few sample apps, or with `--real` this PC's. `--used`: as if some things were used before. Choosing something only prints it (`CHOSE capture-area`).
 - Clipmark's: `--debug-popup`, `--debug-actions`, `--debug-read` (see [tools/clipmark/README.md](tools/clipmark/README.md)).
 - Typemark's: `--debug-snippets`, `--debug-expand "typed text"`, `--debug-form ;reply`, `--debug-search` (see [tools/typemark/README.md](tools/typemark/README.md)). None watches the keyboard or types anywhere.
 - Screenmark's: `--debug-screenmark …`, `--debug-record-check`, `--debug-record`, `--debug-export`, `--debug-video` (see [tools/screenmark/README.md](tools/screenmark/README.md)). They record only a window Drawer draws, except `--debug-record`, which records the area it's given.
@@ -211,6 +218,7 @@ Not yet checked on the installed copy, because it needs a person at the keyboard
 - [ ] One drawer icon appears in the tray (the old Cropmark icon is gone) and suits the taskbar theme (flip Windows light or dark mode to see it redraw).
 - [ ] Your Cropmark settings carried over (Settings › Cropmark and Shortcuts show what you had).
 - [ ] If Cropmark started at sign-in before, Settings › General › Open at login is on, and `HKCU\...\Run` has `Drawer` and no `Cropmark`.
+- [ ] In Drawer's panel: `calc` and Enter typed fast opens Calculator in front; so do a desktop app, a web search and `github.com`, also with Drawer in Program Files. Ctrl+Enter on a desktop app shows it in its folder. Enter on `15% of 85` copies 12.75, and the app behind has the focus again.
 - [ ] Each of the six shortcuts works. Any that can't be registered shows a warning in Settings › Shortcuts.
 - [ ] Each tray item works, including the four delayed captures with their "Capturing in N…" toasts, and Pause and Clear for the clipboard history.
 - [ ] `start cropmark://area` from a terminal starts an area capture; `start cropmark://settings` opens Settings on the Cropmark page.

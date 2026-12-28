@@ -11,7 +11,8 @@ use crate::migrate::{self, MUTEX, WINDOW_CLASS};
 use crate::settings::{DrawerSettings, Step};
 use crate::settings_window::{HEIGHT as SETTINGS_HEIGHT, MIN_SIZE as SETTINGS_MIN, Page, SettingsWindow, WIDTH as SETTINGS_WIDTH};
 use crate::tray::{Tray, TrayAction};
-use crate::launcher::{self, Feature, Launcher, SIZE as LAUNCHER_SIZE};
+use crate::launcher::{Answer, Feature, Item, Launcher, SIZE as LAUNCHER_SIZE};
+use crate::panel::{Panel, apps::AppList, usage::{self, Used}};
 use crate::welcome::{SIZE as WELCOME_SIZE, WelcomeWindow};
 use clipmark::store::Store;
 use drawer_shell::Proxy;
@@ -115,7 +116,8 @@ fn live_tools(proxy: &EventLoopProxy<DrawerEvent>, pool: &GpuPool) -> (Tools, Op
     let typemark = typemark::app::App::open(Proxy::mapped(proxy.clone(), DrawerEvent::Typemark), pool.clone());
     let screenmark = screenmark::app::App::open(Proxy::mapped(proxy.clone(), DrawerEvent::Screenmark), pool.clone());
     let settings = DrawerSettings::load(&DrawerSettings::path(false));
-    (Tools { cropmark, clipmark, typemark, screenmark, settings, login: LoginStore::Registry, updates: crate::updates::Updates::new(), open_key: Default::default(), sync }, problem)
+    let panel = Panel { apps: AppList::new(Proxy::mapped(proxy.clone(), DrawerEvent::Shell)), used: Used::load(&Used::path(), &settings.recent) };
+    (Tools { cropmark, clipmark, typemark, screenmark, panel, settings, login: LoginStore::Registry, updates: crate::updates::Updates::new(), open_key: Default::default(), sync }, problem)
 }
 
 /// Tools for the harness and tests: Cropmark's and Typemark's settings in `dir`, a sample
@@ -134,7 +136,7 @@ pub(crate) fn harness_tools_with(
     let clipmark = clipmark::app::App::new(clip, pool.clone(), clipmark::debug::sample_store(), dir.join("clipmark.json"), false);
     let typemark = typemark::app::App::new(typ, pool.clone(), dir.join("typemark.json"), dir.join("snippets.json"), false);
     let screenmark = screenmark::app::App::new(rec, pool, dir.join("screenmark.json"), false);
-    Tools { cropmark, clipmark, typemark, screenmark, settings, login: LoginStore::Local(false), updates: Default::default(), open_key: Default::default(), sync: Default::default() }
+    Tools { cropmark, clipmark, typemark, screenmark, settings, login: LoginStore::Local(false), updates: Default::default(), open_key: Default::default(), sync: Default::default(), panel: Default::default() }
 }
 
 /// [`harness_tools_with`] for tests, with no event loop to send to.
@@ -284,6 +286,7 @@ impl Drawer {
         self.tools.typemark.start();
         self.tools.screenmark.start();
         if self.live {
+            self.tools.panel.apps.refresh();
             match Tray::new(&mut self.tools, registry::taskbar_is_light()) {
                 Ok(tray) => self.tray = Some(tray),
                 Err(e) => eprintln!("{e}"),
@@ -442,7 +445,16 @@ impl Drawer {
             ShellEvent::AlreadyRunning => self.open_launcher(Launcher::default(), None, None, el),
             ShellEvent::HotKey if self.launcher.is_some() => self.launcher_done(None, true, el),
             ShellEvent::HotKey => self.open_launcher(Launcher::default(), input::foreground_window(), None, el),
-            ShellEvent::LauncherDone { feature, refocus } => self.launcher_done(feature, refocus, el),
+            ShellEvent::LauncherDone { answer, refocus } => self.launcher_done(answer.map(|a| *a), refocus, el),
+            ShellEvent::PanelChanged => {
+                if let Some((id, _)) = self.launcher {
+                    self.host.request_repaint(id);
+                }
+            }
+            ShellEvent::OpenFailed { name, why } => {
+                use cropmark::ui::toast::{ToastContent, glyphs};
+                self.tools.cropmark.toast(ToastContent::new(format!("Couldn't open {name}"), glyphs::WARNING).detail(why));
+            }
             ShellEvent::Start(feature) => self.start_feature(feature, el),
             ShellEvent::ThemeChanged => {
                 if let Some(tray) = &mut self.tray {
@@ -685,6 +697,8 @@ impl Drawer {
             kind: WindowKind::Panel,
             focus: self.live,
         };
+        // For the next time: an app may have been installed.
+        self.tools.panel.apps.refresh();
         // A recording that's running mustn't show it.
         let recording = self.tools.screenmark.recording().is_some();
         match self.host.open_with(el, spec, Box::new(content), &mut self.tools, &mut self.events, |hwnd| drawer_win::exclude::set_excluded(hwnd, recording)) {
@@ -703,16 +717,44 @@ impl Drawer {
         }
     }
 
-    /// The panel was answered: closes it, gives the focus back, and starts what was chosen.
-    fn launcher_done(&mut self, feature: Option<Feature>, refocus: bool, el: &ActiveEventLoop) {
+    /// The panel was answered: closes it, gives the focus back if that's needed, and starts or
+    /// opens what was chosen.
+    fn launcher_done(&mut self, answer: Option<Answer>, refocus: bool, el: &ActiveEventLoop) {
         let Some((id, target)) = self.launcher.take() else { return };
         if !self.live {
-            println!("CHOSE {}", feature.map_or("nothing".into(), Feature::key));
+            println!(
+                "CHOSE {}",
+                match answer {
+                    None => "nothing".into(),
+                    Some(Answer::Show(app)) => format!("to show {}", app.name),
+                    Some(Answer::Choose(Item::Feature(entry))) => entry.feature.key(),
+                    Some(Answer::Choose(item)) => item.name(),
+                }
+            );
             self.host.close(id);
             return;
         }
+        if let Some(Answer::Choose(item)) = &answer
+            && let Some(key) = item.key()
+        {
+            self.tools.panel.used.note(&key, usage::now());
+        }
+        let mut copy = None;
+        let feature = match answer {
+            Some(Answer::Choose(Item::Feature(entry))) => Some(entry.feature),
+            Some(Answer::Choose(Item::Answer { copied, .. })) => {
+                copy = Some(copied);
+                None
+            }
+            Some(answer) => {
+                self.open_chosen(answer);
+                // What was opened comes forward, not the app behind.
+                self.host.close(id);
+                return;
+            }
+            None => None,
+        };
         if let Some(feature) = feature {
-            launcher::remember(&mut self.tools.settings.recent, feature);
             if feature.sees_screen()
                 && let Some(hwnd) = self.host.hwnd(id)
             {
@@ -730,10 +772,39 @@ impl Drawer {
         if refocus && let Some(target) = target.filter(|t| input::is_window(*t)) {
             input::bring_to_front(target);
         }
+        if let Some(text) = copy {
+            use cropmark::ui::toast::{ToastContent, glyphs};
+            let toast = match drawer_win::clipboard::copy_text(&text) {
+                Ok(()) => ToastContent::new(format!("Copied {text}"), glyphs::COPY),
+                Err(e) => ToastContent::new(format!("Couldn't copy {text}"), glyphs::WARNING).detail(e),
+            };
+            self.tools.cropmark.toast(toast);
+        }
         if let Some(feature) = feature {
             let wait = if feature.sees_screen() { SCREEN_DELAY } else { FOCUS_DELAY };
             self.scheduler.add(Instant::now() + wait, ShellEvent::Start(feature));
         }
+    }
+
+    /// Opens an app or a web page chosen in the panel. Call it while the panel still has the
+    /// focus, so that what opens may take it.
+    fn open_chosen(&mut self, answer: Answer) {
+        use drawer_win::apps;
+        apps::let_others_come_forward();
+        let proxy = self.shell_proxy.clone();
+        // On a thread of its own: Explorer may take a moment, and Typemark's keyboard hook can't wait.
+        std::thread::spawn(move || {
+            let (name, result) = match answer {
+                Answer::Show(app) => (app.name, app.path.map_or(Ok(()), |p| apps::show_in_folder(&p))),
+                Answer::Choose(Item::App(app)) => (app.name, apps::open(&app.id)),
+                Answer::Choose(Item::Open { url, typed }) => (typed, apps::open_address(&url)),
+                Answer::Choose(Item::Search(text, web)) => (web.title().into(), apps::open_address(&web.url(&text))),
+                Answer::Choose(Item::Feature(_) | Item::Answer { .. }) => return,
+            };
+            if let Err(why) = result {
+                let _ = proxy.send_event(ShellEvent::OpenFailed { name, why });
+            }
+        });
     }
 
     fn start_feature(&mut self, feature: Feature, el: &ActiveEventLoop) {

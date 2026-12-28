@@ -17,9 +17,10 @@
 //!   tools made, and a new number after a loss means it recovered.
 //!   With `6 --actions`, the Shortcuts page lists every text action and its shortcut. `--scroll
 //!   400` starts that far down the page.
-//! - `--debug-launcher [--query rec] [--tool cropmark] [--recording running|paused]`: the panel that
-//!   opens Drawer, over the same sample tools, with `--debug-settings`' other flags. Choosing
-//!   something only prints `CHOSE capture-area`.
+//! - `--debug-launcher [--query rec] [--tool cropmark] [--recording running|paused] [--used] [--real]`:
+//!   the panel that opens Drawer, over the same sample tools and a few sample apps, with
+//!   `--debug-settings`' other flags. `--used`: as if some were used before. `--real`: this PC's
+//!   apps. Choosing something only prints `CHOSE capture-area`.
 //! - `--debug-welcome welcome|import|tools|permissions|ready`: a step of the welcome window a new
 //!   install starts with, over the same sample tools, with `--debug-settings`' other flags.
 //!   `import` needs `--file f.drawer`. `welcome --sync waiting|found|on|syncing`: after Continue with
@@ -117,6 +118,17 @@ fn settings(args: &[String]) -> i32 {
     drawer.show_actions_at_start = args.iter().any(|a| a == "--actions");
     drawer.scroll_at_start = value(args, "--scroll").and_then(|s| s.parse::<f32>().ok());
     drawer.launcher_at_start = panel.map(|panel| (panel, at));
+    if drawer.launcher_at_start.is_some() {
+        use crate::panel::apps::{AppList, samples};
+        let proxy = drawer_shell::Proxy::mapped(event_loop.create_proxy(), DrawerEvent::Shell);
+        let real = args.iter().any(|a| a == "--real");
+        drawer.tools.panel.apps = if real { AppList::new(proxy) } else { AppList::only(samples(), Some(proxy)) };
+    }
+    if args.iter().any(|a| a == "--used") {
+        for (i, key) in ["record-area", "app:MSEdge", "history", "app:Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"].iter().enumerate() {
+            drawer.tools.panel.used.note(key, crate::panel::usage::now() + i as f64 / 1000.0);
+        }
+    }
     drawer.report_window = true;
     let version = value(args, "--update");
     let state = value(args, "--update-state");

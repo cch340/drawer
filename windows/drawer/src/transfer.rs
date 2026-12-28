@@ -121,6 +121,8 @@ pub struct FileSettings {
     pub fuzzy_search: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expand: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web_search: Option<String>,
     /// What only makes sense on a Mac: kept as it is, never applied here.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mac: Option<serde_json::Value>,
@@ -554,6 +556,7 @@ pub fn settings(tools: &Tools) -> FileSettings {
         rows_as: name(&clip.rows_as),
         fuzzy_search: Some(clip.fuzzy_search),
         expand: name(&typ.expand),
+        web_search: name(&tools.settings.web_search),
         mac: None,
         windows: Some(WindowsSettings {
             cropmark_shortcuts: Command::ALL.into_iter().filter_map(|c| crop.shortcut(c).map(|s| (c, s))).collect(),
@@ -848,6 +851,7 @@ pub(crate) fn apply_settings(s: &FileSettings, tools: &mut Tools) {
         set(&mut clip.fuzzy_search, s.fuzzy_search);
     }
     set(&mut tools.typemark.settings_mut().expand, named(&s.expand));
+    set(&mut tools.settings.web_search, named(&s.web_search));
     if let Some(w) = &s.windows {
         let crop = tools.cropmark.settings_mut();
         let shortcuts: BTreeMap<Command, Shortcut> = w.cropmark_shortcuts.clone();
@@ -1174,11 +1178,13 @@ mod tests {
         s.mac = Some(serde_json::json!({"tilemarkCycles": true}));
         s.appearance = Some("from the future".into());
         s.accent = Some("teal".into());
+        s.web_search = Some("duckduckgo".into());
         s.default_tool = Some("crop".into());
         let mac = TransferFile { platform: "mac".into(), settings: Some(s), ..TransferFile::new(0) };
         let theme = here.settings.theme;
         apply(&mac, Parts::ALL, &mut here).unwrap();
         assert_eq!((here.settings.theme, here.settings.accent), (theme, AccentChoice::Teal), "unknown values are left out");
+        assert_eq!(here.settings.web_search, crate::panel::web::WebSearch::DuckDuckGo);
         assert_eq!(here.cropmark.settings().default_tool, cropmark::annotations::model::Tool::Step, "a tool that can't start the editor is left out");
         assert_eq!(here.clipmark.settings().ignored_apps, ["Secret.exe"], "a Mac's file leaves the app lists");
         assert!(left_out(&mac, Parts::default(), &Preview::default()).is_empty(), "nothing picked, nothing to say");

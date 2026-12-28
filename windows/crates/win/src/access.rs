@@ -262,8 +262,7 @@ mod tests {
     #[test]
     fn com_lets_this_user_in_from_ordinary_integrity() {
         assert_eq!(com_access_sddl("S-1-5-21-1"), "O:S-1-5-21-1G:S-1-5-21-1D:(A;;0x7;;;S-1-5-21-1)(A;;0x7;;;SY)S:(ML;;NX;;;ME)");
-        // The only test that sets this process's COM security (it can be set once).
-        assert_eq!(allow_com_calls_from_ordinary_apps(), Ok(()));
+        assert_eq!(crate::test_util::com_security(), Ok(()));
     }
 
     #[test]

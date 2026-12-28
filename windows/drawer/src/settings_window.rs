@@ -6,6 +6,7 @@
 //! a card (an icon, a title, a one-line description, its control on the right). The accent
 //! marks only switches, radio buttons, the chosen page and the shortcut being recorded.
 
+use crate::panel::web::WebSearch;
 use crate::events::ShellEvent;
 use crate::host::{DrawerCtx, DrawerUi, UiWindow};
 use clipmark::app::ClipKey;
@@ -405,9 +406,33 @@ impl SettingsWindow {
             }
         });
         note(ui, "A tool that's off has no shortcuts or menu items: Clipmark stops keeping what you copy, and Typemark stops watching what you type. Settings, history and snippets are kept.");
+        self.panel(ui, app);
         let proxy = self.proxy.clone();
         self.transfer.show(ui, app, proxy.as_ref());
         self.problem_line(ui);
+    }
+
+    /// What Drawer's panel does with what's typed in it.
+    fn panel(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {
+        section(ui, "Drawer's panel");
+        card(ui, |ui| {
+            let web = &mut app.tools.settings.web_search;
+            setting_row(ui, Some(glyph::GLOBE), "Search the web with", Some("In your browser, when you choose it"), |ui| {
+                egui::ComboBox::from_id_salt("web-search").selected_text(web.title()).width(150.0).show_ui(ui, |ui| {
+                    for choice in WebSearch::ALL {
+                        ui.selectable_value(web, choice, choice.title());
+                    }
+                });
+            });
+            divider(ui);
+            let used = &mut app.tools.panel.used;
+            let about = "What you open most from the panel comes first in it. That's kept on this PC only, and never what you typed.";
+            if setting_row(ui, Some(glyph::HISTORY), "Forget what I've used", Some(about), |ui| ui.add_enabled_ui(!used.is_empty(), |ui| button(ui, None, "Forget")).inner.clicked()) {
+                used.forget();
+            }
+        });
+        let keys = app.tools.settings.open_shortcut.map_or("Choose Open Drawer in the tray menu".into(), |s| format!("Press {}", s.display()));
+        note(ui, &format!("{keys} to open apps, work out sums, search the web, and start everything Drawer does. Nothing you type there is sent anywhere until you choose the web."));
     }
 
     fn appearance(&mut self, ui: &mut Ui, app: &mut DrawerCtx) {

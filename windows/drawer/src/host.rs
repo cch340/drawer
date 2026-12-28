@@ -80,6 +80,7 @@ pub struct Tools {
     pub updates: crate::updates::Updates,
     pub open_key: OpenKey,
     pub sync: crate::sync::runner::Sync,
+    pub panel: crate::panel::Panel,
 }
 
 impl Tools {

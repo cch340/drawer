@@ -3,6 +3,7 @@
 //! (`%APPDATA%\Cropmark`, `%APPDATA%\Clipmark`), so Cropmark's settings from before Drawer
 //! carry over as they are.
 
+use crate::panel::web::WebSearch;
 use drawer_shell::theme::{Appearance, ThemeChoice};
 use drawer_win::shortcut::{MOD_CONTROL, MOD_SHIFT, Shortcut};
 use egui::Color32;
@@ -43,8 +44,12 @@ pub struct DrawerSettings {
     pub started_before: bool,
     /// Opens Drawer's panel; `None` when removed in Settings.
     pub open_shortcut: Option<Shortcut>,
-    /// The features started last from the panel, newest first (`Feature::key`).
+    /// The features started last from the panel, newest first, up to version 1.5.1. Since then
+    /// they're in `panel.json` (`panel::usage`), which starts with these.
+    #[serde(skip_serializing)]
     pub recent: Vec<String>,
+    /// Where the panel searches the web.
+    pub web_search: WebSearch,
     /// Where a new install is in the welcome window; `None` once it's done, and for everyone
     /// who had Drawer before it. Until then nothing watches the clipboard or the keyboard.
     pub welcome: Option<Step>,
@@ -67,6 +72,7 @@ impl Default for DrawerSettings {
             started_before: false,
             open_shortcut: Some(DEFAULT_OPEN_SHORTCUT),
             recent: Vec::new(),
+            web_search: WebSearch::Google,
             welcome: None,
         }
     }
@@ -201,9 +207,11 @@ mod tests {
         assert_eq!(DrawerSettings::load(&path), changed);
         let json = std::fs::read_to_string(&path).unwrap();
         assert!(json.contains("\"theme\": \"dark\"") && json.contains("\"accent\": \"teal\""), "{json}");
-        std::fs::write(&path, r#"{ "cropmark": false }"#).unwrap();
+        std::fs::write(&path, r#"{ "cropmark": false, "recent": ["history"] }"#).unwrap();
         let old = DrawerSettings::load(&path);
         assert_eq!((old.theme, old.accent), (ThemeChoice::System, AccentChoice::Magenta), "files from before Appearance");
+        assert_eq!((old.recent.as_slice(), old.web_search), (["history".to_string()].as_slice(), WebSearch::Google));
+        assert!(!serde_json::to_string(&old).unwrap().contains("recent"), "it's in panel.json from now on");
         assert_eq!(old.welcome, None, "people updating don't see the welcome window");
         assert_eq!(old.daily_updates, None, "nobody has been asked yet");
         assert_eq!(old.open_shortcut.unwrap().display(), "Ctrl+Shift+D");
