@@ -54,6 +54,8 @@ struct TransferFile: Codable, Sendable {
         var hideFromCapture: Bool?
         var rowsAs: String?
         var fuzzySearch: Bool?
+        /// Where Drawer's panel searches the web.
+        var webSearch: String?
         var expand: String?
         /// What only makes sense on another Mac.
         var mac: Mac?

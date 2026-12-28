@@ -65,7 +65,7 @@ enum Transfer {
             annotationSize: size.flatMap(StrokeSize.init(rawValue:)).map { String(describing: $0) },
             rowsIntoCollection: prefs.rowsIntoCollection,
             maxClips: clip.maxClips, maxImageMB: clip.maxImageMB, hideFromCapture: clip.hideFromCapture,
-            rowsAs: clip.rowsAs.rawValue, fuzzySearch: clip.fuzzySearch, expand: type.expand.rawValue,
+            rowsAs: clip.rowsAs.rawValue, fuzzySearch: clip.fuzzySearch, webSearch: prefs.webSearch.rawValue, expand: type.expand.rawValue,
             mac: .init(shortcuts: Dictionary(uniqueKeysWithValues: prefs.shortcuts.map { ($0.key.rawValue, $0.value) }),
                        commands: CommandID.allCases.map(\.rawValue),
                        saveFolder: (prefs.saveFolderPath as NSString).abbreviatingWithTildeInPath,
@@ -233,6 +233,7 @@ enum Transfer {
         set(clip, \.hideFromCapture, s.hideFromCapture)
         set(clip, \.rowsAs, s.rowsAs.flatMap(RowsAs.init(rawValue:)))
         set(clip, \.fuzzySearch, s.fuzzySearch)
+        set(prefs, \.webSearch, s.webSearch.flatMap(WebSearch.init(rawValue:)))
         set(type, \.expand, s.expand.flatMap(ExpandWhen.init(rawValue:)))
         if let mac = s.mac {
             if let shortcuts = mac.shortcuts {

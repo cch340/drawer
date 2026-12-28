@@ -163,7 +163,13 @@ Change these in **Settings → Shortcuts**.
 | ⌃⇧8 | Record the full screen, or stop recording |
 | ⌃⇧9 | Pause or resume a recording |
 
-**Drawer's panel** has everything Drawer can do. Type to search it, choose with ↑ ↓ and Return, or press Tab for one tool's features. Before you type, it lists what you used last. **Open Drawer** in the menu bar menu shows it too, and so does opening Drawer again while it runs.
+**Drawer's panel** opens your apps and has everything Drawer can do. Type to search, choose with ↑ ↓ and Return, or press Tab for one tool's features. Before you type, it lists what you used last. On the Mac it also:
+
+- **opens apps:** `saf` for Safari, `vsc` for Visual Studio Code. ⌘↩ shows the app in Finder. What you open most comes first.
+- **works out sums and conversions:** `1250*1.08`, `15% of 85`, `10 kg in lb`, `32f to c`. Return copies the answer.
+- **searches the web** for what you typed, or opens it when it's an address. Nothing is sent before you choose that. Google, DuckDuckGo or Bing: Settings › General.
+
+**Open Drawer** in the menu bar menu shows it too, and so does opening Drawer again while it runs.
 
 **While selecting:** drag to select, click a window to take just that window, press **C** to copy the color under the pointer, and press **Esc** or right-click to cancel.
 
@@ -185,7 +191,7 @@ Change these in **Settings → Shortcuts**.
 
 <img src="docs/images/settings.png" width="360" alt="Drawer's Settings">
 
-- **General:** the permissions macOS has given Drawer, open at login, and which tools are on. A tool that's off has no shortcuts or menu items; Clipmark off doesn't watch the clipboard, and Typemark off (as it is at first) doesn't watch the keyboard. Their history and snippets are kept. **Export…** and **Import…** move Drawer to another device (below).
+- **General:** the permissions macOS has given Drawer, open at login, and which tools are on. A tool that's off has no shortcuts or menu items; Clipmark off doesn't watch the clipboard, and Typemark off (as it is at first) doesn't watch the keyboard. Their history and snippets are kept. Where Drawer's panel searches the web, and a button to forget what you've used in it. **Export…** and **Import…** move Drawer to another device (below).
 - **Appearance:** light, dark, or the macOS setting (the default), and one accent color for Drawer's own controls and marks: magenta (the default), the macOS accent color, or nine others. Open windows change at once. Annotation colors don't change.
 - **Cropmark:** what happens after a capture (open the editor, copy, save, copy and save, or pin), whether Copy closes the editor, the tool the editor starts with (Box by default), whether Split Rows keeps a table's rows together as a collection, the save folder, and the shutter sound.
 - **Clipmark:** keep clipboard history (off pauses it), hide from screenshots and screen sharing, fuzzy search (off by default), text actions, clips to keep (100 to 5000), Clear History (keeps pins), what pasting a table row puts on the clipboard, the collections (to delete one), and the apps whose copies are never kept.

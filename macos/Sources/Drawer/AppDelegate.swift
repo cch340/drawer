@@ -14,7 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private let typemark = TypemarkController()
     private let tilemark = TilemarkController()
     private let screenmark = ScreenmarkController()
-    private let launcher = LauncherController()
+    private let launcher = LauncherController(use: PanelUse(file: PanelUse.defaultFile, before: Preferences.shared.oldRecentFeatures))
+    private let apps = AppList()
     /// The window a new install starts with, while it's open.
     private var welcome: WelcomeWindowController?
     private let typeSettings = TypemarkSettings.shared
@@ -80,6 +81,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         launcher.entries = { [weak self] in self?.features() ?? [] }
         launcher.isRecording = { [weak self] in self?.screenmark.isRecording ?? false }
         launcher.start = { [weak self] in self?.start($0) }
+        launcher.apps = apps
+        apps.refresh()
+        SettingsWindowController.panelUse = launcher.use
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = Brand.menuBarImage()

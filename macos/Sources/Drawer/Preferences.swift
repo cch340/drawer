@@ -384,11 +384,12 @@ final class Preferences: ObservableObject {
     @Published var shortcuts: [CommandID: Shortcut] {
         didSet { saveShortcuts() }
     }
-    /// What was started from Drawer's panel last, newest first (`Feature.key`).
-    var recentFeatures: [String] {
-        get { defaults.stringArray(forKey: "recentFeatures") ?? [] }
-        set { defaults.set(newValue, forKey: "recentFeatures") }
+    /// Where Drawer's panel searches the web.
+    @Published var webSearch: WebSearch {
+        didSet { defaults.set(webSearch.rawValue, forKey: "webSearch") }
     }
+    /// What versions up to 1.5.1 kept of the panel's use (`PanelUse` does now).
+    var oldRecentFeatures: [String] { defaults.stringArray(forKey: "recentFeatures") ?? [] }
     /// True while the Settings window is listening for a new shortcut; global shortcuts pause meanwhile.
     @Published var isRecordingShortcut = false
     /// Shortcuts that couldn't be registered because another app already uses them.
@@ -413,6 +414,7 @@ final class Preferences: ObservableObject {
         screenmarkEnabled = defaults.object(forKey: "screenmarkEnabled") as? Bool ?? true
         tilemarkCycles = defaults.object(forKey: "tilemark.cycles") as? Bool ?? true
         welcome = WelcomeStep(rawValue: defaults.string(forKey: "welcome") ?? "")
+        webSearch = WebSearch(rawValue: defaults.string(forKey: "webSearch") ?? "") ?? .google
 
         if let data = defaults.data(forKey: "shortcuts"),
            let stored = try? JSONDecoder().decode([String: Shortcut].self, from: data) {

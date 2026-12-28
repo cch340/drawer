@@ -100,10 +100,10 @@ swift build
 | `--debug-transfer-checks` | Export and Import: the file, its password, merging; no UI |
 | `--debug-sync-checks [cases.json]` | Sync: `shared/sync-cases.json`, random changes, two Macs against a pretend Google; no UI. Run it in the repo or in `macos/` |
 | `--debug-clipmark-checks` | Clipmark's checks (store, search, model, clipboard rules), ported from the Windows tests; prints PASS/FAIL per check and a total |
-| `--debug-launcher-checks` | Drawer's panel: what it offers, the search, the arrows and the keys; no UI |
+| `--debug-launcher-checks [--cases panel-cases.json]` | Drawer's panel: what it offers and finds, sums and conversions (`shared/panel-cases.json`), the arrows and the keys; no UI |
 | `--debug-welcome-checks` | The welcome window: who gets it, its steps, the permissions it asks for; no UI |
 | `--debug-welcome welcome\|import\|tools\|permissions\|ready [--missing-permissions]` | A step of the window a new install starts with, every tool on. `import` opens its sheet over a sample file. Saves no step |
-| `--debug-launcher [--query rec] [--tool cropmark] [--recording running\|paused]` | Drawer's panel with every tool on. Choosing only prints `CHOSE …`. Takes the keyboard while it's open |
+| `--debug-launcher [--query rec] [--tool cropmark] [--recording running\|paused] [--used] [--real]` | Drawer's panel with every tool on, over sample apps (`--used`: some used before; `--real`: this Mac's). Choosing only prints `CHOSE …`. Takes the keyboard while it's open |
 | `--debug-action-checks` | Text actions: each action, what a single one comes to, late copies; no UI |
 | `--debug-actions [--text "…"] [--from-clipboard\|--read-only] [--query json]` | The Text actions panel over a sample text. Choosing only prints `PICKED …`. Takes the keyboard while it's open |
 | `--debug-read` | What Clipmark would keep from the clipboard as it is now. Reads only, and prints types and decisions, never content |

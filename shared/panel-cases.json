@@ -1,0 +1,27 @@
+{
+  "about": "What Drawer's panel works out and how well a name matches, for both apps: macos/Sources/Drawer/Panel (Sum, Conversion, PanelRanking, WebSearch). Run on the Mac by --debug-launcher-checks; Windows doesn't have it yet.",
+  "sums": [
+    ["1250*1.08", "1,350"], ["1,250 × 1.08", "1,350"], ["0.1+0.2", "0.3"], ["10/4", "2.5"], ["10/3", "3.3333333333"], ["2+3*4", "14"], ["(2+3)*4", "20"], ["-5+3", "-2"], ["3--2", "5"],
+    ["15% of 85", "12.75"], ["50%", "0.5"], ["200+10%", "220"], ["200 - 10%", "180"], ["200*10%", "20"], ["8/50%", "16"], ["(10%) of 50", null],
+    ["√144", "12"], ["sqrt 2", "1.4142135624"], ["sqrt(9)+1", "4"], ["2^10", "1,024"], ["2^-1", "0.5"], ["2^3^2", "512"], ["-2^2", "-4"], ["9^0.5", "3"], ["2^100", null],
+    ["1920x1080", "2,073,600"], ["3 x 4", "12"], ["=1+1", "2"], ["1+1=", "2"], ["1000000*1000", "1,000,000,000"], [".5+.5", "1"], ["100-20-5", "75"], ["7−2", "5"], ["6÷2", "3"], ["12/28", "0.4285714286"], ["1-1", "0"]
+  ],
+  "notSums": ["", "5", "1,250", "-5", "2026-12-28", "28/12/2026", "28-12-26", "28.12.2026", "1-800-555-0199", "+60 12-345-6789", "555-0123", "012+5", "1.2.3", "10.0.0.1/24", "1,5+1", "1+", "1+*2", "(1+2", "1+2)", "5/0", "0/0", "√-4", "0x12", "abc", "5 apples + 2", "2(3)", "--", "10% off", "9999999999999*9999999999999999", "()"],
+  "conversions": [
+    ["10 kg in lb", "22.0462", "lb"], ["10kg to lb", "22.0462", "lb"], ["5 miles in km", "8.0467", "km"], ["5 mi in km", "8.0467", "km"], ["10 cm in in", "3.937", "in"], ["10 in in cm", "25.4", "cm"], ["6 feet to m", "1.8288", "m"],
+    ["32f to c", "0", "°C"], ["32 °F in Celsius", "0", "°C"], ["-40 c in f", "-40", "°F"], ["100 c in f", "212", "°F"], ["0 k in c", "-273.15", "°C"], ["37.5 celsius to fahrenheit", "99.5", "°F"],
+    ["1,500 g in kg", "1.5", "kg"], ["1 gallon in liters", "3.7854", "l"], ["2 cups in ml", "473.1765", "ml"], ["1000 sq ft in sqm", "92.903", "m²"], ["100 km/h in mph", "62.1371", "mph"],
+    ["90 min in hours", "1.5", "h"], ["2 weeks in days", "14", "days"], ["1500 MB in GB", "1.5", "GB"], ["1 GiB in MB", "1,073.7418", "MB"], ["1 mm in km", "0.000001", "km"], ["5 g in lb", "0.0110231", "lb"], ["1 tonne in kg", "1,000", "kg"]
+  ],
+  "notConversions": ["10 kg", "10 kg in", "kg in lb", "10 kg in cm", "-5 kg in lb", "10 usd in eur", "10 in lb", "in in in", "5 in the morning"],
+  "addresses": [
+    ["github.com", "https://github.com"], ["github.com/cch340/drawer", "https://github.com/cch340/drawer"], ["https://example.com/a?b=c", "https://example.com/a?b=c"], ["localhost:3000", "http://localhost:3000"],
+    ["192.168.1.1", "http://192.168.1.1"], ["news.bbc.co.uk", "https://news.bbc.co.uk"], ["www.example.museum", "https://www.example.museum"], ["claude.ai", "https://claude.ai"]
+  ],
+  "notAddresses": ["readme.md", "main.rs", "budget.xlsx", "github", "github.com is down", "hello world", "1.5", ".com", "ftp://example.com", "javascript:alert(1)", "file:///etc/passwd", "a@b"],
+  "matches": [
+    ["safari", "Safari", "whole"], ["saf", "Safari", "start"], ["SAF", "Safari", "start"], ["visual st", "Visual Studio Code", "start"], ["code", "Visual Studio Code", "words"], ["code vis", "Visual Studio Code", "words"],
+    ["vsc", "Visual Studio Code", "initials"], ["vs", "Visual Studio Code", "initials"], ["edit", "TextEdit", "words"], ["te", "TextEdit", "start"], ["password", "1Password", "words"], ["time", "QuickTime Player", "words"],
+    ["quicktime pl", "QuickTime Player", "start"], ["pl quicktime", "QuickTime Player", "words"], ["cafe", "Café", "whole"], ["fari", "Safari", "part"], ["ari", "Safari", "part"], ["ri", "Safari", null], ["s", "Notes", null], ["safari x", "Safari", null], ["微", "微信", "start"]
+  ]
+}

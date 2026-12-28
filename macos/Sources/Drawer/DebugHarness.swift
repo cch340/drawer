@@ -35,8 +35,8 @@ import ImageIO
 ///   Drawer --debug-clipmark-checks         (Clipmark's logic: model, search, store, capture rules)
 ///   Drawer --debug-action-checks           (text actions: each action, what one comes to, late copies)
 ///   Drawer --debug-actions [--text "…"] [--from-clipboard|--read-only] [--query json] [--quit-after 6]   (the text actions panel; choosing only prints it)
-///   Drawer --debug-launcher-checks         (Drawer's panel: what it offers, the search, its keys)
-///   Drawer --debug-launcher [--query rec] [--tool cropmark] [--recording running|paused] [--quit-after 6]   (the panel, every tool on; choosing only prints it)
+///   Drawer --debug-launcher-checks [--cases panel-cases.json]   (Drawer's panel: what it offers and finds, sums, its keys)
+///   Drawer --debug-launcher [--query rec] [--tool cropmark] [--recording running|paused] [--used] [--real] [--quit-after 6]   (the panel, every tool on, over a few apps every Mac has; --used: some were used before; --real: this Mac's apps; choosing only prints it)
 ///   Drawer --debug-front-check             (only through scripts/check-front.sh. Return on Settings in Drawer's panel, three times: Settings must open in front of the app you're in, with
 ///                                           the keyboard. Takes the keyboard for 5 s; don't click meanwhile, a click lets any app come forward)
 ///   Drawer --debug-split-checks            (Split Rows: finding rows, row text, the real OCR on a drawn table)
@@ -192,14 +192,16 @@ enum DebugHarness {
             app.run()
             return true
         }
-        if flag == "--debug-launcher-checks" { exit(LauncherChecks.run() ? 0 : 1) }
+        if flag == "--debug-launcher-checks" { exit(LauncherChecks.run(cases: argument("--cases")) ? 0 : 1) }
         if flag == "--debug-launcher" {
             let app = NSApplication.shared
             app.setActivationPolicy(.accessory)
             app.mainMenu = MainMenu.make()
             let entries = Launcher.entries(tools: Set(DrawerTool.allCases), textActions: true, shortcuts: Preferences.defaultShortcuts,
                                            recording: argument("--recording").map { $0 == "paused" })
-            let model = LauncherModel(entries: entries, recent: [])
+            let apps = args.contains("--real") ? AppList.read() : AppList.samples
+            let use = PanelUse(before: args.contains("--used") ? [AppList.samples[3].path, "clipboardHistory", AppList.samples[1].path] : [])
+            let model = LauncherModel(entries: entries, apps: apps, use: use)
             if let tool = argument("--tool").flatMap(DrawerTool.init(rawValue:)) { model.show(tool) }
             if let query = argument("--query") { model.query = query }
             let launcher = LauncherController()
@@ -623,8 +625,7 @@ enum DebugHarness {
         let launcher = LauncherController()
         launcher.entries = { Launcher.entries(tools: [], textActions: false, shortcuts: [:], recording: nil).filter { $0.feature == .settings } }
         launcher.start = { _ in SettingsWindowController.shared.show(.general) }
-        var good = 0
-        for turn in 1...3 {
+        func openWithReturn(_ launcher: LauncherController, wait: Int) async -> Bool {
             launcher.open()
             try? await Task.sleep(for: .milliseconds(400))
             guard let panel = NSApp.windows.first(where: { $0 is ClipmarkPanel && $0.isVisible }) else { print("the panel didn't open"); return false }
@@ -632,7 +633,12 @@ enum DebugHarness {
                 if let key = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
                                               context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: UInt16(kVK_Return)) { NSApp.postEvent(key, atStart: false) }
             }
-            try? await Task.sleep(for: .milliseconds(700))
+            try? await Task.sleep(for: .milliseconds(wait))
+            return true
+        }
+        var good = 0
+        for turn in 1...3 {
+            guard await openWithReturn(launcher, wait: 700) else { return false }
             let window = SettingsWindowController.shared.window
             let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier
             let keys = window?.isKeyWindow == true && NSApp.isActive
@@ -641,8 +647,23 @@ enum DebugHarness {
             window?.close()
             try? await Task.sleep(for: .milliseconds(500)) // out of the Dock again
         }
-        print("RESULT: \(good == 3 ? "in front every time" : "in front \(good) of 3 times")")
-        return good == 3
+        // Another app: started by the panel, then running already but behind.
+        if let path = argument("--app"), let id = Bundle(path: path)?.bundleIdentifier {
+            let apps = LauncherController(use: PanelUse(before: [path]))
+            apps.apps = AppList(only: [PanelApp(path: path, name: "Front Test")])
+            for state in ["started", "running already"] {
+                if state != "started" {
+                    SettingsWindowController.shared.show(.general)
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+                guard await openWithReturn(apps, wait: 1200) else { return false }
+                let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == id
+                print("an app, \(state): \(front ? "in front" : "BEHIND")")
+                if front { good += 1 }
+            }
+        }
+        print("RESULT: \(good == 5 ? "in front every time" : "in front \(good) of 5 times")")
+        return good == 5
     }
 
     private static func scheduleQuit() {

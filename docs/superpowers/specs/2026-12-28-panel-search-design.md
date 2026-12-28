@@ -1,7 +1,7 @@
 # Drawer's panel finds everything: design
 
 Date: 2026-12-28
-Status: waiting for the owner's approval. Nothing is built.
+Status: approved. Step 1 of the [order of work](#order-of-work) is built on the Mac.
 
 ## Intent
 
@@ -38,7 +38,7 @@ One list, best first, with what each thing is on the right ("App", "Documents").
 | Order | Kind | From | At most | Return |
 |---|---|---|---|---|
 | 1 | Answer to a sum or conversion | It reads as one | 1 | Copies it |
-| 2 | Apps and Drawer's features, ranked together | 1 letter | 6 | Opens or starts it |
+| 2 | Apps and Drawer's features, ranked together | 1 letter | 8 | Opens or starts it |
 | 3 | Snippets (when on) | 2 letters | 3 | Puts it in, as Find a Snippet does |
 | 4 | Clips (when on) | 2 letters | 3 | Pastes it, as the history does |
 | 5 | Files and folders | 2 letters | 6 | Opens it |
@@ -60,7 +60,7 @@ New keys, besides today's:
 ## Ranking
 
 1. How it matches: the whole name, then the start of the name, the start of a word in it, the first letters of its words (`vsc`, Visual Studio Code), then a part of a word (from 3 letters, as now).
-2. Among equals: how often and how lately it was chosen here.
+2. Among equals: how often and how lately it was chosen here. Those never chosen take turns, a feature then an app, or one kind would push the other out.
 
 What was chosen is kept in `~/Library/Application Support/Drawer/panel.json`: the app, feature or file, how often, and when last, for the 200 used last. What was typed isn't kept. **Forget What I've Used** in Settings empties it. It isn't exported or synced. `Preferences.recentFeatures` moves into it.
 
@@ -121,7 +121,7 @@ Google at first; DuckDuckGo or Bing in Settings. It opens the default browser. D
 | Search the web with | Google |
 | Forget What I've Used | |
 
-They're exported and synced as `panel` in `TransferFile.Settings`. A version that doesn't know it leaves it alone.
+They're exported and synced, each under a name of its own in `TransferFile.Settings` (`webSearch`, …), so a version that doesn't know one leaves it alone.
 
 ## The ⌘Space guide
 
@@ -141,7 +141,7 @@ New files in `macos/Sources/Drawer/Panel/`; `Launcher.swift` moves there.
 |---|---|---|
 | `PanelItem.swift` | One row: a feature, app, file, answer, snippet, clip or web search | Yes |
 | `PanelRanking.swift` | How well it matches, the order, how many of each | Yes |
-| `Sum.swift`, `Units.swift` | What's typed → an answer, or nothing | Yes |
+| `Sum.swift`, `Units.swift`, `WebSearch.swift` | What's typed → an answer, an address, or nothing | Yes |
 | `AppList.swift` | The apps, and their icons | |
 | `FileSearch.swift` | The two steps; which folders are left out (that rule is pure) | |
 | `PanelUse.swift` | What was chosen, how often and when | |
