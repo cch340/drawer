@@ -61,6 +61,8 @@ final class TypemarkController {
     /// False for the debug harness: no keyboard watching, typing or saving.
     private let live: Bool
     private(set) var enabled = false
+    /// Drawer's panel has the keys: an abbreviation typed there is looked for, not used.
+    var isPanelOpen = false { didSet { updateSuspended() } }
     private var loadProblem: String?
     private var watcher: KeyWatcher?
     private var permissionTimer: Timer?
@@ -220,7 +222,7 @@ final class TypemarkController {
 
     private func updateSuspended() {
         // In the Snippets window an abbreviation is typed to be named, not used (Try It is there).
-        let suspended = composing || panel != nil || snippetsWindow?.isKeyWindow == true || Preferences.shared.isRecordingShortcut
+        let suspended = composing || panel != nil || isPanelOpen || snippetsWindow?.isKeyWindow == true || Preferences.shared.isRecordingShortcut
         watcher?.update { $0.suspended = suspended }
     }
 
@@ -510,12 +512,23 @@ final class TypemarkController {
         search.onPick = { [weak self] snippet in
             guard let self else { return }
             self.closePanel()
-            guard self.live else { return print("PICKED \(snippet?.abbreviation ?? "nothing")") }
-            guard let snippet else { return }
-            guard AXIsProcessTrusted() else { return self.requestPermission() }
-            self.afterPanel(front) { self.use(snippet, SnippetMatch(snippet: snippet.id, chars: 0), nil) }
+            self.putIn(snippet, front)
         }
         openPanel(SnippetSearch(model: search), keys: search.key) { [weak self] in self?.closePanel() }
+    }
+
+    /// Puts in the snippet chosen in Drawer's panel, which is closed: the app behind has the keys again.
+    func putIn(_ id: Int) {
+        guard enabled else { return }
+        putIn(model.library.snippet(id), NSWorkspace.shared.frontmostApplication?.processIdentifier)
+    }
+
+    /// Puts a snippet that was searched for into `app`, if that's still in front.
+    private func putIn(_ snippet: Snippet?, _ app: pid_t?) {
+        guard live else { return print("PICKED \(snippet?.abbreviation ?? "nothing")") }
+        guard let snippet else { return }
+        guard AXIsProcessTrusted() else { return requestPermission() }
+        afterPanel(app) { self.use(snippet, SnippetMatch(snippet: snippet.id, chars: 0), nil) }
     }
 
     private func openPanel(_ view: some View, keys: @escaping (NSEvent) -> Bool, onLeave: @escaping () -> Void) {

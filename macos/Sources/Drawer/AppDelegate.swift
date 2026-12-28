@@ -82,6 +82,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         launcher.entries = { [weak self] in self?.features() ?? [] }
         launcher.isRecording = { [weak self] in self?.screenmark.isRecording ?? false }
         launcher.start = { [weak self] in self?.start($0) }
+        launcher.clipmark = { [weak self] in self?.prefs.clipmarkEnabled == true ? self?.clipmark : nil }
+        launcher.typemark = { [weak self] in self?.prefs.typemarkEnabled == true ? self?.typemark : nil }
+        launcher.onOpen = { [weak self] in self?.typemark.isPanelOpen = $0 }
         launcher.apps = apps
         apps.refresh()
         launcher.files = files

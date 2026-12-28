@@ -1,7 +1,7 @@
 # Drawer's panel finds everything: design
 
 Date: 2026-12-28
-Status: approved. Steps 1 and 2 of the [order of work](#order-of-work) are built on the Mac.
+Status: approved. Steps 1 to 3 of the [order of work](#order-of-work) are built on the Mac.
 
 ## Intent
 
@@ -42,8 +42,8 @@ One list, best first, with what each thing is on the right ("App", "Documents").
 | 3 | Snippets (when on) | 2 letters | 3 | Puts it in, as Find a Snippet does |
 | 4 | Clips (when on) | 2 letters | 3 | Pastes it, as the history does |
 | 5 | Files and folders | 2 letters | 6 | Opens it |
-| 6 | Search clips for "…" (Clipmark on, clips in the panel off) | 2 letters | 1 | Opens the history with that search |
-| 7 | Search the web for "…". For an address, Open github.com instead, before the files | 1 letter | 1 | Opens the browser |
+| 6 | Search the web for "…". For an address, Open github.com instead, right after 2 | 1 letter | 1 | Opens the browser |
+| 7 | Search clips for "…" (Clipmark on, clips in the panel off). After the web, so that Return on words nothing matches still searches the web | 2 letters | 1 | Opens the history with that search |
 
 - **Before anything is typed:** the features and apps used last. No files or clips, since someone may be watching the screen.
 - **A tool's tiles** (Tab) stay as they are.

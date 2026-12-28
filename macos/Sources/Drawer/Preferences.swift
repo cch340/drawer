@@ -388,6 +388,14 @@ final class Preferences: ObservableObject {
     @Published var panelFiles: Bool {
         didSet { defaults.set(panelFiles, forKey: "panelFiles") }
     }
+    /// Drawer's panel lists snippets, while Typemark is on.
+    @Published var panelSnippets: Bool {
+        didSet { defaults.set(panelSnippets, forKey: "panelSnippets") }
+    }
+    /// Drawer's panel lists clips, while Clipmark is on.
+    @Published var panelClips: Bool {
+        didSet { defaults.set(panelClips, forKey: "panelClips") }
+    }
     /// Where Drawer's panel searches the web.
     @Published var webSearch: WebSearch {
         didSet { defaults.set(webSearch.rawValue, forKey: "webSearch") }
@@ -419,6 +427,8 @@ final class Preferences: ObservableObject {
         tilemarkCycles = defaults.object(forKey: "tilemark.cycles") as? Bool ?? true
         welcome = WelcomeStep(rawValue: defaults.string(forKey: "welcome") ?? "")
         panelFiles = defaults.object(forKey: "panelFiles") as? Bool ?? true
+        panelSnippets = defaults.bool(forKey: "panelSnippets")
+        panelClips = defaults.bool(forKey: "panelClips")
         webSearch = WebSearch(rawValue: defaults.string(forKey: "webSearch") ?? "") ?? .google
 
         if let data = defaults.data(forKey: "shortcuts"),

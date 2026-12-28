@@ -109,13 +109,11 @@ final class SnippetSearchModel: ObservableObject {
 
     init(library: SnippetLibrary) { self.library = library }
 
-    /// A pattern has nothing to work on here, so it's left out. An abbreviation that starts
-    /// with what was typed comes first.
+    /// An abbreviation that starts with what was typed comes first.
     var results: [(group: SnippetGroup, snippet: Snippet)] {
         let query = query.trimmingCharacters(in: .whitespaces).lowercased()
         let words = query.split(separator: " ")
-        let found = library.all.filter { group, s in
-            guard group.enabled, !s.pattern, !s.text.isEmpty else { return false }
+        let found = library.choosable.filter { group, s in
             let hay = "\(s.abbreviation) \(s.text) \(group.name)".lowercased()
             return words.allSatisfy { hay.contains($0) }
         }

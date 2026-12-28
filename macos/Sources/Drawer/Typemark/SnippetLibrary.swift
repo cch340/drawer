@@ -127,6 +127,11 @@ struct SnippetLibrary: Codable, Equatable, Sendable {
         groups.flatMap { g in g.snippets.map { (g, $0) } }
     }
 
+    /// Those a search offers: a pattern has nothing to work on there, so it's left out.
+    var choosable: [(group: SnippetGroup, snippet: Snippet)] {
+        all.filter { $0.group.enabled && !$0.snippet.pattern && !$0.snippet.text.isEmpty }
+    }
+
     /// Adds an empty group; returns its id.
     mutating func addGroup(_ name: String) -> Int {
         let id = nextID

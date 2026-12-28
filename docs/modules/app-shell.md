@@ -51,14 +51,16 @@ Below them, always: Settings…, Check for Updates… (only in a release), About
 
 ## The panel (`Panel/`)
 
-⌃⇧D, **Open Drawer** in the menu, or opening Drawer again (Finder, Spotlight) shows a panel that opens apps and files, works out sums, searches the web and starts everything Drawer can do. Its features and tiles are a port of the Windows app's `drawer/src/launcher.rs`, plus Tilemark's layouts; the rest is on the Mac only so far. What's still to come (snippets, clips, a guide for ⌘Space) is in the [design](../superpowers/specs/2026-12-28-panel-search-design.md).
+⌃⇧D, **Open Drawer** in the menu, or opening Drawer again (Finder, Spotlight) shows a panel that opens apps and files, works out sums, searches the web and starts everything Drawer can do. Its features and tiles are a port of the Windows app's `drawer/src/launcher.rs`, plus Tilemark's layouts; the rest is on the Mac only so far. What's still to come (a guide for ⌘Space) is in the [design](../superpowers/specs/2026-12-28-panel-search-design.md).
 
 | Row | When | Return |
 |---|---|---|
 | A sum or a conversion | What's typed reads as one | Copies the number |
 | Apps and features, at most 8 | From the first letter | Opens or starts it. ⌘↩ shows an app in Finder |
+| Snippets, then clips, at most 3 of each | From the second letter, while each is on in Settings (off at first) and so is its tool | Puts the snippet in the app behind, after its form if it has blanks; pastes the clip there |
 | Files and folders, at most 6 | Those opened before from the second letter, the rest from the third | Opens it. ⌘↩ shows it in Finder, ⌘Y previews it (Space too, after an arrow) |
-| Open … for an address, or else Search the web for "…" | Always: an address before the files, the search after them | Opens the browser |
+| Open … for an address, or else Search the web for "…" | Always: an address right after the apps, the search after the files | Opens the browser |
+| Search clips for "…" | From the second letter, while Clipmark is on and clips aren't listed | Opens the clipboard history with that search |
 | Find files in Desktop, Documents and Downloads too… | While files are looked for, until macOS has asked | Has macOS ask about each folder |
 
 - `Launcher` is pure: `entries` (the features of the tools that are on, then one for Settings, which its pages' words find too), `starting` (the list before anything is typed: Stop and Pause while recording, the last six used, then suggestions) and `step` (the arrows).
@@ -68,6 +70,7 @@ Below them, always: Settings…, Check for Updates… (only in a release), About
 - `AppList` reads the usual folders, hidden files included (Safari is one), at launch and each time the panel opens. Not Spotlight's index: that has every helper inside another app, and no Safari.
 - `PanelUse` keeps what was chosen, how much and when, in `~/Library/Application Support/Drawer/panel.json`: never what was typed. It isn't exported or synced, and Settings › General › Forget empties it.
 - `FileSearch` finds files by name in the home folder, in Spotlight's index (`MDQuery`), off the main thread, 150 ms after the last key. `isForPrograms` (pure) leaves out what programs keep: hidden things, `node_modules`, `build`, and `~/Library` but for the clouds' folders. `FileList` has the files opened before, which match at once.
+- `PanelTexts` (pure) searches snippets and clips. Made off the main thread each time the panel opens, 60 ms for 5,000 clips, with capitals and accents out of the way, so that a letter then takes a few ms. A snippet is found by its abbreviation first, then its text and group; a clip by its text, or its files' names, and shown by the line that has it. Unlike the history, not by the app it was copied in: `safari` would list whatever was copied there last.
 - `FileAccess` has macOS ask about Desktop, Documents, Downloads and iCloud Drive, by looking in them. `FilePreview` is Quick Look beside the list.
 - `LauncherModel` has the state and the keys; `LauncherView` draws it; `LauncherController` opens it and does what's chosen, features through `AppDelegate.features()` and `start(_:)`.
 - Type to search. ↑ ↓ and ↩, or a click, choose. Tab and ⇧Tab go through the tools, whose features are tiles. Esc goes back, then closes; so does the shortcut, or a click anywhere else.
@@ -78,7 +81,10 @@ Things to know before changing it:
 - **The app behind must have the keys before a feature starts**, because pasting, Text actions and Tilemark work on it. The panel never activates Drawer, so 100 ms is enough. But opening Drawer from Finder does put Drawer in front: `LauncherController` remembers the app used before (`lastApp`) and hands over to it when Drawer has no window open.
 - **It opens by itself only for a person.** `applicationShouldHandleReopen` runs when Drawer is opened while it runs, not at login, for a `cropmark://` link or after an update. Starting Drawer by hand shows nothing, unlike on Windows (a new install's first start shows the welcome window): macOS doesn't reliably say whether that launch was at login, and a panel there would take the keys.
 
-- **Files come in later, and nothing moves for them.** `PanelRanking.adding` puts them below the files that are there, and below an address, so Return on `github.com` never opens a file with that name instead. A row the person moved to stays marked, and while Return is down they're dropped.
+- **With clips in it, the panel is hidden from captures and screen sharing as the clipboard history is** (`LauncherController.sharing`, Clipmark's **Hide from screenshots and screen sharing**), also before anything is typed. Snippets alone don't hide it: their window shows too.
+- **Which snippets and clips were chosen isn't kept,** nor are they listed before something is typed: someone may be watching.
+- **Typemark holds off while the panel is open** (`TypemarkController.isPanelOpen`). The app behind stays in front, so its keyboard watcher would take `;reply` and Return in the search box for an abbreviation, and expand it there.
+- **Files come in later, and nothing moves for them.** `PanelRanking.adding` puts them below the files, clips and snippets that are there, and below an address, so Return on `github.com` never opens a file with that name instead. A row the person moved to stays marked, and while Return is down they're dropped.
 - **Without permission macOS says nothing:** it leaves Desktop, Documents, Downloads and iCloud Drive out of what's found, as if they were empty. Asked by a program started from a terminal, it finds them with the terminal's permissions, so the harness can't show this. The ordinary permission for each folder is enough; it doesn't take Full Disk Access.
 - **Ask the index for the dates with the question** (`MDQueryCreate`'s value list). Asked for one by one, those of 5,000 files took over a second.
 - **The preview is a `QLPreviewView`**, not the usual `QLPreviewPanel`, which belongs to the app in front.
@@ -133,7 +139,7 @@ Callers: `EditorWindowController.present()`, `SettingsWindowController.show(_:)`
 ## Checking changes
 
 - `--debug-launcher-checks [--cases panel-cases.json]`: what the panel offers and finds, the shared cases, the arrows and the keys.
-- `--debug-launcher [--query rec] [--tool cropmark] [--recording running|paused] [--used] [--allow] [--preview] [--real]`: the panel with every tool on, over a few apps every Mac has and made-up files (`--used`: some were used before; `--allow`: macOS hasn't asked about folders; `--preview`: the first file's; `--real`: this Mac's apps and files).
+- `--debug-launcher [--query rec] [--tool cropmark] [--recording running|paused] [--used] [--snippets] [--clips] [--allow] [--preview] [--real]`: the panel with every tool on, over a few apps every Mac has and made-up files (`--used`: some were used before; `--snippets`, `--clips`: samples of those too, `--clips` hidden from captures unless `--show-in-captures`; `--allow`: macOS hasn't asked about folders; `--preview`: the first file's; `--real`: this Mac's apps and files).
 - `--debug-file-search rea`: how many files the panel finds, where and how fast. Prints no names. Choosing only prints `CHOSE …`. It takes the keyboard while it's open.
 - `--debug-menu`: the menu as text.
 - `--debug-welcome-checks`: who gets the welcome window, its steps, the permissions it asks for.
@@ -146,6 +152,9 @@ To try by hand, with the real app:
 - [ ] Return held down in the panel types nothing into the app behind.
 - [ ] In an app bundle that was never allowed: a file in Documents isn't found; **Find files in…** has macOS ask about each folder, and then it is, without reopening Drawer. Settings › General says which were refused.
 - [ ] A file opened with Return comes to the front in its app.
+- [ ] With snippets and clips on in Settings, over TextEdit: `;reply` and Return in the panel shows the form, and its text lands in TextEdit; nothing expands in the search box. A clip's Return pastes it. A formatted clip keeps its formatting.
+- [ ] With clips on, someone watching a shared screen doesn't see the panel. With Clipmark's hiding off they do.
+- [ ] With clips off, **Search clips for "…"** opens the history with that search, and a clip chosen there lands in the app behind.
 - [ ] `saf` and Return, typed fast right after ⌃⇧D, opens Safari. ⌘↩ shows it in Finder. A sum's Return copies it, and the app behind has the keys again.
 - [ ] Opening Drawer from Finder while it runs shows the panel, and what's chosen works on the app used before. With Settings open it brings Settings forward instead.
 - [ ] In a macOS account that never had Drawer, the welcome window opens. Copying something and typing `;date` do nothing until it's done or closed, then both work. Turn On… for Screen Recording comes back to that page after Quit & Reopen, with Allowed. After Done, Open at login is as chosen, and the second start doesn't ask about updates (in a release).

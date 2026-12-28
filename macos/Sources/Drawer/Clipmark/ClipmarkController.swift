@@ -128,8 +128,11 @@ final class ClipmarkController {
     func reload() {
         model.rowsAs = settings.rowsAs
         model.fuzzySearch = settings.fuzzySearch
-        model.load(clips: store.list(limit: listLimit), collections: store.collections())
+        model.load(clips: clips, collections: store.collections())
     }
+
+    /// The history, pinned clips first and then the newest, and after it the collections' rows.
+    var clips: [Clip] { store.list(limit: listLimit) }
 
     func clearHistory() {
         store.clearUnpinned()
@@ -311,7 +314,7 @@ final class ClipmarkController {
     private var askedToPaste = false
 
     /// Puts the clip on the clipboard, closes the popup, and types ⌘V into the app in front.
-    private func paste(_ id: Int64, plain: Bool) {
+    func paste(_ id: Int64, plain: Bool = false) {
         guard let clip = store.get(id) else { return }
         do {
             try ClipboardIO.write(clip, store: store, plain: plain, rowsAs: settings.rowsAs)

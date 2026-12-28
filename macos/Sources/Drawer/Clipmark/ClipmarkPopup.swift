@@ -887,7 +887,7 @@ private func ago(now: Int64, then: Int64) -> String {
     return age == "just now" || age == "yesterday" ? age : "\(age) ago"
 }
 
-private func symbol(for clip: Clip) -> String {
+func symbol(for clip: Clip) -> String {
     switch clip.kind {
     case .image: "photo"
     case .files: "doc.on.doc"

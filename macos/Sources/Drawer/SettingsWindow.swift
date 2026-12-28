@@ -150,6 +150,7 @@ private struct UpdatesSection: View {
 /// What Drawer's panel does with what's typed, and remembers.
 private struct PanelSection: View {
     @ObservedObject private var prefs = Preferences.shared
+    @ObservedObject private var clips = ClipmarkSettings.shared
     @State private var remembers = SettingsWindowController.panelUse?.entries.isEmpty == false
     @State private var asked = FileAccess.asked
     /// The folders Drawer can't look in; nil until that's known.
@@ -183,6 +184,19 @@ private struct PanelSection: View {
         }
     }
 
+    /// What the panel lists of a tool's: off, and not to be changed, while the tool is.
+    private func ofTool(_ tool: DrawerTool, _ title: String, _ isOn: Binding<Bool>, _ about: String) -> some View {
+        let works = prefs.isEnabled(tool)
+        return Toggle(isOn: works ? isOn : .constant(false)) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(works ? about : "\(tool.title) is off. Turn it on under Tools first.").font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        .tint(Brand.accent)
+        .disabled(!works)
+    }
+
     private func readFolders() async {
         asked = FileAccess.asked
         if asked { refused = await FileAccess.refused().map(\.name) }
@@ -198,6 +212,10 @@ private struct PanelSection: View {
             }
             .tint(Brand.accent)
             if prefs.panelFiles { folders }
+            ofTool(.typemark, "Find snippets", $prefs.panelSnippets, "Return puts one in the app you're in, as Find a Snippet does.")
+            ofTool(.clipmark, "Find clips", $prefs.panelClips, clips.hideFromCapture
+                ? "Return pastes one from the clipboard history. The panel then stays out of screenshots and screen sharing, as Clipmark's history does."
+                : "Return pastes one from the clipboard history. People watching your screen can see them: Clipmark isn't set to hide its history.")
             Picker("Search the web with", selection: $prefs.webSearch) {
                 ForEach(WebSearch.allCases) { Text($0.title).tag($0) }
             }
