@@ -72,8 +72,10 @@ GitHub checks every pull request, and `main` after each merge. **Actions → Che
 
 | Part | Runs when a pull request changes | What it does |
 |---|---|---|
-| Mac | `macos/` | `swift build`, then the harness's checks that open no window and need no permission (`--debug-clipmark-checks` and the like). Add a new one to the list in the file |
+| Mac | `macos/` | `macos/scripts/checks.sh`: `swift build`, then the harness's checks that open no window and need no permission (`--debug-clipmark-checks` and the like), side by side. Add a new one to the list in the script |
 | Windows | `windows/` | The unit tests and Clippy, but for the OCR tests, which need Windows' language packs |
+
+GitHub's Macs are scarce. On a Mac, run the script (35 s once built) rather than wait for one; CLAUDE.md has the rule.
 
 On `main` both always run. Neither has the release keys or makes files to download.
 

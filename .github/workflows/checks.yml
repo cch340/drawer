@@ -53,18 +53,8 @@ jobs:
         working-directory: macos
     steps:
       - uses: actions/checkout@v4
-      - name: Build
-        run: swift build
-      # The harness's checks that open no window and need no permission. All of them run, even after one fails.
-      - name: Checks
-        run: |
-          failed=""
-          for check in launcher-checks welcome-checks clipmark-checks action-checks typemark-checks transfer-checks sync-checks tilemark-checks screenmark-checks split-checks zeros; do
-            echo "::group::$check"
-            .build/debug/Drawer "--debug-$check" || failed="$failed $check"
-            echo "::endgroup::"
-          done
-          [ -z "$failed" ] || { echo "::error::Failed:$failed"; exit 1; }
+      - name: Build and check
+        run: scripts/checks.sh
 
   windows:
     needs: changes

@@ -25,6 +25,11 @@ APP="$OUT_DIR/$APP_NAME.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp "$BIN_DIR/$APP_NAME" "$APP/Contents/MacOS/$APP_NAME"
+# Xcode 27.2 marks a package's program as made with the SDK of the oldest macOS it runs on, and macOS then
+# gives it that one's look. Mark it like the releases from GitHub's Xcode, which does this right.
+if otool -l "$APP/Contents/MacOS/$APP_NAME" | grep '^ *sdk 14\.' > /dev/null; then
+    xcrun vtool -set-build-version macos 14.0 26.5 -replace -output "$APP/Contents/MacOS/$APP_NAME" "$APP/Contents/MacOS/$APP_NAME"
+fi
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 # A release would replace a build of your own with one signed differently, and its permissions would go.
 [[ -n "${UPDATES:-}" ]] || /usr/libexec/PlistBuddy -c "Delete :SUFeedURL" "$APP/Contents/Info.plist"

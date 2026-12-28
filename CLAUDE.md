@@ -46,6 +46,7 @@ Run the Mac commands from `macos/` (the scripts themselves work from any folder)
 scripts/build.sh run            # release build → build/Drawer.app, signed, then relaunch it
 CONFIG=debug scripts/build.sh   # faster compile
 swift build                     # compile check only (debug), output in .build/debug/Drawer
+scripts/checks.sh               # builds, then runs every check GitHub runs on a pull request
 scripts/release.sh              # empties ../dist, then makes Drawer-macOS-<version>.dmg (Apple silicon + Intel) + appcast.xml + Logi plugin .lplug4 + SHA256SUMS.txt. Needs the release keys in ~/.drawer-release
 scripts/check-updater.sh        # updates a throwaway copy for real, checks that it can still read its clipboard history, and that tampered updates are refused (20 s, no windows)
 scripts/check-front.sh          # what Return opens in Drawer's panel gets in front of the app you're in, Drawer's windows and other apps (takes the keyboard for 9 s)
@@ -213,6 +214,12 @@ Harness rules:
 - Never run `Drawer-Setup-*.exe`, or `Drawer.exe` with `--quit`, `--uninstall`, `--forget`, `--remove-installed`, `--install-update` or `--set-up-access`, without `DRAWER_SANDBOX` set (debug builds only): they act on the user's own Drawer.
 - Never run the real app, or the ignored `clipboard_round_trip` test, in an unattended session: they change or record the user's clipboard, and Typemark's keyboard hook types into whatever app has the focus. Turning on Win+V or Win+S, or "Restart File Explorer", changes the user's Explorer settings and closes their Explorer windows.
 
-Every pull request is checked by GitHub Actions (`.github/workflows/checks.yml`): the Windows tests and lint when `windows/` changed, the Mac's build and its `--debug-…-checks` when `macos/` changed. So Mac code written on a Windows PC gets built and checked there. Add a new pure Mac check to its list. The OCR tests run only locally.
+Every pull request is checked by GitHub Actions (`.github/workflows/checks.yml`): the Windows tests and lint when `windows/` changed, the Mac's build and its `--debug-…-checks` when `macos/` changed. So Mac code written on a Windows PC gets built and checked there. Add a new pure Mac check to the list in `macos/scripts/checks.sh`, which it runs. The OCR tests run only locally.
+
+**Don't wait for GitHub's Macs when this machine is a Mac.** They're scarce (15 to 50 minutes, or none at all). If a Mac job is queued, do its work here instead:
+- **A pull request's Mac check:** run `macos/scripts/checks.sh` on the branch, merged with `origin/main`. When it passes, that stands in for GitHub's Mac check; say so in the pull request. Windows checks still have to pass on GitHub. A Mac check that ran on GitHub and failed is a real failure: GitHub's compiler is older and refuses things this one lets through.
+- **The Mac's part of a release:** follow "Building the Mac's part on your own Mac" in README.md's Releasing. This changes where it's built, not whether to publish: that still needs the person's go-ahead.
+
+On a Windows PC, wait for GitHub's Mac.
 
 Releases are built by GitHub Actions (`.github/workflows/release.yml`) when a `v*` tag is pushed: Mac on macos-latest, Windows on windows-latest, one release with both. A job of its own signs `windows-update.json`, the list Windows copies read to update. Read `docs/modules/updates.md` before changing `updates.rs`, `install.rs`, `installer/drawer.iss` or the release files. `.github/scripts/release-parts.sh` checks the versions in `macos/Resources/Info.plist` and `windows/Cargo.toml` against the tag: an older one in `Cargo.toml` releases the Mac alone, an older one in `Info.plist` releases Windows alone, and a `vX.Y.Z-mac` tag adds the Mac to that release later.
