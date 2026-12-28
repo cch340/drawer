@@ -27,8 +27,17 @@ enum HDRPicture {
     /// How bright something `light` times as bright as white is shown.
     private static func pressed(_ light: Double) -> Double {
         guard light > knee else { return light }
-        let t = (min(light, peak / white) - knee) / (1 - knee), most = (peak / white - knee) / (1 - knee)
-        return knee + (1 - knee) * t * (1 + t / (most * most)) / (1 + t)
+        // In steps, here and below: GitHub's older Swift gives up on long sums.
+        let brightest: Double = peak / white, room: Double = 1 - knee
+        let t: Double = (min(light, brightest) - knee) / room
+        let most: Double = (brightest - knee) / room
+        let part: Double = t * (1 + t / (most * most)) / (1 + t)
+        return knee + room * part
+    }
+
+    private static func dot(_ c: SIMD3<Double>, _ r: Double, _ g: Double, _ b: Double) -> Double {
+        let red: Double = c.x * r, green: Double = c.y * g, blue: Double = c.z * b
+        return red + green + blue
     }
 
     /// One color: its red, green and blue as the video has them (BT.2020), to those of a screen.
@@ -37,13 +46,21 @@ enum HDRPicture {
         var light: SIMD3<Double>
         switch kind {
         case .hlg:
-            func scene(_ v: Double) -> Double { v <= 0.5 ? v * v / 3 : (exp((v - 0.559_910_7) / 0.178_832_77) + 0.284_668_92) / 12 }
+            func scene(_ v: Double) -> Double {
+                if v <= 0.5 { return v * v / 3 }
+                let power: Double = exp((v - 0.559_910_7) / 0.178_832_77)
+                return (power + 0.284_668_92) / 12
+            }
             light = SIMD3(scene(signal.x), scene(signal.y), scene(signal.z))
-            light *= pow(0.2627 * light.x + 0.678 * light.y + 0.0593 * light.z, 0.2) * peak / white
+            let all: Double = dot(light, 0.2627, 0.678, 0.0593)
+            let much: Double = pow(all, 0.2) * peak / white
+            light *= much
         case .pq:
             func shown(_ v: Double) -> Double {
-                let p = pow(max(v, 0), 1 / 78.84375)
-                return pow(max(p - 0.8359375, 0) / (18.8515625 - 18.6875 * p), 1 / 0.1593017578125) * 10_000 / white
+                let p: Double = pow(max(v, 0), 1 / 78.84375)
+                let over: Double = max(p - 0.8359375, 0), under: Double = 18.8515625 - 18.6875 * p
+                let nits: Double = pow(over / under, 1 / 0.1593017578125) * 10_000
+                return nits / white
             }
             light = SIMD3(shown(signal.x), shown(signal.y), shown(signal.z))
         }
@@ -51,11 +68,11 @@ enum HDRPicture {
         let brightest = light.max()
         if brightest > knee { light *= pressed(brightest) / brightest }
         // To BT.709's colors.
-        let out = SIMD3(1.6605 * light.x - 0.5876 * light.y - 0.0728 * light.z,
-                        -0.1246 * light.x + 1.1329 * light.y - 0.0083 * light.z,
-                        -0.0182 * light.x - 0.1006 * light.y + 1.1187 * light.z)
+        let red: Double = dot(light, 1.6605, -0.5876, -0.0728)
+        let green: Double = dot(light, -0.1246, 1.1329, -0.0083)
+        let blue: Double = dot(light, -0.0182, -0.1006, 1.1187)
         func code(_ v: Double) -> Double { pow(min(max(v, 0), 1), 1 / 2.4) }
-        return SIMD3(code(out.x), code(out.y), code(out.z))
+        return SIMD3(code(red), code(green), code(blue))
     }
 
     /// `color` for a grid of colors: the graphics card fills in the ones between.
@@ -64,7 +81,8 @@ enum HDRPicture {
         var data = [Float]()
         data.reserveCapacity(side * side * side * 4)
         for b in 0..<side { for g in 0..<side { for r in 0..<side {
-            let c = color(kind, SIMD3(Double(r), Double(g), Double(b)) / Double(side - 1))
+            let at = SIMD3<Double>(Double(r), Double(g), Double(b))
+            let c = color(kind, at / Double(side - 1))
             data += [Float(c.x), Float(c.y), Float(c.z), 1]
         } } }
         return CIFilter(name: "CIColorCube", parameters: ["inputCubeDimension": side, "inputCubeData": data.withUnsafeBytes { Data($0) }])
