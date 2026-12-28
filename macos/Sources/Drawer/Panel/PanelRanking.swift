@@ -106,12 +106,14 @@ enum PanelRanking {
     }
 
     /// `rows` with the `found` files that aren't there yet below those that are, as many as fit. What's
-    /// there stays in its order: the person may be reading it.
+    /// there stays in its order: the person may be reading it. The first files go before the web search,
+    /// but after an address: Return on that mustn't turn into a file that happens to have its name.
     static func adding(_ found: [PanelFile], to rows: [PanelItem]) -> [PanelItem] {
         func isFile(_ item: PanelItem) -> Bool { if case .file = item { true } else { false } }
         let new = found.map(PanelItem.file).filter { !rows.contains($0) }.prefix(max(0, mostFiles - rows.count(where: isFile)))
         let at = rows.lastIndex(where: isFile).map { $0 + 1 }
-            ?? rows.firstIndex { ["=search", "=open"].contains($0.id) } ?? rows.endIndex
+            ?? rows.firstIndex { $0.id == "=open" }.map { $0 + 1 }
+            ?? rows.firstIndex { $0.id == "=search" } ?? rows.endIndex
         return Array(rows[..<at]) + new + Array(rows[at...])
     }
 
@@ -127,8 +129,10 @@ enum PanelRanking {
         }
         let isAnswer = !rows.isEmpty
         rows += best(text, things, use: use)
+        let address = WebSearch.address(text)
+        if let address { rows.append(.open(address, typed: text)) }
         if text.count > 1, !isAnswer { rows += opened(text, files) { use(.file(PanelFile(path: $0))) }.map(PanelItem.file) }
-        rows.append(WebSearch.address(text).map { .open($0, typed: text) } ?? .search(text, web))
+        if address == nil { rows.append(.search(text, web)) }
         // Last, so that Return never means it by itself.
         if canAllow, !isAnswer, FileSearch.isEnough(text) { rows.append(.allowFiles) }
         return rows

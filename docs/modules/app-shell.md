@@ -58,7 +58,7 @@ Below them, always: Settings…, Check for Updates… (only in a release), About
 | A sum or a conversion | What's typed reads as one | Copies the number |
 | Apps and features, at most 8 | From the first letter | Opens or starts it. ⌘↩ shows an app in Finder |
 | Files and folders, at most 6 | Those opened before from the second letter, the rest from the third | Opens it. ⌘↩ shows it in Finder, ⌘Y previews it (Space too, after an arrow) |
-| Search the web for "…", or Open … for an address | Always, after those | Opens the browser |
+| Open … for an address, or else Search the web for "…" | Always: an address before the files, the search after them | Opens the browser |
 | Find files in Desktop, Documents and Downloads too… | While files are looked for, until macOS has asked | Has macOS ask about each folder |
 
 - `Launcher` is pure: `entries` (the features of the tools that are on, then one for Settings, which its pages' words find too), `starting` (the list before anything is typed: Stop and Pause while recording, the last six used, then suggestions) and `step` (the arrows).
@@ -78,7 +78,7 @@ Things to know before changing it:
 - **The app behind must have the keys before a feature starts**, because pasting, Text actions and Tilemark work on it. The panel never activates Drawer, so 100 ms is enough. But opening Drawer from Finder does put Drawer in front: `LauncherController` remembers the app used before (`lastApp`) and hands over to it when Drawer has no window open.
 - **It opens by itself only for a person.** `applicationShouldHandleReopen` runs when Drawer is opened while it runs, not at login, for a `cropmark://` link or after an update. Starting Drawer by hand shows nothing, unlike on Windows (a new install's first start shows the welcome window): macOS doesn't reliably say whether that launch was at login, and a panel there would take the keys.
 
-- **Files come in later, and nothing moves for them.** `PanelRanking.adding` puts them below the files that are there. A row the person moved to stays marked, and while Return is down they're dropped.
+- **Files come in later, and nothing moves for them.** `PanelRanking.adding` puts them below the files that are there, and below an address, so Return on `github.com` never opens a file with that name instead. A row the person moved to stays marked, and while Return is down they're dropped.
 - **Without permission macOS says nothing:** it leaves Desktop, Documents, Downloads and iCloud Drive out of what's found, as if they were empty. Asked by a program started from a terminal, it finds them with the terminal's permissions, so the harness can't show this. The ordinary permission for each folder is enough; it doesn't take Full Disk Access.
 - **Ask the index for the dates with the question** (`MDQueryCreate`'s value list). Asked for one by one, those of 5,000 files took over a second.
 - **The preview is a `QLPreviewView`**, not the usual `QLPreviewPanel`, which belongs to the app in front.

@@ -43,7 +43,7 @@ One list, best first, with what each thing is on the right ("App", "Documents").
 | 4 | Clips (when on) | 2 letters | 3 | Pastes it, as the history does |
 | 5 | Files and folders | 2 letters | 6 | Opens it |
 | 6 | Search clips for "…" (Clipmark on, clips in the panel off) | 2 letters | 1 | Opens the history with that search |
-| 7 | Search the web for "…", or Open github.com for an address | 1 letter | 1 | Opens the browser |
+| 7 | Search the web for "…". For an address, Open github.com instead, before the files | 1 letter | 1 | Opens the browser |
 
 - **Before anything is typed:** the features and apps used last. No files or clips, since someone may be watching the screen.
 - **A tool's tiles** (Tab) stay as they are.

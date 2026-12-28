@@ -244,6 +244,21 @@ enum LauncherChecks {
         eq(m.shown.last, .allowFiles, "offered last, when files are looked for")
         eq(LauncherModel(entries: entries(), apps: []).shown.count, Launcher.recentCount)
 
+        // An address stays what Return opens, whatever files have its name.
+        let page = file("github.com.html"), page2 = file("github.com copy.html")
+        m = LauncherModel(entries: entries(), apps: AppList.samples, files: .init(find: { _ in [page2] }, pause: .milliseconds(20)))
+        m.query = "github.com"
+        eq(names(m), ["Open github.com"])
+        wait { m.shown.count > 1 }
+        eq(names(m), ["Open github.com", page2.name], "files come in below an address")
+        eq(m.marked?.id, "=open")
+        m = LauncherModel(entries: entries(), apps: AppList.samples, files: .init(find: { _ in [page2] }, pause: .milliseconds(20)))
+        m.setOpened([page])
+        m.query = "github.com"
+        eq(names(m), ["Open github.com", page.name], "so do those opened before")
+        wait { m.shown.count > 2 }
+        eq(names(m), ["Open github.com", page.name, page2.name])
+
         // The preview.
         m = model()
         var widths: [Bool] = []
